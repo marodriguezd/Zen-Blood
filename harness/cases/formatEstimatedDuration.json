@@ -1,0 +1,1 @@
+{"cases":[{"in":0},{"in":0.4},{"in":0.5},{"in":30},{"in":59.4},{"in":59.5},{"in":60},{"in":61.5},{"in":90},{"in":558},{"in":600},{"in":3599},{"in":3600},{"in":7384},{"in":-30},{"in":-90},{"in":-0.4}],"export":"formatEstimatedDuration","fn":"formatEstimatedDuration","source":"src/lib/format.ts"}

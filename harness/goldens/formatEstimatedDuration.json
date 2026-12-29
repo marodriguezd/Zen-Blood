@@ -1,0 +1,77 @@
+{
+  "fn": "formatEstimatedDuration",
+  "source": "src/lib/format.ts",
+  "oracle": "marodriguezd/Zen",
+  "oracle_sha": "57bf2eb326ded2da858ba54022daef3810ab7730",
+  "generated_by": "seed/harness/gen-goldens.mjs (TS real del oráculo, tsc del propio oráculo)",
+  "cases": [
+    {
+      "in": 0,
+      "out": "~0m"
+    },
+    {
+      "in": 0.4,
+      "out": "~0m"
+    },
+    {
+      "in": 0.5,
+      "out": "~0m 1s"
+    },
+    {
+      "in": 30,
+      "out": "~0m 30s"
+    },
+    {
+      "in": 59.4,
+      "out": "~0m 59s"
+    },
+    {
+      "in": 59.5,
+      "out": "~1m"
+    },
+    {
+      "in": 60,
+      "out": "~1m"
+    },
+    {
+      "in": 61.5,
+      "out": "~1m 2s"
+    },
+    {
+      "in": 90,
+      "out": "~1m 30s"
+    },
+    {
+      "in": 558,
+      "out": "~9m 18s"
+    },
+    {
+      "in": 600,
+      "out": "~10m"
+    },
+    {
+      "in": 3599,
+      "out": "~59m 59s"
+    },
+    {
+      "in": 3600,
+      "out": "~60m"
+    },
+    {
+      "in": 7384,
+      "out": "~123m 4s"
+    },
+    {
+      "in": -30,
+      "out": "~-1m"
+    },
+    {
+      "in": -90,
+      "out": "~-2m"
+    },
+    {
+      "in": -0.4,
+      "out": "~0m"
+    }
+  ]
+}

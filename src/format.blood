@@ -1,0 +1,16 @@
+/// Porte MVP de `formatEstimatedDuration` (oráculo: src/lib/format.ts
+/// de Zen @ 57bf2eb3), con la semántica JS exacta que fijan los dorados:
+/// - Math.round(x) de JS = floor(x + 0.5) (también para negativos).
+/// - m = Math.floor(rounded / 60) — división con suelo, no truncada.
+/// - s = rounded % 60 — resto JS: signo del dividendo, no del divisor.
+/// - La rama es `s > 0`, no `s != 0`: con s negativo cae a "~${m}m".
+namespace zenblood
+
+pub fn format_estimated_duration(total_seconds: f64) -> str {
+    let rounded = (total_seconds + 0.5).floor()
+    let m = (rounded / 60.0).floor()
+    let s = rounded - (rounded / 60.0).trunc() * 60.0
+    let mi = m.to_i64()
+    let si = s.to_i64()
+    if s > 0.0 { "~${mi}m ${si}s" } else { "~${mi}m" }
+}

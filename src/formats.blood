@@ -1,0 +1,181 @@
+/// Formatos de duración de Zen (pieza L-02): las variantes vivas
+/// del oráculo, portadas SIN UNIFICAR — cada función de abajo es
+/// una variante concreta de un fichero concreto del oráculo, con
+/// sus propios dorados, aunque dos cuerpos se parezcan o coincidan.
+/// Si mañana el oráculo mueve una sola, su porte y su batería se
+/// mueven solos.
+///
+/// Variantes (oráculo Zen @ 18d921f7):
+/// - format_time_seconds        <- src/hooks/useZenStats.ts:31
+///   `formatTimeSeconds`
+/// - format_time_breathing      <- src/components/breathing/text.ts:11
+///   `formatTime`
+/// - format_time_hydro          <- src/components/hydro/text.ts:11
+///   `formatTime` (cuerpo idéntico al de breathing hoy; gemelas
+///   separadas a propósito, como en el oráculo)
+/// - format_time_breathing_digital <- breathing/text.ts:18
+///   `formatTimeDigital` (padStart en minutos Y segundos)
+/// - format_time_hydro_digital  <- hydro/text.ts:22
+///   `formatTimeDigital` (padStart en minutos Y segundos desde
+///   el re-pin a 18d921f7; hasta 57bf2eb3 solo en segundos)
+/// - format_time_chart_digital  <- src/components/
+///   RoundRetentionBarChart.tsx:4 `formatTimeDigital` (sanea la
+///   entrada: no finito o negativo -> 0, con Math.round previo)
+///
+/// Semántica JS que fijan los dorados y que comparten las ayudas:
+/// - `${numero}` en un template = Number::toString de ECMAScript
+///   (js_num_to_str; para finitos delega en json_format_num de
+///   L-01, que ya reproduce esa semántica para JSON.stringify).
+/// - Math.round(x) = floor(x + 0.5), también para negativos.
+/// - a % 60 = resto con el signo del dividendo (js_rem60: el
+///   `%` nativo f64, fmod exacto en todo el rango).
+/// - padStart(2, '0') se aplica sobre la cadena YA convertida,
+///   decimales incluidos: 61.5 s da "01:1.5" en la digital de
+///   breathing, no un redondeo.
+/// Los corpus de dorados solo contienen entradas finitas (JSON no
+/// expresa NaN ni Infinity como input); js_num_to_str aun así
+/// reproduce "NaN" / "Infinity" / "-Infinity" como haría un
+/// template de JS, y la variante del chart sanea esos casos a 0
+/// igual que el oráculo.
+namespace zenblood
+
+/// Number::toString de ECMAScript para cualquier f64, como lo
+/// imprime un template `${x}` de JS.
+priv fn js_num_to_str(x: f64) -> str {
+    if x != x { return "NaN" }
+    if x != 0.0 && x + x == x {
+        return if x > 0.0 { "Infinity" } else { "-Infinity" }
+    }
+    json_format_num(x)
+}
+
+/// Math.round de JS: floor(x + 0.5). Para -0.5 da 0 (-0 en JS,
+/// que se imprime "0"), como el oráculo.
+priv fn js_round(x: f64) -> f64 {
+    (x + 0.5).floor()
+}
+
+/// Resto de JS de x entre 60: el `%` nativo de f64 de Blood es
+/// el fmod exacto — signo del dividendo, no del divisor — y
+/// coincide con el `%` de JS en TODO el rango f64, también con
+/// 1e21, donde la fórmula anterior (x - trunc(x/60) * 60) ya
+/// redondeaba el producto intermedio y daba un resto falso
+/// (arreglo F1 de la crítica de L-02; el corpus trae 1e17 y
+/// 1e21 en las seis variantes). NaN e infinitos dan NaN al
+/// pasar por aquí, como en JS.
+priv fn js_rem60(x: f64) -> f64 {
+    x % 60.0
+}
+
+/// padStart(2, '0') de JS sobre la cadena ya convertida. Las
+/// cadenas que llegan aquí son dígitos ASCII, '-' o '.', así que
+/// la longitud en bytes coincide con la de JS en unidades UTF-16.
+priv fn js_pad2(s: str) -> str {
+    if s.len() == 1 { "0${s}" } else { s.clone() }
+}
+
+/// Number.isFinite de JS.
+priv fn js_is_finite(x: f64) -> bool {
+    x == x && (x == 0.0 || x + x != x)
+}
+
+/// `formatTimeSeconds` (useZenStats.ts:31): bajo un minuto, un
+/// espacio fino U+2009 entre la cifra y la «s» (auditoría Neon
+/// A9 del oráculo: la «s» ancha de la cara Syne hacía leer «0s»
+/// como «OS»); con minutos, los segundos van rellenos a dos
+/// dígitos ("65m 05s"). El desborde del redondeo NO se corrige:
+/// 119.9 da "1m 60s", como el oráculo. (El espacio de la rama
+/// corta en el código es el carácter U+2009 literal, no un
+/// espacio ASCII.)
+pub fn format_time_seconds(seconds: f64) -> str {
+    if seconds < 60.0 {
+        "${js_num_to_str(js_round(seconds))} s"
+    } else {
+        let m = (seconds / 60.0).floor()
+        let s = js_round(js_rem60(seconds))
+        if s > 0.0 {
+            "${js_num_to_str(m)}m ${js_pad2(js_num_to_str(s))}s"
+        } else {
+            "${js_num_to_str(m)}m"
+        }
+    }
+}
+
+/// `formatTime` de breathing (breathing/text.ts:11): imprime el
+/// número crudo con semántica de template — los decimales se
+/// cuelan en la salida ("90.25s (1m 30.25s)") y el resto lleva el
+/// signo del dividendo: con resto negativo cae a la rama "(Mm)".
+pub fn format_time_breathing(seconds: f64) -> str {
+    if seconds < 60.0 {
+        "${js_num_to_str(seconds)}s"
+    } else {
+        let m = (seconds / 60.0).floor()
+        let s = js_rem60(seconds)
+        if s > 0.0 {
+            "${js_num_to_str(seconds)}s (${js_num_to_str(m)}m ${js_num_to_str(s)}s)"
+        } else {
+            "${js_num_to_str(seconds)}s (${js_num_to_str(m)}m)"
+        }
+    }
+}
+
+/// `formatTime` de hydro (hydro/text.ts:11): hoy su cuerpo es
+/// idéntico, línea a línea, al de breathing. Se porta como
+/// función separada, con sus propios dorados, para que una
+/// divergencia futura del oráculo la cacen sus tests y no se
+/// cuele por una unificación prematura.
+pub fn format_time_hydro(seconds: f64) -> str {
+    if seconds < 60.0 {
+        "${js_num_to_str(seconds)}s"
+    } else {
+        let m = (seconds / 60.0).floor()
+        let s = js_rem60(seconds)
+        if s > 0.0 {
+            "${js_num_to_str(seconds)}s (${js_num_to_str(m)}m ${js_num_to_str(s)}s)"
+        } else {
+            "${js_num_to_str(seconds)}s (${js_num_to_str(m)}m)"
+        }
+    }
+}
+
+/// `formatTimeDigital` de breathing (breathing/text.ts:18):
+/// padStart(2, '0') sobre minutos y segundos YA convertidos a
+/// cadena; un resto con decimales no se rellena ("01:1.5") y un
+/// resto negativo tampoco ("-1:-30").
+pub fn format_time_breathing_digital(seconds: f64) -> str {
+    let m = (seconds / 60.0).floor()
+    let s = js_rem60(seconds)
+    "${js_pad2(js_num_to_str(m))}:${js_pad2(js_num_to_str(s))}"
+}
+
+/// `formatTimeDigital` de hydro (hydro/text.ts:22): desde el
+/// re-pin a 18d921f7 rellena minutos Y segundos — cuerpo idéntico
+/// al de breathing — porque la preview Neon aprobada dibuja
+/// todos los relojes de HydroCycle rellenos. Hasta 57bf2eb3 los
+/// minutos iban crudos ("5:03"). Se sigue portando como función
+/// separada, con sus propios dorados, como su gemela.
+pub fn format_time_hydro_digital(seconds: f64) -> str {
+    let m = (seconds / 60.0).floor()
+    let s = js_rem60(seconds)
+    "${js_pad2(js_num_to_str(m))}:${js_pad2(js_num_to_str(s))}"
+}
+
+/// `formatTimeDigital` del gráfico de rondas
+/// (RoundRetentionBarChart.tsx:4): la única variante que sanea —
+/// no finito o negativo cuenta como 0 y todo pasa por
+/// Math.round antes de partir en minutos y segundos enteros;
+/// el relleno de los segundos es manual (`s < 10 ? '0' : ''`).
+pub fn format_time_chart_digital(seconds: f64) -> str {
+    let safe = if js_is_finite(seconds) && seconds >= 0.0 {
+        js_round(seconds)
+    } else {
+        0.0
+    }
+    let m = (safe / 60.0).floor()
+    let s = js_rem60(safe).floor()
+    if s < 10.0 {
+        "${js_num_to_str(m)}:0${js_num_to_str(s)}"
+    } else {
+        "${js_num_to_str(m)}:${js_num_to_str(s)}"
+    }
+}

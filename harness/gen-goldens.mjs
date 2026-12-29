@@ -10,11 +10,40 @@
  * Uso:
  *   node gen-goldens.mjs <cases.json> <goldens-out.json>
  *
+ * PIN DEL ORÁCULO (arreglo F2 de la crítica de L-02): los dorados
+ * solo valen contra UN commit del oráculo, así que el generador
+ * lo hace cumplir en vez de fiarse de una constante: resuelve el
+ * HEAD real con `git rev-parse HEAD` sobre el árbol del oráculo
+ * y FALLA si no coincide con el pin declarado (constante
+ * ORACLE_PIN de abajo, sobreescribible con ZEN_ORACLE_SHA) o si
+ * el árbol tiene cambios sin commitar — un dorado generado de un
+ * árbol movido o sucio quedaría estampado con un SHA falso, que
+ * es exactamente lo que cazó la crítica. El `oracle_sha` que se
+ * estampa es siempre el HEAD real ya verificado, nunca el pin a
+ * secas. Si el oráculo no es un árbol git (una extracción con
+ * `git archive`, p. ej.) no hay HEAD que resolver: solo se
+ * acepta si el pin viene declarado en el entorno y se avisa en
+ * voz alta de que no se ha podido verificar. Mover el pin es un
+ * acto deliberado: se actualizan en el mismo cambio la constante
+ * ORACLE_PIN, el README y el AGENTS de la repo, y se regenera
+ * todo.
+ *
  * El fichero de casos declara: fn, source (ruta en el oráculo),
  * export (nombre exportado) y cases[] con {in} (un argumento) —
  * las piezas con más argumentos/storage/reloj añadirán su adaptador
  * en su PR, siguiendo el patrón del piloto (MockStorage + reloj
  * congelado V_NOW) que este script ya deja preparado abajo.
+ *
+ * Adaptación L-02 (formatos): un fichero de casos puede declarar
+ * además "extra_files" (rutas del oráculo que el fuente importa,
+ * p. ej. el store del que cuelga useZenStats.ts) y "jsx": true
+ * (fuentes .tsx: se añade --jsx react-jsx a la transpilación).
+ * Con cualquiera de los dos, los ficheros se transpilan juntos
+ * conservando su estructura relativa bajo src/ y los casos se
+ * evalúan en un proceso hijo de Node con NODE_PATH apuntando al
+ * node_modules del oráculo, para que los imports externos reales
+ * (react, lucide-react) resuelvan contra el oráculo, nunca contra
+ * una copia. El TS ejecutado sigue siendo el del oráculo, entero.
  *
  * Modo "json" (campo "mode": "json" en el fichero de casos): la
  * pieza bajo paridad no es una función del oráculo sino la
@@ -47,19 +76,120 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 
 const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspace/Zen-refresh');
-const ORACLE_SHA = process.env.ZEN_ORACLE_SHA || '57bf2eb326ded2da858ba54022daef3810ab7730';
+
+// Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
+// declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
+// real del árbol, verificado abajo con git; si no, no se genera.
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '18d921f74225dd1e3f795ee952ca303a2d7a42d2';
+let oracleHead = null;
+try {
+  oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
+    .toString('utf8')
+    .trim();
+} catch {
+  // Sin git no hay HEAD que resolver; se decide justo debajo.
+}
+let ORACLE_SHA;
+if (oracleHead === null) {
+  if (!process.env.ZEN_ORACLE_SHA) {
+    console.error(
+      `no se pudo resolver el HEAD del oráculo en ${ORACLE} y el pin no viene ` +
+        'declarado en ZEN_ORACLE_SHA: no se genera sin saber contra qué commit.',
+    );
+    process.exit(1);
+  }
+  console.error(
+    `aviso: ${ORACLE} no es un árbol git; se toma el pin del entorno ` +
+      `(${ORACLE_PIN}) sin poder verificarlo contra un HEAD real.`,
+  );
+  ORACLE_SHA = ORACLE_PIN;
+} else {
+  if (oracleHead !== ORACLE_PIN) {
+    console.error(
+      `el oráculo no está en el pin: HEAD real ${oracleHead}, pin declarado ${ORACLE_PIN}. ` +
+        'Si el oráculo se ha movido a propósito, mueve el pin (ORACLE_PIN, README y AGENTS) ' +
+        'en el mismo cambio y regenera; no se estampa un SHA falso.',
+    );
+    process.exit(1);
+  }
+  const oracleDirty = execFileSync('git', ['-C', ORACLE, 'status', '--porcelain'], { stdio: 'pipe' })
+    .toString('utf8')
+    .trim();
+  if (oracleDirty) {
+    console.error(
+      'el oráculo tiene cambios sin commitar; los dorados saldrían de un árbol no fijado:\n' +
+        oracleDirty,
+    );
+    process.exit(1);
+  }
+  ORACLE_SHA = oracleHead;
+}
 
 const require = createRequire(import.meta.url);
 const tscBin = path.join(ORACLE, 'node_modules', '.bin', 'tsc');
 
-function transpileToCjs(sourceFile) {
+function commonDir(files) {
+  const parts = files.map((f) => path.dirname(f).split(path.sep));
+  // Cota visible: sin ella, con un solo fichero el every() compara
+  // undefined === undefined más allá del final y el bucle no
+  // termina nunca (cuelgue real cazado por el vigilante en L-02).
+  const minLen = Math.min(...parts.map((p) => p.length));
+  let i = 0;
+  while (i < minLen && parts.every((p) => p[i] === parts[0][i])) i += 1;
+  return parts[0].slice(0, i).join(path.sep) || path.sep;
+}
+
+// Transpila el fuente (más sus extra_files, si los declara) con el
+// tsc del oráculo y devuelve la ruta del JS emitido del fuente.
+// Con un solo fichero el resultado es el de siempre: dir/<base>.js.
+function transpileToCjs(sourceFile, spec = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-tsc-'));
-  const inFile = path.join(dir, path.basename(sourceFile));
-  fs.writeFileSync(inFile, fs.readFileSync(sourceFile, 'utf8'));
-  execFileSync(tscBin, [inFile, '--module', 'commonjs', '--target', 'es2020',
+  const extra = (spec.extra_files || []).map((rel) => path.join(ORACLE, rel));
+  const files = [sourceFile, ...extra];
+  const args = [...files, '--module', 'commonjs', '--target', 'es2020',
     '--esModuleInterop', '--skipLibCheck', '--noCheck', '--ignoreConfig',
-    '--outDir', dir], { stdio: 'pipe' });
-  return path.join(dir, path.basename(sourceFile).replace(/\.ts$/, '.js'));
+    '--outDir', dir];
+  if (spec.jsx) args.push('--jsx', 'react-jsx');
+  execFileSync(tscBin, args, { stdio: 'pipe' });
+  const rel = path.relative(commonDir(files), sourceFile).replace(/\.tsx?$/, '.js');
+  return path.join(dir, rel);
+}
+
+// Runner hijo para los casos cuyo módulo importa paquetes externos
+// del oráculo: instala el mismo MockStorage y evalúa la función
+// exportada sobre los inputs, imprimiendo los outputs como JSON.
+const RUNNER_CJS = `
+const fs = require('node:fs');
+const map = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (map.has(k) ? map.get(k) : null),
+  setItem: (k, v) => { map.set(k, String(v)); },
+  removeItem: (k) => { map.delete(k); },
+  clear: () => { map.clear(); },
+  key: (i) => [...map.keys()][i] ?? null,
+  get length() { return map.size; },
+};
+const mod = require(process.argv[2]);
+const fn = mod[process.argv[3]];
+if (typeof fn !== 'function') {
+  console.error('el oráculo no exporta ' + process.argv[3]);
+  process.exit(1);
+}
+const inputs = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+process.stdout.write(JSON.stringify(inputs.map((x) => fn(x))));
+`;
+
+function runViaChild(emittedPath, exportName, inputs) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-run-'));
+  const runnerPath = path.join(dir, 'oracle-runner.cjs');
+  const inputsPath = path.join(dir, 'inputs.json');
+  fs.writeFileSync(runnerPath, RUNNER_CJS);
+  fs.writeFileSync(inputsPath, JSON.stringify(inputs));
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedPath, exportName, inputsPath], {
+    env: { ...process.env, NODE_PATH: path.join(ORACLE, 'node_modules') },
+    stdio: 'pipe',
+  });
+  return JSON.parse(stdout.toString('utf8'));
 }
 
 // Almacén en memoria con la misma forma que el del piloto: las piezas
@@ -167,11 +297,19 @@ if (spec.mode === 'json') {
   process.exit(0);
 }
 
-const mod = require(transpileToCjs(path.join(ORACLE, spec.source)));
-const fn = mod[spec.export];
-if (typeof fn !== 'function') {
-  console.error(`el oráculo no exporta ${spec.export} desde ${spec.source}`);
-  process.exit(1);
+const emitted = transpileToCjs(path.join(ORACLE, spec.source), spec);
+const inputs = spec.cases.map((c) => c.in);
+let outs;
+if (Array.isArray(spec.extra_files) || spec.jsx === true) {
+  outs = runViaChild(emitted, spec.export, inputs);
+} else {
+  const mod = require(emitted);
+  const fn = mod[spec.export];
+  if (typeof fn !== 'function') {
+    console.error(`el oráculo no exporta ${spec.export} desde ${spec.source}`);
+    process.exit(1);
+  }
+  outs = inputs.map((x) => fn(x));
 }
 
 const goldens = {
@@ -179,8 +317,8 @@ const goldens = {
   source: spec.source,
   oracle: 'marodriguezd/Zen',
   oracle_sha: ORACLE_SHA,
-  generated_by: 'seed/harness/gen-goldens.mjs (TS real del oráculo, tsc del propio oráculo)',
-  cases: spec.cases.map((c) => ({ in: c.in, out: fn(c.in) })),
+  generated_by: 'harness/gen-goldens.mjs (TS real del oráculo, tsc del propio oráculo)',
+  cases: spec.cases.map((c, i) => ({ in: c.in, out: outs[i] })),
 };
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');

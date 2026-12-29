@@ -15,6 +15,30 @@
  * las piezas con más argumentos/storage/reloj añadirán su adaptador
  * en su PR, siguiendo el patrón del piloto (MockStorage + reloj
  * congelado V_NOW) que este script ya deja preparado abajo.
+ *
+ * Modo "json" (campo "mode": "json" en el fichero de casos): la
+ * pieza bajo paridad no es una función del oráculo sino la
+ * semántica JSON de su runtime (Node/V8: JSON.parse y
+ * JSON.stringify reales, ejecutados aquí mismo). El fichero de
+ * casos trae cuatro grupos de textos JSON: roundtrip[], deep_eq[]
+ * (pares {a, b}), strip[] e invalid[]; los dorados guardan, por
+ * caso, la forma canónica y la forma plana definidas abajo.
+ *
+ * FORMA CANÓNICA de un valor JSON (definición de esta casa):
+ * - objetos: claves ordenadas lexicográficamente por unidades de
+ *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
+ *   claves), sin espacios, "clave":valor unidos por comas; si el
+ *   texto repite una clave, JSON.parse conserva la última y la
+ *   forma canónica también;
+ * - arrays: orden conservado, sin espacios;
+ * - cadenas: JSON.stringify de la cadena;
+ * - números: JSON.stringify del número (semántica ECMAScript de
+ *   Number::toString: -0 -> "0", enteros con |n| < 1e21 sin
+ *   exponente, 1e21 -> "1e+21", 1e-7 -> "1e-7", y el infinito que
+ *   produce un literal como 1e999 -> "null");
+ * - true, false y null: los literales.
+ * FORMA PLANA: JSON.stringify del valor analizado (claves en el
+ * orden en que JSON.parse las conserva, números igual que arriba).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -57,6 +81,92 @@ if (!casesPath || !outPath) {
   process.exit(2);
 }
 const spec = JSON.parse(fs.readFileSync(casesPath, 'utf8'));
+
+// ---------------------------------------------------------------------
+// Modo "json": los dorados salen de JSON.parse / JSON.stringify
+// reales de Node (ver la definición de forma canónica en la cabecera).
+// ---------------------------------------------------------------------
+if (spec.mode === 'json') {
+  const VOLATILE = new Set(['unlockedAt', 'exportedAt']);
+  function canonical(v) {
+    if (v === null) return 'null';
+    if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+    switch (typeof v) {
+      case 'number':
+      case 'boolean':
+        return JSON.stringify(v);
+      case 'string':
+        return JSON.stringify(v);
+      case 'object': {
+        const keys = Object.keys(v).sort();
+        return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+      }
+      default:
+        throw new Error(`valor no JSON: ${typeof v}`);
+    }
+  }
+  function stripVolatile(v) {
+    if (Array.isArray(v)) return v.map(stripVolatile);
+    if (v !== null && typeof v === 'object') {
+      const out = {};
+      for (const k of Object.keys(v)) {
+        if (!VOLATILE.has(k)) out[k] = stripVolatile(v[k]);
+      }
+      return out;
+    }
+    return v;
+  }
+  function mustParse(text, where) {
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      console.error(`el caso ${where} no analiza en el oráculo: ${e.message}`);
+      process.exit(1);
+    }
+  }
+  const goldens = {
+    fn: spec.fn,
+    mode: 'json',
+    oracle: 'marodriguezd/Zen (runtime: Node/V8, JSON.parse/JSON.stringify reales)',
+    oracle_sha: ORACLE_SHA,
+    generated_by: 'harness/gen-goldens.mjs (modo json: JSON real de Node)',
+    canonical_form: 'objetos con claves ordenadas (UTF-16), sin espacios; números como JSON.stringify',
+    roundtrip: (spec.roundtrip || []).map((text, i) => {
+      const v = mustParse(text, `roundtrip[${i}]`);
+      return { in: text, canon: canonical(v), flat: JSON.stringify(v) };
+    }),
+    deep_eq: (spec.deep_eq || []).map((pair, i) => {
+      const a = mustParse(pair.a, `deep_eq[${i}].a`);
+      const b = mustParse(pair.b, `deep_eq[${i}].b`);
+      return { a: pair.a, b: pair.b, eq: canonical(a) === canonical(b) };
+    }),
+    strip: (spec.strip || []).map((text, i) => {
+      const v = mustParse(text, `strip[${i}]`);
+      return { in: text, canon: canonical(stripVolatile(v)) };
+    }),
+    invalid: (spec.invalid || []).map((text) => {
+      let valid = true;
+      try {
+        JSON.parse(text);
+      } catch {
+        valid = false;
+      }
+      if (valid) {
+        console.error(`el caso invalid ${JSON.stringify(text)} sí analiza en el oráculo`);
+        process.exit(1);
+      }
+      return { in: text };
+    }),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  console.log(
+    `json: ${goldens.roundtrip.length} roundtrip, ${goldens.deep_eq.length} deep_eq, ` +
+      `${goldens.strip.length} strip, ${goldens.invalid.length} invalid -> ${outPath}`,
+  );
+  process.exit(0);
+}
+
 const mod = require(transpileToCjs(path.join(ORACLE, spec.source)));
 const fn = mod[spec.export];
 if (typeof fn !== 'function') {

@@ -1,0 +1,660 @@
+/// Módulo JSON de Zen-Blood (pieza L-01): valor dinámico con parser
+/// y serializadores que espejan la semántica de JSON.parse /
+/// JSON.stringify de JavaScript, el runtime del oráculo, porque la
+/// capa de datos de Zen está construida sobre ella. Los objetos
+/// conservan el orden de inserción (un Vec de campos): el store
+/// construye sus claves en un orden concreto y el backup lo sigue.
+///
+/// Desviación declarada frente a JS: JSON.parse acepta un escape
+/// \uXXXX con un surrogado solitario (sin su pareja), pero un `str`
+/// de Blood es UTF-8 y no puede contenerlo; json_parse lo rechaza
+/// con .None. Los pares de surrogados sí se combinan y se aceptan.
+///
+/// Segunda desviación declarada: el anidamiento tiene un
+/// presupuesto de profundidad de 512 contenedores (MAX_DEPTH).
+/// Un JSON válido anidado más allá se rechaza con .None, donde JS
+/// lo acepta; sin el tope, la recursión del parser desbordaba la
+/// pila del proceso (medido: SIGSEGV a 50.000 niveles). Los datos
+/// reales de Zen anidan unos 5 niveles. Las demás funciones
+/// recursivas (json_stringify, json_canonical, json_deep_eq,
+/// strip_volatile) no tienen canal de error en su firma: su
+/// garantía práctica es que todo valor que entra por json_parse
+/// ya viene capado, y los valores construidos por código deben
+/// respetar el mismo techo (las piezas del store lo cumplen por
+/// construcción).
+///
+/// Claves repetidas, con un criterio único: el parser las conserva
+/// todas en orden; json_canonical y json_deep_eq aplican la
+/// semántica de los objetos JS (gana la última aparición);
+/// json_get devuelve la primera, la semántica de Array.find que
+/// usa el store TS al recorrer sus registros — desviación
+/// declarada frente al acceso a propiedades de JS, que daría la
+/// última.
+namespace zenblood
+
+/// Valor JSON dinámico. Si el texto de origen repite una clave, el
+/// objeto conserva todas las apariciones en orden; json_canonical
+/// aplica la regla de los objetos JS (gana la última).
+pub enum Json {
+    Null
+    Bool(bool)
+    Num(f64)
+    Str(str)
+    Arr(Vec<Json>)
+    Obj(Vec<JsonField>)
+}
+
+/// Un campo `clave: valor` de un objeto JSON.
+pub struct JsonField {
+    key: str
+    value: Json
+}
+
+/// Presupuesto de profundidad del parser: contenedores (objetos o
+/// arrays) anidados que json_parse acepta. Ver la cabecera del
+/// módulo: es una desviación declarada frente a JS.
+priv const MAX_DEPTH: u64 = 512
+
+// ---------------------------------------------------------------------
+// Parser: descenso recursivo sobre los bytes del texto. Ninguna
+// entrada malformada produce un trap: todo fallo es un .None.
+// ---------------------------------------------------------------------
+
+priv fn byte_at(b: [u8], i: u64) -> u8 {
+    if i < b.len() { b[i] } else { 0 }
+}
+
+priv fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+priv fn skip_ws(b: [u8], i: u64) -> u64 {
+    let pos = i
+    while pos < b.len() {
+        let c = b[pos]
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' { pos += 1 } else { return pos }
+    }
+    pos
+}
+
+priv fn hex_value(c: u8) -> i64 {
+    if c >= '0' && c <= '9' { (c - '0').to_i64() }
+    else if c >= 'a' && c <= 'f' { (c - 'a' + 10).to_i64() }
+    else if c >= 'A' && c <= 'F' { (c - 'A' + 10).to_i64() }
+    else { -1 }
+}
+
+priv fn parse_hex4(b: [u8], i: u64) -> Option<(u32, u64)> {
+    let v: i64 = 0
+    let n: u64 = 0
+    while n < 4 {
+        let h = hex_value(byte_at(b, i + n))
+        if h < 0 { return .None }
+        v = v * 16 + h
+        n += 1
+    }
+    .Some((v.to_u32(), i + 4))
+}
+
+priv fn push_codepoint(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 0x80 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 0x800 {
+        out.push_byte((0xC0 + (cp >> 6)).to_u8())
+        out.push_byte((0x80 + (cp & 0x3F)).to_u8())
+    } else if cp < 0x10000 {
+        out.push_byte((0xE0 + (cp >> 12)).to_u8())
+        out.push_byte((0x80 + ((cp >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 + (cp & 0x3F)).to_u8())
+    } else {
+        out.push_byte((0xF0 + ((cp >> 18) & 0x07)).to_u8())
+        out.push_byte((0x80 + ((cp >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 + ((cp >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 + (cp & 0x3F)).to_u8())
+    }
+}
+
+/// Analiza una cadena JSON; `i` apunta a la comilla de apertura.
+/// Acumula en un Bytes (no en un str) para poder empujar bytes
+/// sueltos de los escapes sin romper la UTF-8 a mitad de secuencia.
+priv fn parse_string(b: [u8], i: u64) -> Option<(str, u64)> {
+    if byte_at(b, i) != '"' { return .None }
+    let out = std.bytes.Bytes.new()
+    let pos = i + 1
+    loop {
+        if pos >= b.len() { return .None }
+        let c = b[pos]
+        if c == '"' {
+            match try out.to_str() {
+                .Ok(s) => return .Some((s, pos + 1))
+                .Err(_) => return .None
+            }
+        }
+        if c == '\\' {
+            pos += 1
+            if pos >= b.len() { return .None }
+            let e = b[pos]
+            pos += 1
+            if e == '"' { out.push_byte('"') }
+            else if e == '\\' { out.push_byte('\\') }
+            else if e == '/' { out.push_byte('/') }
+            else if e == 'b' { out.push_byte(8) }
+            else if e == 'f' { out.push_byte(12) }
+            else if e == 'n' { out.push_byte('\n') }
+            else if e == 'r' { out.push_byte('\r') }
+            else if e == 't' { out.push_byte('\t') }
+            else if e == 'u' {
+                let hex = parse_hex4(b, pos)?
+                let cp = hex.0
+                pos = hex.1
+                if cp >= 0xD800 && cp <= 0xDBFF {
+                    if byte_at(b, pos) == '\\' && byte_at(b, pos + 1) == 'u' {
+                        let low = parse_hex4(b, pos + 2)?
+                        if low.0 < 0xDC00 || low.0 > 0xDFFF { return .None }
+                        pos = low.1
+                        push_codepoint(mut out, 0x10000 + ((cp - 0xD800) << 10) + (low.0 - 0xDC00))
+                    } else { return .None }
+                } else if cp >= 0xDC00 && cp <= 0xDFFF { return .None }
+                else { push_codepoint(mut out, cp) }
+            } else { return .None }
+        } else if c < 0x20 { return .None }
+        else {
+            out.push_byte(c)
+            pos += 1
+        }
+    }
+}
+
+/// Número con la gramática estricta de JSON: -?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?
+/// La gramática se valida aquí byte a byte; el valor lo calcula
+/// std.num.parse_f64 sobre el token ya validado (así, "1e999" da
+/// infinito y "1e-999" da 0, como en JS).
+priv fn parse_number(b: [u8], i: u64) -> Option<(f64, u64)> {
+    let pos = i
+    if byte_at(b, pos) == '-' { pos += 1 }
+    if byte_at(b, pos) == '0' { pos += 1 }
+    else if byte_at(b, pos) >= '1' && byte_at(b, pos) <= '9' {
+        while is_digit(byte_at(b, pos)) { pos += 1 }
+    } else { return .None }
+    if byte_at(b, pos) == '.' {
+        pos += 1
+        if !is_digit(byte_at(b, pos)) { return .None }
+        while is_digit(byte_at(b, pos)) { pos += 1 }
+    }
+    let e = byte_at(b, pos)
+    if e == 'e' || e == 'E' {
+        pos += 1
+        let sign = byte_at(b, pos)
+        if sign == '+' || sign == '-' { pos += 1 }
+        if !is_digit(byte_at(b, pos)) { return .None }
+        while is_digit(byte_at(b, pos)) { pos += 1 }
+    }
+    let text = match try std.text.from_utf8_slice(b[i..pos]) {
+        .Ok(t) => t
+        .Err(_) => return .None
+    }
+    match try std.num.parse_f64(text) {
+        .Ok(n) => .Some((n, pos))
+        .Err(_) => .None
+    }
+}
+
+/// Literal true/false/null. `kind`: 0 = null, 1 = true, 2 = false.
+/// El valor se construye dentro (un parámetro prestado no puede
+/// devolverse como dueño).
+priv fn parse_literal(b: [u8], i: u64, word: str, kind: u8) -> Option<(Json, u64)> {
+    let wb = std.bytes.of_str(word)
+    let n: u64 = 0
+    while n < wb.len() {
+        if byte_at(b, i + n) != wb[n] { return .None }
+        n += 1
+    }
+    let v = if kind == 0 { Json.Null } else if kind == 1 { Json.Bool(true) } else { Json.Bool(false) }
+    .Some((v, i + wb.len()))
+}
+
+priv fn parse_value(b: [u8], i: u64, depth: u64) -> Option<(Json, u64)> {
+    let start = skip_ws(b, i)
+    if start >= b.len() { return .None }
+    let c = b[start]
+    if c == '{' {
+        if depth >= MAX_DEPTH { return .None }
+        return parse_object(b, start, depth + 1)
+    }
+    if c == '[' {
+        if depth >= MAX_DEPTH { return .None }
+        return parse_array(b, start, depth + 1)
+    }
+    if c == '"' {
+        let s = parse_string(b, start)?
+        let next = s.1
+        return .Some((Json.Str(s.0), next))
+    }
+    if c == 't' { return parse_literal(b, start, "true", 1) }
+    if c == 'f' { return parse_literal(b, start, "false", 2) }
+    if c == 'n' { return parse_literal(b, start, "null", 0) }
+    let num = parse_number(b, start)?
+    let next = num.1
+    .Some((Json.Num(num.0), next))
+}
+
+priv fn parse_object(b: [u8], i: u64, depth: u64) -> Option<(Json, u64)> {
+    let fields: Vec<JsonField> = Vec.new()
+    let pos = skip_ws(b, i + 1)
+    if byte_at(b, pos) == '}' { return .Some((Json.Obj(fields), pos + 1)) }
+    loop {
+        pos = skip_ws(b, pos)
+        let key = parse_string(b, pos)?
+        pos = skip_ws(b, key.1)
+        if byte_at(b, pos) != ':' { return .None }
+        let value = parse_value(b, pos + 1, depth)?
+        let after = value.1
+        fields.push(JsonField { key: key.0, value: value.0 })
+        pos = skip_ws(b, after)
+        let d = byte_at(b, pos)
+        if d == ',' { pos += 1 }
+        else if d == '}' { return .Some((Json.Obj(fields), pos + 1)) }
+        else { return .None }
+    }
+}
+
+priv fn parse_array(b: [u8], i: u64, depth: u64) -> Option<(Json, u64)> {
+    let items: Vec<Json> = Vec.new()
+    let pos = skip_ws(b, i + 1)
+    if byte_at(b, pos) == ']' { return .Some((Json.Arr(items), pos + 1)) }
+    loop {
+        let value = parse_value(b, pos, depth)?
+        let after = value.1
+        items.push(value.0)
+        pos = skip_ws(b, after)
+        let d = byte_at(b, pos)
+        if d == ',' { pos += 1 }
+        else if d == ']' { return .Some((Json.Arr(items), pos + 1)) }
+        else { return .None }
+    }
+}
+
+/// Analiza texto JSON con la gramática de JSON.parse. Cualquier
+/// entrada malformada (incluido texto sobrante tras el valor, o
+/// anidamiento más allá de MAX_DEPTH) devuelve .None; nunca
+/// produce un trap.
+pub fn json_parse(text: str) -> Option<Json> {
+    let bytes = std.bytes.of_str(text)
+    let parsed = parse_value(bytes.view_of(), 0, 0)?
+    if skip_ws(bytes.view_of(), parsed.1) != bytes.len() { return .None }
+    .Some(parsed.0)
+}
+
+// ---------------------------------------------------------------------
+// Acceso
+// ---------------------------------------------------------------------
+
+/// Busca `key` en un objeto; .None si la clave no está o el valor
+/// no es un objeto. Con claves repetidas devuelve la primera
+/// aparición (la semántica de Array.find que usa el store TS).
+pub fn json_get(v: Json, key: str) -> Option<Json> {
+    match v {
+        Json.Obj(fields) => {
+            for f in fields {
+                if f.key == key { return .Some(f.value.clone()) }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// El payload de cadena, o .None para cualquier otro tipo.
+pub fn json_as_str(v: Json) -> Option<str> {
+    match v {
+        Json.Str(s) => .Some(s.clone())
+        _ => .None
+    }
+}
+
+/// El payload numérico, o .None para cualquier otro tipo.
+pub fn json_as_num(v: Json) -> Option<f64> {
+    match v {
+        Json.Num(n) => .Some(n)
+        _ => .None
+    }
+}
+
+/// El payload de array, o .None para cualquier otro tipo.
+pub fn json_as_arr(v: Json) -> Option<Vec<Json>> {
+    match v {
+        Json.Arr(items) => .Some(items.clone())
+        _ => .None
+    }
+}
+
+/// Colapsa las claves repetidas de un objeto como haría JS al
+/// construirlo: por clave conserva solo la última aparición, en
+/// la posición de esa última aparición. json_deep_eq compara
+/// sobre listas colapsadas: con las claves ya únicas, el
+/// emparejado por clave es la igualdad de objetos de JS.
+priv fn obj_collapse(fields: Vec<JsonField>) -> Vec<JsonField> {
+    let out: Vec<JsonField> = Vec.new()
+    let i: u64 = 0
+    while i < fields.len() {
+        let key = fields[i].key.clone()
+        let later = false
+        let j = i + 1
+        while j < fields.len() {
+            if fields[j].key == key { later = true }
+            j += 1
+        }
+        if !later { out.push(fields[i].clone()) }
+        i += 1
+    }
+    out
+}
+
+/// Igualdad profunda: los objetos comparan sin importar el orden
+/// de las claves y colapsando antes las repetidas (gana la
+/// última, la igualdad de objetos de JS), los números por
+/// igualdad de f64 (así -0 == 0, como en JS) y los arrays en
+/// orden.
+pub fn json_deep_eq(a: Json, b: Json) -> bool {
+    match (a, b) {
+        (Json.Null, Json.Null) => true
+        (Json.Bool(x), Json.Bool(y)) => x == y
+        (Json.Num(x), Json.Num(y)) => x == y
+        (Json.Str(x), Json.Str(y)) => x == y
+        (Json.Arr(xs), Json.Arr(ys)) => {
+            if xs.len() != ys.len() { return false }
+            let i: u64 = 0
+            while i < xs.len() {
+                if !json_deep_eq(xs[i], ys[i]) { return false }
+                i += 1
+            }
+            true
+        }
+        (Json.Obj(xs), Json.Obj(ys)) => {
+            let cx = obj_collapse(xs)
+            let cy = obj_collapse(ys)
+            if cx.len() != cy.len() { return false }
+            for f in cx {
+                let found = false
+                for g in cy {
+                    if g.key == f.key && json_deep_eq(f.value, g.value) { found = true }
+                }
+                if !found { return false }
+            }
+            true
+        }
+        _ => false
+    }
+}
+
+/// Retira recursivamente las claves volátiles (`unlockedAt` y
+/// `exportedAt`) de objetos y arrays: son marcas que el store
+/// genera en el momento y no forman parte del valor comparable
+/// entre el oráculo y el porte.
+pub fn strip_volatile(v: Json) -> Json {
+    match v {
+        Json.Obj(fields) => {
+            let out: Vec<JsonField> = Vec.new()
+            for f in fields {
+                if f.key != "unlockedAt" && f.key != "exportedAt" {
+                    out.push(JsonField { key: f.key.clone(), value: strip_volatile(f.value) })
+                }
+            }
+            Json.Obj(out)
+        }
+        Json.Arr(items) => {
+            let out: Vec<Json> = Vec.new()
+            for item in items {
+                out.push(strip_volatile(item))
+            }
+            Json.Arr(out)
+        }
+        _ => v.clone()
+    }
+}
+
+// ---------------------------------------------------------------------
+// Serialización
+// ---------------------------------------------------------------------
+
+/// Formatea un número como JSON.stringify (reglas de
+/// Number::toString de ECMAScript): -0 y los infinitos/NaN salen
+/// como "0"/"null"; los enteros con |n| < 1e21 van sin exponente;
+/// la notación exponencial ("1e+21", "1e-7") solo aparece fuera de
+/// ese rango o por debajo de 1e-6. Los dígitos salen de
+/// std.text.show (la forma más corta que re-circula al mismo f64,
+/// los mismos dígitos que elige JS) y aquí solo se re-emiten con
+/// las reglas de JS, que difieren de las de show en el exponente y
+/// en el ".0" de los enteros.
+pub fn json_format_num(n: f64) -> str {
+    if n != n { return "null" }
+    if n != 0.0 && n + n == n { return "null" }
+    if n == 0.0 { return "0" }
+    let raw = std.text.show(n)
+    let rb = std.bytes.of_str(raw)
+    let i: u64 = 0
+    let neg = rb[0] == '-'
+    if neg { i = 1 }
+    let int_start = i
+    while i < rb.len() && is_digit(rb[i]) { i += 1 }
+    let int_end = i
+    let frac_start = i
+    let frac_end = i
+    if i < rb.len() && rb[i] == '.' {
+        i += 1
+        frac_start = i
+        while i < rb.len() && is_digit(rb[i]) { i += 1 }
+        frac_end = i
+    }
+    let exp: i64 = 0
+    if i < rb.len() && rb[i] == 'e' {
+        i += 1
+        let exp_neg = false
+        if i < rb.len() && (rb[i] == '-' || rb[i] == '+') {
+            exp_neg = rb[i] == '-'
+            i += 1
+        }
+        let ev: i64 = 0
+        while i < rb.len() && is_digit(rb[i]) {
+            ev = ev * 10 + (rb[i] - '0').to_i64()
+            i += 1
+        }
+        exp = if exp_neg { -ev } else { ev }
+    }
+    // Dígitos significativos y posición del punto decimal: el valor
+    // es digitos * 10^(point - k), con k = nº de dígitos.
+    let d = ""
+    d.push(raw[int_start..int_end])
+    if frac_end > frac_start { d.push(raw[frac_start..frac_end]) }
+    let total = d.len()
+    let point: i64 = (int_end - int_start).to_i64() + exp
+    let lead: u64 = 0
+    while lead < total && d.byte(lead) == '0' { lead += 1 }
+    let n_point = point - lead.to_i64()
+    let trail: u64 = 0
+    while trail < total - lead - 1 && d.byte(total - 1 - trail) == '0' { trail += 1 }
+    let k = total - lead - trail
+    let dig: view str = d[lead..total - trail]
+    let out = ""
+    if neg { out.push("-") }
+    let kk = k.to_i64()
+    if kk <= n_point && n_point <= 21 {
+        out.push(dig)
+        let zeros = n_point - kk
+        let c: i64 = 0
+        while c < zeros { out.push("0"); c += 1 }
+    } else if n_point > 0 && n_point <= 21 {
+        let nu = n_point.to_u64()
+        out.push(dig[0..nu])
+        out.push(".")
+        out.push(dig[nu..k])
+    } else if n_point > -6 && n_point <= 0 {
+        out.push("0.")
+        let zeros = -n_point
+        let c: i64 = 0
+        while c < zeros { out.push("0"); c += 1 }
+        out.push(dig)
+    } else {
+        let e = n_point - 1
+        if k == 1 {
+            out.push(dig)
+        } else {
+            out.push(dig[0..1])
+            out.push(".")
+            out.push(dig[1..k])
+        }
+        out.push("e")
+        if e >= 0 { out.push("+") }
+        std.text.push_i64(mut out, e)
+    }
+    out
+}
+
+/// Empuja la secuencia UTF-8 que empieza en el byte `i` de `b`
+/// como una sola pieza (empujar los bytes de continuación sueltos
+/// no sería UTF-8 válido). Devuelve el índice siguiente.
+priv fn push_utf8_seq(mut out: str, s: str, b: [u8], i: u64) -> u64 {
+    let c = b[i]
+    let n: u64 = if c >= 0xF0 { 4 } else if c >= 0xE0 { 3 } else if c >= 0xC0 { 2 } else { 1 }
+    let end = if i + n <= b.len() { i + n } else { b.len() }
+    out.push(s[i..end])
+    end
+}
+
+priv fn write_escaped(mut out: str, s: str) {
+    let hex = "0123456789abcdef"
+    let b = std.bytes.of_str(s)
+    out.push("\"")
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '"' { out.push("\\\""); i += 1 }
+        else if c == '\\' { out.push("\\\\"); i += 1 }
+        else if c == '\n' { out.push("\\n"); i += 1 }
+        else if c == '\r' { out.push("\\r"); i += 1 }
+        else if c == '\t' { out.push("\\t"); i += 1 }
+        else if c == 8 { out.push("\\b"); i += 1 }
+        else if c == 12 { out.push("\\f"); i += 1 }
+        else if c < 32 {
+            out.push("\\u00")
+            let hi = ((c >> 4) & 15).to_u64()
+            let lo = (c & 15).to_u64()
+            out.push(hex[hi..hi + 1])
+            out.push(hex[lo..lo + 1])
+            i += 1
+        } else {
+            i = push_utf8_seq(mut out, s, b.view_of(), i)
+        }
+    }
+    out.push("\"")
+}
+
+priv fn write_value(mut out: str, v: Json) {
+    match v {
+        Json.Null => out.push("null")
+        Json.Bool(x) => out.push(if x { "true" } else { "false" })
+        Json.Num(n) => out.push(json_format_num(n))
+        Json.Str(s) => write_escaped(mut out, s)
+        Json.Arr(items) => {
+            out.push("[")
+            let first = true
+            for item in items {
+                if !first { out.push(",") }
+                first = false
+                write_value(mut out, item)
+            }
+            out.push("]")
+        }
+        Json.Obj(fields) => {
+            out.push("{")
+            let first = true
+            for f in fields {
+                if !first { out.push(",") }
+                first = false
+                write_escaped(mut out, f.key)
+                out.push(":")
+                write_value(mut out, f.value)
+            }
+            out.push("}")
+        }
+    }
+}
+
+/// Serializa como JSON.stringify: compacto, sin espacios, claves
+/// en el orden de inserción y números con json_format_num.
+pub fn json_stringify(v: Json) -> str {
+    let out = ""
+    write_value(mut out, v)
+    out
+}
+
+priv fn write_canonical(mut out: str, v: Json) {
+    match v {
+        Json.Null => out.push("null")
+        Json.Bool(x) => out.push(if x { "true" } else { "false" })
+        Json.Num(n) => out.push(json_format_num(n))
+        Json.Str(s) => write_escaped(mut out, s)
+        Json.Arr(items) => {
+            out.push("[")
+            let first = true
+            for item in items {
+                if !first { out.push(",") }
+                first = false
+                write_canonical(mut out, item)
+            }
+            out.push("]")
+        }
+        Json.Obj(fields) => {
+            out.push("{")
+            let have_last = false
+            let last_key = ""
+            let first = true
+            while true {
+                // La siguiente clave a emitir: la menor que supere
+                // a la última ya emitida (selección, sin ordenar).
+                let best: u64 = 0
+                let found = false
+                let j: u64 = 0
+                while j < fields.len() {
+                    let key_j = fields[j].key
+                    if !have_last || key_j > last_key {
+                        if !found || key_j < fields[best].key {
+                            best = j
+                            found = true
+                        }
+                    }
+                    j += 1
+                }
+                if !found { break }
+                let key = fields[best].key.clone()
+                // Con la clave repetida gana la última aparición,
+                // como en un objeto de JS tras JSON.parse.
+                let chosen = best
+                let m = best + 1
+                while m < fields.len() {
+                    if fields[m].key == key { chosen = m }
+                    m += 1
+                }
+                if !first { out.push(",") }
+                first = false
+                write_escaped(mut out, key)
+                out.push(":")
+                write_canonical(mut out, fields[chosen].value)
+                last_key = key
+                have_last = true
+            }
+            out.push("}")
+        }
+    }
+}
+
+/// Forma canónica de un valor: objetos con las claves ordenadas
+/// lexicográficamente (con claves repetidas gana la última, como
+/// en un objeto JS), arrays en orden, sin espacios. Es la forma en
+/// la que el arnés expresa los dorados: permite comparar valores
+/// sin que importe el orden en que se construyeron las claves.
+pub fn json_canonical(v: Json) -> str {
+    let out = ""
+    write_canonical(mut out, v)
+    out
+}

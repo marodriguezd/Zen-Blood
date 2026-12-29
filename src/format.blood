@@ -1,5 +1,5 @@
 /// Porte MVP de `formatEstimatedDuration` (oráculo: src/lib/format.ts
-/// de Zen @ 57bf2eb3), con la semántica JS exacta que fijan los dorados:
+/// de Zen @ 18d921f7), con la semántica JS exacta que fijan los dorados:
 /// - Math.round(x) de JS = floor(x + 0.5) (también para negativos).
 /// - m = Math.floor(rounded / 60) — división con suelo, no truncada.
 /// - s = rounded % 60 — resto JS: signo del dividendo, no del divisor.

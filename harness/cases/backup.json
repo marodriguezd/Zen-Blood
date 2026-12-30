@@ -1,0 +1,672 @@
+{
+  "fn": "backup",
+  "mode": "backup",
+  "source": "src/services/zenStore.ts",
+  "extra_files": [
+    "src/platform/storage.ts",
+    "src/services/streak.ts"
+  ],
+  "tz": "Europe/Madrid",
+  "scenarios": [
+    {
+      "name": "export: backend vacío carga el store vacío y lo exporta con los defectos",
+      "ops": [
+        {
+          "op": "export",
+          "now": 1768474800000
+        }
+      ]
+    },
+    {
+      "name": "export: con todo — store con sesiones, configs, un ack dado y otro no",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[130,140],\"totalRetentionTime\":270,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[{\"id\":\"c1\",\"date\":1767225600000,\"type\":\"ice_bath\",\"totalColdTime\":90,\"totalWarmTime\":0,\"rounds\":1,\"tempUnit\":\"C\",\"waterTemp\":4}],\"pushUpHistory\":[{\"id\":\"p1\",\"date\":1767225600000,\"pushUps\":20,\"retentionSeconds\":45}],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ],
+        [
+          "zen_language",
+          "en"
+        ],
+        [
+          "zen_theme",
+          "light"
+        ],
+        [
+          "zen_zoom",
+          "150"
+        ],
+        [
+          "bubbleBreathingConfig",
+          "{\"sound\":\"bell\",\"volume\":3}"
+        ],
+        [
+          "hydrocicleConfig",
+          "{roto"
+        ],
+        [
+          "zen_safety_ack_breathing",
+          "true"
+        ],
+        [
+          "zen_safety_ack_cold",
+          "yes"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "export",
+          "now": 1768474800000
+        }
+      ]
+    },
+    {
+      "name": "export: configs raras — cadena vacía cae al defecto y las de módulo viajan tal cual salen de getJson",
+      "seed": [
+        [
+          "zen_language",
+          ""
+        ],
+        [
+          "zen_zoom",
+          ""
+        ],
+        [
+          "bubbleBreathingConfig",
+          "\"hola\""
+        ],
+        [
+          "hydrocicleConfig",
+          "123"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "export",
+          "now": 1768474800000
+        }
+      ]
+    },
+    {
+      "name": "validación: ni JSON ni objeto — el backend queda intacto",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{esto no es json"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "[1,2,3]"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "\"texto\""
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "null"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "42"
+        }
+      ]
+    },
+    {
+      "name": "validación: appName — extraño, número y null se rechazan; el array de un elemento con el nombre pasa la puerta",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Otra App\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1,\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":123,\"version\":1,\"data\":{\"breathingHistory\":[],\"coldHistory\":[]}}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":null,\"version\":1,\"data\":{\"breathingHistory\":[],\"coldHistory\":[]}}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":[\"Zen Wim Hof Method Suite\"]}"
+        }
+      ]
+    },
+    {
+      "name": "validación: versión — inválidas en la raíz y en data, y futuras con el mensaje interpolado",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":0,\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":\"abc\",\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"data\":{\"version\":0,\"breathingHistory\":[],\"coldHistory\":[]}}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":2,\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1.5,\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":-3,\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        }
+      ]
+    },
+    {
+      "name": "versión como cadena numérica \"1\": finiteNumber la acepta y la copia entra",
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":\"1\",\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        }
+      ]
+    },
+    {
+      "name": "validación: sin sobre no basta cualquier JSON, y sin historiales no hay copia",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"breathingHistory\":[],\"coldHistory\":[]}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"version\":1,\"data\":42}"
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"version\":1,\"data\":{\"breathingHistory\":[]}}"
+        }
+      ]
+    },
+    {
+      "name": "store desnudo sin sobre: con la forma completa se acepta tal cual",
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawText": "{\"breathingHistory\":[{\"id\":\"n1\",\"date\":1767225600000,\"rounds\":3,\"retentionTimes\":[200],\"totalRetentionTime\":200}],\"coldHistory\":[],\"badges\":[]}"
+        }
+      ]
+    },
+    {
+      "name": "tamaño: 100001 registros de respiración se rechazan enteros antes de tocar nada",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawGen": {
+            "kind": "histCount",
+            "field": "breathingHistory",
+            "count": 100001
+          }
+        }
+      ]
+    },
+    {
+      "name": "tamaño: 100001 registros de frío nombran su historial (el de respiración se comprueba primero y pasa)",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawGen": {
+            "kind": "histCount",
+            "field": "coldHistory",
+            "count": 100001
+          }
+        }
+      ]
+    },
+    {
+      "name": "tamaño: arrays de registro de 1001 elementos — retentionTimes, sensations de frío y sensations de respiración",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawGen": {
+            "kind": "arrayField",
+            "history": "breathingHistory",
+            "field": "retentionTimes",
+            "count": 1001
+          }
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawGen": {
+            "kind": "arrayField",
+            "history": "coldHistory",
+            "field": "sensations",
+            "count": 1001
+          }
+        },
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "rawGen": {
+            "kind": "arrayField",
+            "history": "breathingHistory",
+            "field": "sensations",
+            "count": 1001
+          }
+        }
+      ]
+    },
+    {
+      "name": "tamaño: retentionTimes de exactamente 1000 no viola y la copia entra",
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawGen": {
+            "kind": "arrayField",
+            "history": "breathingHistory",
+            "field": "retentionTimes",
+            "count": 1000
+          }
+        }
+      ]
+    },
+    {
+      "name": "tamaño: exactamente 100000 registros no violan; la rotación deja 5000",
+      "summary": true,
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawGen": {
+            "kind": "histCount",
+            "field": "breathingHistory",
+            "count": 100000
+          }
+        }
+      ]
+    },
+    {
+      "name": "merge: duplicados por id y por fecha (<1000 ms) contra el existente; los importados no se expulsan entre sí; flexiones solo por id",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"e1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"},{\"id\":\"e2\",\"date\":1767312000000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[{\"id\":\"ec1\",\"date\":1767225600000,\"type\":\"free_shower\",\"totalColdTime\":90,\"totalWarmTime\":0,\"rounds\":1,\"tempUnit\":\"C\"}],\"pushUpHistory\":[{\"id\":\"ep1\",\"date\":1767225600000,\"pushUps\":20,\"retentionSeconds\":45}],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "merge",
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1,\"data\":{\"breathingHistory\":[{\"id\":\"e1\",\"date\":1767230600000,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10},{\"id\":\"n1\",\"date\":1767225600999,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10},{\"id\":\"n2\",\"date\":1767225601000,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10},{\"id\":\"n3\",\"date\":1767225600500,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10},{\"id\":\"n4\",\"date\":1767315600000,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10},{\"id\":\"n5\",\"date\":1767315600500,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10}],\"coldHistory\":[{\"id\":\"ec1\",\"date\":1767234600000,\"type\":\"free_shower\",\"totalColdTime\":60},{\"id\":\"nc1\",\"date\":1767225600999,\"type\":\"free_shower\",\"totalColdTime\":60},{\"id\":\"nc2\",\"date\":1767225601000,\"type\":\"free_shower\",\"totalColdTime\":60}],\"pushUpHistory\":[{\"id\":\"ep1\",\"date\":1767234600000,\"pushUps\":10,\"retentionSeconds\":20},{\"id\":\"np1\",\"date\":1767225600000,\"pushUps\":10,\"retentionSeconds\":20}],\"challengeDays\":[],\"badges\":[]}}"
+        }
+      ]
+    },
+    {
+      "name": "merge: días del reto e insignias conservan lo ganado — completedAt del existente, actualSec el máximo y 0 que desaparece",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":true,\"completedAt\":1767225600000,\"actualSec\":50},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "merge",
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1,\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":3,\"targetSec\":15,\"completed\":false,\"actualSec\":80},{\"day\":4,\"targetSec\":15,\"completed\":true,\"completedAt\":1767312000000,\"actualSec\":0}],\"badges\":[{\"id\":\"first_breath\",\"unlocked\":false},{\"id\":\"first_ice\",\"unlocked\":true,\"unlockedAt\":1767312000000}]}}"
+        }
+      ]
+    },
+    {
+      "name": "overwrite: sustituye el store, evalúa insignias en memoria y deja la copia previa",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"e1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1,\"data\":{\"breathingHistory\":[{\"id\":\"w1\",\"date\":1767312000000,\"rounds\":4,\"retentionTimes\":[200],\"totalRetentionTime\":200}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        }
+      ]
+    },
+    {
+      "name": "import Omega: appName histórico aceptado y configs omega_* con zoom numérico y ack exacto",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ],
+        [
+          "zen_language",
+          "es"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawText": "{\"appName\":\"Omega Wim Hof Method Suite\",\"version\":1,\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]},\"configs\":{\"zen_language\":null,\"omega_language\":\"en\",\"omega_theme\":\"light\",\"omega_zoom\":150,\"bubbleBreathingConfig\":{\"sound\":\"bell\"},\"hydrocicleConfig\":\"no-objeto\",\"zen_safety_ack_breathing\":\"true\",\"zen_safety_ack_cold\":\"TRUE\"}}"
+        }
+      ]
+    },
+    {
+      "name": "import con descartes: el mensaje cuenta el total y el resultado trae el reporte por historial",
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1,\"data\":{\"breathingHistory\":[{\"id\":\"ok1\",\"date\":1767225600000,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10},{\"id\":\"bad\"},\"no-es-objeto\"],\"coldHistory\":[{\"date\":\"no es fecha\"}],\"pushUpHistory\":[{\"id\":\"x\"}],\"challengeDays\":[],\"badges\":[]}}"
+        }
+      ]
+    },
+    {
+      "name": "import falla en la fase JSON (zen_badges): rollback completo y la copia previa vuelve a no existir",
+      "faults": {
+        "set": [
+          "zen_badges"
+        ]
+      },
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1,\"data\":{\"breathingHistory\":[{\"id\":\"w1\",\"date\":1767312000000,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        }
+      ]
+    },
+    {
+      "name": "import falla en la fase de cadenas (zen_theme): rollback también de lo ya escrito, configs incluidas",
+      "faults": {
+        "set": [
+          "zen_theme"
+        ]
+      },
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ],
+        [
+          "zen_language",
+          "es"
+        ],
+        [
+          "zen_theme",
+          "dark"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1,\"data\":{\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]},\"configs\":{\"zen_language\":\"en\",\"zen_theme\":\"light\",\"zen_zoom\":\"150\"}}"
+        }
+      ]
+    },
+    {
+      "name": "restore: sin copia previa devuelve false y no escribe nada",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "restore",
+          "now": 1768474800000
+        }
+      ]
+    },
+    {
+      "name": "restore: copia previa corrupta — readRawJson la cuarentena y devuelve false",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ],
+        [
+          "zen_wimhof_store_prev",
+          "{roto"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "restore",
+          "now": 1768474800000
+        }
+      ]
+    },
+    {
+      "name": "restore: intercambio simple — el prev pasa a vivo y el vivo a prev, con sus claves legacy",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ],
+        [
+          "zen_wimhof_store_prev",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"b1\",\"date\":1767312000000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[{\"id\":\"cb1\",\"date\":1767312000000,\"type\":\"free_shower\",\"totalColdTime\":90,\"totalWarmTime\":0,\"rounds\":1,\"tempUnit\":\"C\"}],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "restore",
+          "now": 1768474800000
+        }
+      ]
+    },
+    {
+      "name": "restore: dos veces devuelve al estado original (el intercambio es su propio inverso)",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ],
+        [
+          "zen_wimhof_store_prev",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"b1\",\"date\":1767312000000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[{\"id\":\"cb1\",\"date\":1767312000000,\"type\":\"free_shower\",\"totalColdTime\":90,\"totalWarmTime\":0,\"rounds\":1,\"tempUnit\":\"C\"}],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "restore",
+          "now": 1768474800000
+        },
+        {
+          "op": "restore",
+          "now": 1768474800000
+        }
+      ]
+    },
+    {
+      "name": "restore: si la escritura del store falla, persistAtomically deshace el intercambio",
+      "faults": {
+        "set": [
+          "zen_wimhof_store"
+        ]
+      },
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ],
+        [
+          "zen_wimhof_store_prev",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"b1\",\"date\":1767312000000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[{\"id\":\"cb1\",\"date\":1767312000000,\"type\":\"free_shower\",\"totalColdTime\":90,\"totalWarmTime\":0,\"rounds\":1,\"tempUnit\":\"C\"}],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "restore",
+          "now": 1768474800000
+        }
+      ]
+    },
+    {
+      "name": "ida y vuelta: el export del oráculo, importado por el mismo motor, deja el mismo store y escribe sus configs",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{\"version\":1,\"breathingHistory\":[{\"id\":\"a1\",\"date\":1767225600000,\"rounds\":2,\"retentionTimes\":[60,70],\"totalRetentionTime\":130,\"breathsPerRound\":30,\"pace\":\"standard\"}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":true,\"unlockedAt\":1767225600000},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+        ],
+        [
+          "zen_language",
+          "en"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "export",
+          "now": 1768474800000
+        },
+        {
+          "op": "importExported",
+          "now": 1768474800000,
+          "mode": "overwrite"
+        }
+      ]
+    },
+    {
+      "name": "import sobre un store corrupto: la carga cuarentena y reconstruye antes de importar",
+      "seed": [
+        [
+          "zen_wimhof_store",
+          "{corrupto"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawText": "{\"appName\":\"Zen Wim Hof Method Suite\",\"exportedAt\":\"2026-01-10T00:00:00.000Z\",\"version\":1,\"data\":{\"breathingHistory\":[{\"id\":\"w1\",\"date\":1767312000000,\"rounds\":1,\"retentionTimes\":[10],\"totalRetentionTime\":10}],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[],\"badges\":[]}}"
+        }
+      ]
+    },
+    {
+      "name": "desviación: una copia anidada más allá del MAX_DEPTH de L-01 se importa en el oráculo y el porte la rechaza sin tocar el backend",
+      "deviation": {
+        "finding": "L-01 MAX_DEPTH",
+        "note": "El texto anida un campo extra a 600 arrays dentro de data: JSON.parse del oráculo lo acepta y la importación entra entera; el json_parse del porte devuelve .None a partir de 512 contenedores y el import sale por «El archivo no contiene JSON válido.» sin una sola escritura.",
+        "portOps": [
+          {
+            "result": {
+              "success": false,
+              "message": "El archivo no contiene JSON válido."
+            },
+            "writes": [],
+            "events": {
+              "zen-badge-unlocked": 0,
+              "zen-sync": 0,
+              "zen-store-update": 0
+            }
+          }
+        ],
+        "portFinal": []
+      },
+      "ops": [
+        {
+          "op": "import",
+          "now": 1768474800000,
+          "mode": "overwrite",
+          "rawGen": {
+            "kind": "deepExtra",
+            "depth": 600
+          }
+        }
+      ]
+    }
+  ]
+}

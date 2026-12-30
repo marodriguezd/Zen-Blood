@@ -3,7 +3,7 @@
   "mode": "configs",
   "source": "src/components/breathing/config.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "2a371350d4d40fcfa08ad5fbf14f4ecae74635f9",
+  "oracle_sha": "7dd40d5984e7622cc5eb351ed56dbea2b48dd85b",
   "generated_by": "harness/gen-goldens.mjs (modo configs: TS real del oráculo en composición — breathing/config.ts e hydro/config.ts sobre storage.ts, con translations.ts y lib/format.ts — en proceso hijo; mock registrable con inyección de fallos)",
   "scenarios": [
     {

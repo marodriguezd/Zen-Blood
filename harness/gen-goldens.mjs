@@ -404,6 +404,57 @@
  * paralelo a ops con {result, writes} y portFinal es la
  * foto que el PORTE debe dejar.
  *
+ * Modo "modulehistory" (campo "mode": "modulehistory", pieza
+ * L-11): la pieza son las ligaduras de
+ * src/components/breathing/history.ts e
+ * src/components/hydro/history.ts (la factoría de L-05 ligada
+ * a clave y app de cada módulo) más breathingStreaks,
+ * hydroStreaks e historicalBestRetention, en COMPOSICIÓN
+ * REAL sobre historyStore.ts, storage.ts, streak.ts y
+ * zenStore.ts del oráculo (extra_files los trae y fuerza la
+ * raíz común a src/). Es una pieza CON ESTADO, CON RELOJ y
+ * CON ZONA: la evaluación corre en un proceso hijo con TZ
+ * fijada a la declarada (la del porte: Europe/Madrid) y el
+ * reloj congelado por operación (el "now" de la op), como en
+ * store. El mock es el registrable de store/backup/configs
+ * (fallos por clave y de un solo intento; el registro anota
+ * solo escrituras EFECTIVAS) y la frontera de eventos anota,
+ * por operación, los contadores por nombre
+ * ('zen-badge-unlocked', 'zen-sync', 'zen-store-update') y la
+ * lista ordenada de apps de los eventos 'subapp-sync' (el
+ * detalle {type, app} de dispatchSync: es donde el nombre de
+ * app ligado VIAJA, y lo que el contador sync_count de L-05
+ * cuenta por struct). Las ops de módulo son loadB/loadH (el
+ * resultado es la forma canónica del array), addB/addH
+ * {sessionText, now} (la id), updateB/updateH {id,
+ * updatesText} y removeB/removeH {id} (null, o {threw} si el
+ * oráculo lanza — el TypeError de la entrada null —),
+ * clearB/clearH y dispatchB/dispatchH (null). Las ops de
+ * racha son streaksB/streaksH {entriesText, now}: las
+ * entradas viajan como TEXTO JSON analizado con el
+ * JSON.parse real (un 1e999 del caso es el Infinity real) y
+ * el resultado es {current, longest} o {threw} (la entrada
+ * null hace lanzar al map del oráculo). La op
+ * "bestRetention" {now} ejecuta historicalBestRetention del
+ * módulo de respiración ENTERO (su load interno del store
+ * unificado corre con todas sus escrituras y eventos, que el
+ * registro y los contadores de la op fijan) y el resultado
+ * es el número, o la cadena "NaN" / "Infinity" / "-Infinity"
+ * si no es finito (el transporte JSON no lleva esos
+ * valores), o {threw} (la entrada null del historial de
+ * módulo). Por operación el dorado guarda {result, writes,
+ * syncApps, events}; al final, la foto ordenada del almacén.
+ * DESVIACIONES (campo "deviation" del escenario, con
+ * {finding, note, portOps, portFinal}): como en store, el
+ * dorado registra el comportamiento del ORÁCULO y el bloque
+ * declarado viaja copiado; portOps es paralelo a ops con el
+ * registro completo de la op. Las desviaciones de la pieza
+ * son las de la vía de cadena de las rachas (parse_date_ms
+ * de L-06 frente a new Date: instantes <= 0 desde cadena,
+ * cadenas numéricas leídas como ms y la indulgencia legada
+ * SF-1): los escenarios de desviación son de una sola op de
+ * racha, sin escrituras ni eventos en ningún lado.
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -431,7 +482,7 @@ const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspa
 // Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
 // declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
 // real del árbol, verificado abajo con git; si no, no se genera.
-const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '2a371350d4d40fcfa08ad5fbf14f4ecae74635f9';
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '7dd40d5984e7622cc5eb351ed56dbea2b48dd85b';
 let oracleHead = null;
 try {
   oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
@@ -2343,6 +2394,261 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`configs: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "modulehistory": las ligaduras de módulo de L-11
+// (breathing/history.ts e hydro/history.ts) en composición
+// real. Ver la cabecera: proceso hijo con TZ fijada, reloj
+// congelado por op, mock registrable y frontera de eventos
+// con la lista de apps de 'subapp-sync'.
+// ---------------------------------------------------------------------
+if (spec.mode === 'modulehistory') {
+  const MH_RUNNER_CJS = `
+const fs = require('node:fs');
+// El mock registrable de los modos store/backup/configs,
+// espejado: setItem coacciona con String() y su fallo es
+// QuotaExceededError; fallos por clave en get/set/remove y
+// el de set de un solo intento; el registro anota solo las
+// escrituras EFECTIVAS (un set/remove que lanza no escribió
+// nada).
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+// Se instala ANTES de cargar los módulos: el storage.ts del
+// oráculo migra claves al importarse y construye su backend
+// contra el localStorage presente.
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+const breathingMod = require(process.argv[2]);
+const hydroMod = require(process.argv[3]);
+const storageMod = require(process.argv[4]);
+const spec = JSON.parse(fs.readFileSync(process.argv[5], 'utf8'));
+for (const n of ['loadBreathingHistory', 'addBreathingSession', 'updateBreathingSession',
+  'removeBreathingSession', 'clearBreathingHistory', 'dispatchBreathingSync',
+  'breathingStreaks', 'historicalBestRetention']) {
+  if (typeof breathingMod[n] !== 'function') { console.error('falta breathing.' + n + ' (¿cambió el oráculo?)'); process.exit(1); }
+}
+for (const n of ['loadHydroHistory', 'addHydroSession', 'updateHydroSession',
+  'removeHydroSession', 'clearHydroHistory', 'dispatchHydroSync', 'hydroStreaks']) {
+  if (typeof hydroMod[n] !== 'function') { console.error('falta hydro.' + n + ' (¿cambió el oráculo?)'); process.exit(1); }
+}
+// Reloj congelado: la subclase de los modos history/store.
+// Fija Date.now() y el new Date() sin argumentos (la id y el
+// date de add, el now por defecto de computeStreaks y el
+// Date.now() de la evaluación de insignias del load interno
+// de historicalBestRetention).
+const RealDate = Date;
+let frozenMs = 0;
+class FrozenDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [frozenMs])); }
+  static now() { return frozenMs; }
+}
+globalThis.Date = FrozenDate;
+// Frontera de eventos: contadores por nombre y la lista
+// ordenada de apps de los 'subapp-sync' (el detalle
+// {type: 'history', app} de dispatchSync).
+let eventCounts = {};
+let syncApps = [];
+globalThis.CustomEvent = class {
+  constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; }
+};
+globalThis.window = {
+  dispatchEvent: (e) => {
+    if (e && e.type) {
+      eventCounts[e.type] = (eventCounts[e.type] || 0) + 1;
+      if (e.type === 'subapp-sync' && e.detail) syncApps.push(e.detail.app);
+    }
+    return true;
+  },
+};
+// La forma canónica de la casa (para el resultado de load).
+function canonical(v) {
+  if (v === undefined) return 'null';
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  switch (typeof v) {
+    case 'number':
+    case 'boolean':
+    case 'string':
+      return JSON.stringify(v);
+    case 'object': {
+      const keys = Object.keys(v).filter((k) => v[k] !== undefined).sort();
+      return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}';
+    }
+    default:
+      throw new Error('valor no JSON: ' + typeof v);
+  }
+}
+function runOp(sc, op) {
+  frozenMs = op.now !== undefined ? op.now : 0;
+  currentMock.log = [];
+  eventCounts = {};
+  syncApps = [];
+  let result;
+  const attempt = (fn) => {
+    try { return fn(); } catch (e) { return { threw: (e && e.name) || 'Error' }; }
+  };
+  switch (op.op) {
+    case 'loadB':
+      result = { canon: canonical(breathingMod.loadBreathingHistory()) };
+      break;
+    case 'loadH':
+      result = { canon: canonical(hydroMod.loadHydroHistory()) };
+      break;
+    case 'addB':
+      result = breathingMod.addBreathingSession(JSON.parse(op.sessionText));
+      break;
+    case 'addH':
+      result = hydroMod.addHydroSession(JSON.parse(op.sessionText));
+      break;
+    case 'updateB':
+      result = attempt(() => { breathingMod.updateBreathingSession(op.id, JSON.parse(op.updatesText)); return null; });
+      break;
+    case 'updateH':
+      result = attempt(() => { hydroMod.updateHydroSession(op.id, JSON.parse(op.updatesText)); return null; });
+      break;
+    case 'removeB':
+      result = attempt(() => { breathingMod.removeBreathingSession(op.id); return null; });
+      break;
+    case 'removeH':
+      result = attempt(() => { hydroMod.removeHydroSession(op.id); return null; });
+      break;
+    case 'clearB':
+      breathingMod.clearBreathingHistory();
+      result = null;
+      break;
+    case 'clearH':
+      hydroMod.clearHydroHistory();
+      result = null;
+      break;
+    case 'dispatchB':
+      breathingMod.dispatchBreathingSync();
+      result = null;
+      break;
+    case 'dispatchH':
+      hydroMod.dispatchHydroSync();
+      result = null;
+      break;
+    case 'streaksB':
+      result = attempt(() => {
+        const r = breathingMod.breathingStreaks(JSON.parse(op.entriesText));
+        return { current: r.currentStreak, longest: r.longestStreak };
+      });
+      break;
+    case 'streaksH':
+      result = attempt(() => {
+        const r = hydroMod.hydroStreaks(JSON.parse(op.entriesText));
+        return { current: r.currentStreak, longest: r.longestStreak };
+      });
+      break;
+    case 'bestRetention':
+      result = attempt(() => {
+        const v = breathingMod.historicalBestRetention();
+        return Number.isNaN(v) ? 'NaN' : v === Infinity ? 'Infinity' : v === -Infinity ? '-Infinity' : v;
+      });
+      break;
+    default:
+      console.error('op de modulehistory desconocida: ' + op.op);
+      process.exit(1);
+  }
+  const rec = { ...op };
+  rec.result = result;
+  rec.writes = currentMock.log.map((w) => [...w]);
+  rec.syncApps = [...syncApps];
+  rec.events = {
+    'zen-badge-unlocked': eventCounts['zen-badge-unlocked'] || 0,
+    'zen-sync': eventCounts['zen-sync'] || 0,
+    'zen-store-update': eventCounts['zen-store-update'] || 0,
+  };
+  return rec;
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  // Calentamiento: absorbe la sonda '__zen_probe__' con la
+  // que la fachada construye su backend síncrono, como en
+  // los modos store/backup/configs.
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  const ops = (sc.ops || []).map((op) => runOp(sc, op));
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    ...(sc.deviation ? { deviation: sc.deviation } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: [...mock.map.entries()],
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedBreathing = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const emittedDir = path.dirname(emittedBreathing);
+  const hydroEmitted = path.join(emittedDir, '..', 'hydro', 'history.js');
+  const storageEmitted = path.join(emittedDir, '..', '..', 'platform', 'storage.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-modulehistory-'));
+  const runnerPath = path.join(dir, 'modulehistory-runner.cjs');
+  fs.writeFileSync(runnerPath, MH_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(
+    process.execPath,
+    [runnerPath, emittedBreathing, hydroEmitted, storageEmitted, casesPath],
+    { env: { ...process.env, TZ: tz }, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024 },
+  );
+  const goldens = {
+    fn: spec.fn,
+    mode: 'modulehistory',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo modulehistory: TS real del oráculo en composición — breathing/history.ts e hydro/history.ts sobre historyStore.ts, storage.ts, streak.ts y zenStore.ts — en proceso hijo con TZ fijada y reloj congelado por op; mock registrable con inyección de fallos y frontera de eventos con la lista de apps de subapp-sync)',
+    tz,
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`modulehistory: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

@@ -819,7 +819,7 @@ const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspa
 // Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
 // declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
 // real del árbol, verificado abajo con git; si no, no se genera.
-const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || 'd332084fe1961ab97af14804f00a248c0aaf2ee9';
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '04ac27970e89648d4cb63938ca44baf67e8dd47d';
 let oracleHead = null;
 try {
   oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
@@ -5952,6 +5952,271 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`pushupsession: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "audioservice" (campo "mode": "audioservice", pieza
+// A-01): la pieza es el servicio de audio entero,
+// src/services/zenAudioService.ts — el sintetizador de
+// cuenco, el chime de respiración y el catálogo de cues
+// — ejecutado contra un backend WebAudio GRABADOR: un
+// MockAudioContext cuyos nodos y parámetros anotan cada
+// operación primitiva en orden (crear contexto/gain/
+// oscilador, automatización con tiempos absolutos,
+// conexiones, start/stop, onended), un setTimeout falso
+// sobre un reloj de pared que la op "wall" avanza
+// disparando los vencidos en orden de marca e inserción,
+// y el reloj del contexto como valor inyectado que la op
+// "time" fija (la síntesis de una nota diferida lo lee al
+// disparar, no al programarla: los dos relojes son
+// independientes, como en el oráculo). La háptica de
+// plataforma que el servicio importa se intercepta con
+// un stub que registra la llamada (tipo y patrón) y
+// devuelve promesa resuelta; la ventana y las clases
+// disponibles salen del "env" del escenario (sin window,
+// solo webkit, constructor que lanza, estado inicial
+// suspendido, resume rechazado). El módulo se recarga
+// por escenario (su singleton de contexto es estado del
+// módulo). Los argumentos especiales "NaN"/"Infinity"/
+// "-Infinity" de un caso se decodifican a los números JS
+// antes de llamar; el dorado guarda, por op, la
+// secuencia de primitivas emitidas y la foto del
+// servicio {ctx, state, time, wall, pending}.
+// ---------------------------------------------------------------------
+if (spec.mode === 'audioservice') {
+  const AS_RUNNER_CJS = `
+const fs = require('node:fs');
+const Module = require('node:module');
+// Portador del registro actual: todos los dobles
+// escriben en H.sink, que el runner vacía al inicio de
+// cada op y recoge al final.
+const H = { sink: [] };
+// El doble de la háptica de plataforma: el servicio la
+// re-exporta y las cues la llaman tras el audio; aquí es
+// un sumidero que registra la llamada con sus
+// argumentos (el patrón ausente sale como null).
+const hapticsStub = {
+  triggerHaptic: (type, pattern) => {
+    H.sink.push(['haptic', type, pattern === undefined ? null : pattern]);
+    return Promise.resolve();
+  },
+};
+const origLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request.endsWith('platform/haptics')) return hapticsStub;
+  return origLoad.call(this, request, parent, isMain);
+};
+// El aviso de getAudioContext cuando el constructor
+// lanza: se registra con el nombre del error.
+console.warn = (...a) => {
+  const e = a.length > 1 ? a[1] : null;
+  H.sink.push(['warn', e && e.name ? e.name : 'warn']);
+};
+// Estado del escenario (se reinicia por escenario).
+let env = null;
+let clock = { now: 0 };
+let wall = 0;
+let timers = [];
+let timerSeq = 0;
+let gainSeq = 0;
+let oscSeq = 0;
+let oscList = [];
+let ctxInstance = null;
+// El setTimeout falso: registra la programación con su
+// retardo y guarda el callback contra el reloj de pared.
+globalThis.setTimeout = (cb, delay) => {
+  timerSeq += 1;
+  const id = 't' + timerSeq;
+  timers.push({ id: id, fireAt: wall + delay, seq: timerSeq, cb: cb });
+  H.sink.push(['timeout', id, delay]);
+  return id;
+};
+class MockParam {
+  constructor(nodeId, name) { this.nodeId = nodeId; this.name = name; }
+  setValueAtTime(v, t) { H.sink.push(['param', this.nodeId + '.' + this.name, 'set', v, t]); }
+  linearRampToValueAtTime(v, t) { H.sink.push(['param', this.nodeId + '.' + this.name, 'lin', v, t]); }
+  exponentialRampToValueAtTime(v, t) { H.sink.push(['param', this.nodeId + '.' + this.name, 'exp', v, t]); }
+}
+class MockGain {
+  constructor(id) { this.id = id; this.gain = new MockParam(id, 'gain'); }
+  connect(dest) { H.sink.push(['connect', this.id, dest && dest.__dest ? 'destination' : dest.id]); }
+  disconnect() { H.sink.push(['disconnect', this.id]); }
+}
+class MockOsc {
+  constructor(id) {
+    this.id = id;
+    this.frequency = new MockParam(id, 'frequency');
+    this._type = 'sine';
+    this._onended = null;
+    this.stopTime = null;
+    this.fired = false;
+  }
+  set type(v) { this._type = v; H.sink.push(['type', this.id, v]); }
+  get type() { return this._type; }
+  set onended(fn) { this._onended = fn; H.sink.push(['onended', this.id]); }
+  get onended() { return this._onended; }
+  connect(dest) { H.sink.push(['connect', this.id, dest && dest.__dest ? 'destination' : dest.id]); }
+  disconnect() { H.sink.push(['disconnect', this.id]); }
+  start(when) { H.sink.push(['start', this.id, when]); }
+  stop(when) { this.stopTime = when; H.sink.push(['stop', this.id, when]); }
+}
+function makeCtxClass(kind) {
+  return class MockAudioContext {
+    constructor() {
+      if (env.ctorThrows) {
+        const e = new Error('AudioContext no disponible (mock)');
+        e.name = 'NotSupportedError';
+        throw e;
+      }
+      this.state = env.initialState;
+      this.destination = { __dest: true };
+      ctxInstance = this;
+      H.sink.push(['ctx_new', kind]);
+    }
+    get currentTime() { return clock.now; }
+    resume() {
+      H.sink.push(['ctx_resume']);
+      if (env.resumeRejects) return Promise.reject(new Error('resume rechazado (mock)'));
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    createGain() { gainSeq += 1; const id = 'g' + gainSeq; H.sink.push(['gain', id]); return new MockGain(id); }
+    createOscillator() { oscSeq += 1; const id = 'o' + oscSeq; H.sink.push(['osc', id]); const o = new MockOsc(id); oscList.push(o); return o; }
+  };
+}
+const emitted = process.argv[2];
+const spec = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+function decode(v) {
+  if (v === 'NaN') return NaN;
+  if (v === 'Infinity') return Infinity;
+  if (v === '-Infinity') return -Infinity;
+  if (Array.isArray(v)) return v.map(decode);
+  if (v !== null && typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) o[k] = decode(v[k]);
+    return o;
+  }
+  return v;
+}
+function snapshot() {
+  return {
+    ctx: ctxInstance !== null,
+    state: ctxInstance ? ctxInstance.state : null,
+    time: clock.now,
+    wall: wall,
+    pending: timers.length,
+  };
+}
+function fireTimers() {
+  for (;;) {
+    let best = -1;
+    for (let i = 0; i < timers.length; i++) {
+      const t = timers[i];
+      if (t.fireAt <= wall && (best < 0 || t.fireAt < timers[best].fireAt ||
+          (t.fireAt === timers[best].fireAt && t.seq < timers[best].seq))) best = i;
+    }
+    if (best < 0) return;
+    const t = timers.splice(best, 1)[0];
+    H.sink.push(['fire', t.id]);
+    t.cb();
+  }
+}
+function flushEnded() {
+  for (;;) {
+    let best = null;
+    for (const o of oscList) {
+      if (o._onended && !o.fired && o.stopTime !== null && o.stopTime <= clock.now) {
+        if (!best || o.stopTime < best.stopTime) best = o;
+      }
+    }
+    if (!best) return;
+    best.fired = true;
+    H.sink.push(['ended', best.id]);
+    best._onended();
+  }
+}
+function runScenario(sc) {
+  env = Object.assign(
+    { window: true, standard: true, webkit: true, ctorThrows: false,
+      initialState: 'running', resumeRejects: false, startTime: 0 },
+    sc.env || {},
+  );
+  clock = { now: env.startTime };
+  wall = 0;
+  timers = [];
+  timerSeq = 0;
+  gainSeq = 0;
+  oscSeq = 0;
+  oscList = [];
+  ctxInstance = null;
+  if (!env.window) {
+    globalThis.window = undefined;
+  } else {
+    const w = {};
+    if (env.standard) w.AudioContext = makeCtxClass('standard');
+    if (env.webkit) w.webkitAudioContext = makeCtxClass('webkit');
+    globalThis.window = w;
+  }
+  // El singleton del contexto es estado del módulo: se
+  // recarga el módulo real por escenario.
+  const resolved = require.resolve(emitted);
+  delete require.cache[resolved];
+  const mod = require(resolved);
+  const opsOut = [];
+  for (const op of sc.ops) {
+    H.sink = [];
+    if (op.op === 'call') {
+      const fn = mod[op.fn];
+      if (typeof fn !== 'function') {
+        console.error('el oráculo no exporta ' + op.fn);
+        process.exit(1);
+      }
+      fn(...(op.args || []).map(decode));
+    } else if (op.op === 'time') {
+      clock.now = op.t;
+    } else if (op.op === 'wall') {
+      wall += op.ms;
+      fireTimers();
+    } else if (op.op === 'ended') {
+      flushEnded();
+    } else if (op.op === 'suspend') {
+      if (ctxInstance) ctxInstance.state = 'suspended';
+    } else {
+      console.error('op desconocida: ' + op.op);
+      process.exit(1);
+    }
+    opsOut.push({ ...op, out: H.sink, snap: snapshot() });
+  }
+  return { name: sc.name, env: sc.env || {}, ops: opsOut };
+}
+const out = spec.scenarios.map(runScenario);
+process.stdout.write(JSON.stringify(out));
+`;
+  const emitted = transpileToCjs(path.join(ORACLE, spec.source), {
+    extra_files: ['src/platform/haptics.ts'],
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-as-'));
+  const runnerPath = path.join(dir, 'as-runner.cjs');
+  fs.writeFileSync(runnerPath, AS_RUNNER_CJS);
+  const stdout = execFileSync(process.execPath, [runnerPath, emitted, casesPath], {
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'audioservice',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo audioservice: TS real del oráculo — zenAudioService entero — en proceso hijo contra un backend WebAudio grabador con ids deterministas, un setTimeout falso sobre reloj de pared y el reloj del contexto inyectado por op; la háptica de plataforma interceptada como registrador de llamadas; el módulo recargado por escenario y el entorno — ventana, clases, constructor, estado inicial, resume — declarado por escenario)',
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`audioservice: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

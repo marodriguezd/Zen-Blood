@@ -9,7 +9,7 @@
 /// Each test asserts, per op, the returned state snapshot (flat JSON form), the
 /// cue list (audio and haptics, in order), the event counter deltas and the
 /// exact write log, plus the final backend state.
-/// Oracle: marodriguezd/Zen @ d332084fe1961ab97af14804f00a248c0aaf2ee9.
+/// Oracle: marodriguezd/Zen @ 04ac27970e89648d4cb63938ca44baf67e8dd47d.
 namespace zenblood
 
 /// Compara dos fotos de estado (pares en orden de inserción).

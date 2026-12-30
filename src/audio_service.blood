@@ -1,0 +1,839 @@
+/// Servicio de audio (pieza A-01): la lógica de
+/// src/services/zenAudioService.ts del oráculo — el
+/// sintetizador de cuenco con parciales, el chime de
+/// respiración con rampa de frecuencia y el catálogo
+/// completo de señales de los cuatro motores — como
+/// lógica pura contra un backend grabador. Es la primera
+/// pieza del bloque A y cierra el círculo con el bloque
+/// S: allí las DECISIONES de señal de cada motor se
+/// registraban como cues contra un doble de este
+/// servicio; aquí se porta el servicio mismo, qué hace
+/// cada decisión por dentro.
+///
+/// LA FRONTERA (trazada con el fuente en la mano): dentro
+/// queda la lógica entera del servicio — la gestión del
+/// contexto como estado (creación perezosa al primer uso,
+/// resume() en cada obtención si está suspendido, reintento
+/// silencioso si la clase no existe, aviso y reintento si
+/// el constructor lanza), las guardas de finitud, el
+/// cálculo de cada señal (frecuencias, duraciones,
+/// envolventes, parciales: los números exactos como datos
+/// en cada función) y la programación diferida por
+/// setTimeout (la desconexión del gain maestro, las notas
+/// de la fanfarria y del personal best, el segundo golpe
+/// del hito de agua). Fuera queda la API WebAudio real
+/// como sumidero: el porte EMITE la secuencia de
+/// operaciones primitivas (crear contexto/gain/oscilador,
+/// automatización de parámetros con tiempos absolutos,
+/// conexiones, start/stop, onended y sus desconexiones,
+/// timeouts y su disparo) contra el registro de la
+/// sesión, y la paridad se mide sobre esa secuencia, no
+/// sobre el sonido. La háptica entra como operación
+/// emitida (triggerHaptic con su tipo y su patrón, tras
+/// el audio: el orden audio-antes-que-háptica nace en el
+/// cuerpo de cada cue de este servicio, que llama primero
+/// a la síntesis y después a triggerHaptic); su
+/// renderización de plataforma (Capacitor/web/Tauri, en
+/// src/platform/haptics.ts del oráculo) es capa de
+/// plataforma y queda fuera, como la WebAudio misma.
+///
+/// EL ENTORNO, INYECTADO: el servicio lee el mundo en
+/// cada obtención del contexto — si hay window, qué
+/// clases existen (AudioContext estándar o solo la
+/// webkit), si el constructor lanza, el estado inicial
+/// del contexto y si resume() es rechazado —. Aquí ese
+/// mundo es el AudioEnv con el que la sesión nace; la
+/// cáscara futura lo aportará como aporta el reloj. Hay
+/// DOS relojes inyectados y son independientes, como en
+/// el oráculo: el reloj del contexto (ctx.currentTime,
+/// contra el que se programan los tiempos absolutos de
+/// parámetros y start/stop; lo fija la op de tiempo) y
+/// el reloj de pared de los setTimeout en ms (lo avanza
+/// la op de pared; un timeout dispara cuando la pared
+/// alcanza su marca, en orden de marca e inserción). La
+/// síntesis de una nota diferida lee el reloj del
+/// contexto EN EL MOMENTO DEL DISPARO, no al programarla:
+/// los dos relojes se cruzan ahí y los dorados lo fijan.
+///
+/// EL CATÁLOGO Y SUS DUEÑOS (medido en el oráculo):
+/// playSingingBowl es la primitiva pública — ningún
+/// módulo la llama directamente, la usan las cues —;
+/// playBreathChime es privada y solo la alcanzan inhale
+/// y exhale (sus frecuencias 324→432 y 432→288 hacen que
+/// su suelo Math.max(20, endFreq) nunca ligue por la
+/// superficie pública). S-01 (respiración) llama a
+/// inhale, exhale, lastBreath, lastBreathWarning,
+/// retentionMinute, recovery, targetReached y
+/// personalBest; S-02 (hidro) a transition, countdown,
+/// waterMilestone, completionFanfare y triggerHaptic a
+/// pelo; S-03 (reto) a prepCountdown, countdown,
+/// transition, waterMilestone y completionFanfare; S-04
+/// (flexiones) a retentionMinute y completionFanfare.
+/// No hay volumen maestro ni lectura de config o almacén
+/// en el servicio: el volumen es un argumento por llamada
+/// que cada motor saca de su config (L-10).
+///
+/// LA COSTURA CON A-02: tone.ts NO comparte nada con
+/// este servicio — tiene su PROPIO singleton de contexto
+/// (un segundo AudioContext independiente del de aquí),
+/// su propia creación perezosa y su propia receta
+/// (frecuencia por asignación directa, ganancia volumen×2
+/// con decaimiento exponencial a 0.001, sin gain maestro
+/// ni parciales) —. A-01 porta el contexto del servicio;
+/// el de tone.ts y su playTone quedan para A-02, y la
+/// coexistencia de los dos contextos queda declarada
+/// aquí como el hecho medido que es.
+///
+/// GUARDAS Y BORDES FIJADOS POR LOS DORADOS: las guardas
+/// de bowl y chime son de finitud y signo y corren ANTES
+/// de tocar el contexto (con volumen 0 la primera llamada
+/// ni siquiera crea el contexto, pero la háptica de la
+/// cue SÍ sale: la guarda vive dentro de la síntesis y la
+/// cue llama a triggerHaptic sin condición). Las cues sin
+/// guarda propia (fanfarria, hito de agua) programan sus
+/// timeouts aunque el volumen sea 0 o NaN: los disparos
+/// llegan y cada cuenco diferido se guarda a sí mismo, en
+/// silencio. El solape no serializa nada: dos señales al
+/// mismo tiempo del contexto entrelazan sus operaciones
+/// con ids de nodo distintos. El volumen por encima de 1
+/// solo se recorta en el ataque del cuenco
+/// (Math.min(1, volumen×1.4)); el chime registra su
+/// volumen×0.75 sin recorte. Los parámetros _minuteCount
+/// de retentionMinute y _milestoneSec de waterMilestone
+/// se ignoran por completo en el oráculo (así se llaman,
+/// con guion bajo): el porte ni los recibe.
+namespace zenblood
+
+/// Un parcial del cuenco: ratio sobre la fundamental y
+/// ganancia propia de su oscilador.
+@derive(Copy)
+pub struct AudioPartial {
+    ratio: f64
+    gain: f64
+}
+
+/// El mundo de plataforma que el servicio lee al obtener
+/// el contexto, inyectado al nacer la sesión (ver la
+/// cabecera): hay window, qué clases de AudioContext
+/// existen, si el constructor lanza, el estado inicial
+/// del contexto recién creado y si resume() se rechaza.
+pub struct AudioEnv {
+    window: bool
+    standard: bool
+    webkit: bool
+    ctor_throws: bool
+    initial_state: str
+    resume_rejects: bool
+    start_time: f64
+}
+
+/// Una llamada de cuenco diferida por setTimeout (una
+/// nota de la fanfarria o del personal best, el segundo
+/// golpe del hito de agua): los argumentos quedan
+/// capturados al programarla y la síntesis corre entera
+/// — guardas y obtención del contexto incluidas — al
+/// disparar.
+pub struct AudioBowlCall {
+    fundamental: f64
+    duration: f64
+    volume: f64
+    partials: Vec<AudioPartial>
+}
+
+priv enum TimerAction {
+    MasterDown(str)
+    Bowl(AudioBowlCall)
+}
+
+priv struct PendingTimer {
+    id: str
+    fire_at: f64
+    seq: u64
+    done: bool
+    action: TimerAction
+}
+
+priv struct OscTrack {
+    id: str
+    gain_id: str
+    stop_time: f64
+    fired: bool
+}
+
+/// El servicio: el singleton del contexto como estado
+/// (existe, su estado y su reloj), el reloj de pared de
+/// los timeouts, los contadores de ids de nodo y de
+/// timeout, el registro de operaciones primitivas desde
+/// la última recogida, los timeouts pendientes y los
+/// osciladores con onended por disparar.
+pub struct AudioService {
+    env_window: bool
+    env_standard: bool
+    env_webkit: bool
+    env_ctor_throws: bool
+    env_initial_state: str
+    env_resume_rejects: bool
+    ctx_exists: bool
+    ctx_state: str
+    ctx_time: f64
+    wall_ms: f64
+    gain_seq: u64
+    osc_seq: u64
+    timer_seq: u64
+    ops: Vec<Json>
+    timers: Vec<PendingTimer>
+    oscs: Vec<OscTrack>
+}
+
+/// El servicio recién nacido, sin contexto: el contexto
+/// se crea perezosamente en la primera síntesis que pase
+/// las guardas, como el audioCtx a null del módulo.
+pub fn audio_service_new(env: AudioEnv) -> AudioService {
+    AudioService {
+        env_window: env.window,
+        env_standard: env.standard,
+        env_webkit: env.webkit,
+        env_ctor_throws: env.ctor_throws,
+        env_initial_state: env.initial_state.clone(),
+        env_resume_rejects: env.resume_rejects,
+        ctx_exists: false,
+        ctx_state: "",
+        ctx_time: env.start_time,
+        wall_ms: 0.0,
+        gain_seq: 0,
+        osc_seq: 0,
+        timer_seq: 0,
+        ops: Vec.new(),
+        timers: Vec.new(),
+        oscs: Vec.new(),
+    }
+}
+
+/// La foto del servicio: si el contexto existe, su
+/// estado (null si no existe), los dos relojes y los
+/// timeouts pendientes.
+pub fn audio_snapshot(s: AudioService) -> Json {
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "ctx", value: Json.Bool(s.ctx_exists) })
+    fields.push(JsonField {
+        key: "state",
+        value: if s.ctx_exists { Json.Str(s.ctx_state.clone()) } else { Json.Null },
+    })
+    fields.push(JsonField { key: "time", value: Json.Num(s.ctx_time) })
+    fields.push(JsonField { key: "wall", value: Json.Num(s.wall_ms) })
+    let pending: u64 = 0
+    for t in s.timers {
+        if !t.done { pending += 1 }
+    }
+    fields.push(JsonField { key: "pending", value: Json.Num(pending.to_f64()) })
+    Json.Obj(fields)
+}
+
+/// Recoge las operaciones primitivas emitidas desde la
+/// última recogida (la lista queda vacía): es el
+/// registro por operación que los dorados fijan.
+pub fn audio_take_ops(mut s: AudioService) -> Vec<Json> {
+    std.mem.take(mut s.ops)
+}
+
+/// Fija el reloj del contexto (la op de tiempo de la
+/// cáscara): los tiempos absolutos de la síntesis se
+/// calculan contra este valor en cada llamada.
+pub fn audio_set_ctx_time(mut s: AudioService, t: f64) {
+    s.ctx_time = t
+}
+
+/// Suspende el contexto desde fuera (la intervención del
+/// navegador o del sistema): la próxima obtención lo
+/// reanuda, como manda getAudioContext. Sin contexto no
+/// hace nada.
+pub fn audio_suspend_ctx(mut s: AudioService) {
+    if s.ctx_exists {
+        s.ctx_state = "suspended"
+    }
+}
+
+/// Avanza el reloj de pared y dispara los timeouts que
+/// vencen, en orden de marca y de inserción, incluidos
+/// los que un disparo programe con marca ya alcanzada.
+/// Cada disparo emite su marca y luego las operaciones
+/// de su acción (la desconexión del gain maestro o el
+/// cuenco diferido entero).
+pub fn audio_advance_wall(mut s: AudioService, ms: f64) {
+    s.wall_ms = s.wall_ms + ms
+    loop {
+        let due = audio_take_due_timer(mut s)
+        match due {
+            .Some(d) => {
+                audio_emit(mut s, Json.Arr([Json.Str("fire"), Json.Str(d.id.clone())]))
+                match d.action {
+                    .MasterDown(gain_id) => {
+                        audio_emit(mut s, Json.Arr([Json.Str("disconnect"), Json.Str(gain_id.clone())]))
+                    }
+                    .Bowl(call) => {
+                        audio_bowl_body(mut s, call.fundamental, call.duration, call.volume, call.partials)
+                    }
+                }
+            }
+            .None => break
+        }
+    }
+}
+
+/// Dispara los onended de los osciladores cuyo stop ya
+/// pasó en el reloj del contexto, en orden de stop y de
+/// creación: cada uno emite su marca y las dos
+/// desconexiones de su manejador (el oscilador y su
+/// gain). Un oscilador disparado no vuelve a disparar.
+pub fn audio_flush_ended(mut s: AudioService) {
+    loop {
+        let due = audio_take_due_osc(mut s)
+        match due {
+            .Some(o) => {
+                audio_emit(mut s, Json.Arr([Json.Str("ended"), Json.Str(o.id.clone())]))
+                audio_emit(mut s, Json.Arr([Json.Str("disconnect"), Json.Str(o.id.clone())]))
+                audio_emit(mut s, Json.Arr([Json.Str("disconnect"), Json.Str(o.gain_id.clone())]))
+            }
+            .None => break
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// La obtención del contexto y las primitivas de emisión.
+// ---------------------------------------------------------------------
+
+/// Number.isFinite de JS (el de la casa, espejado).
+priv fn audio_is_finite(x: f64) -> bool {
+    x == x && (x == 0.0 || x + x != x)
+}
+
+priv fn audio_emit(mut s: AudioService, move op: Json) {
+    s.ops.push(op)
+}
+
+priv fn audio_op1(name: str, move a: Json) -> Json {
+    Json.Arr([Json.Str(name.clone()), a])
+}
+
+priv fn audio_op2(name: str, move a: Json, move b: Json) -> Json {
+    Json.Arr([Json.Str(name.clone()), a, b])
+}
+
+priv fn audio_op4(name: str, move a: Json, move b: Json, move c: Json, move d: Json) -> Json {
+    Json.Arr([Json.Str(name.clone()), a, b, c, d])
+}
+
+/// getAudioContext del oráculo: sin window, null en
+/// silencio; sin clase alguna, null en silencio y sin
+/// crear nada; si el constructor lanza, aviso y null (y
+/// el singleton queda a null: la próxima llamada
+/// reintenta y vuelve a avisar); creado el contexto, si
+/// está suspendido se reanuda en CADA obtención (un
+/// resume rechazado deja el estado suspendido y la
+/// síntesis sigue igualmente: el contexto se devuelve
+/// igual). Devuelve si hay contexto con el que sonar.
+priv fn audio_get_ctx(mut s: AudioService) -> bool {
+    if !s.env_window {
+        return false
+    }
+    if !s.ctx_exists {
+        if !s.env_standard && !s.env_webkit {
+            return false
+        }
+        if s.env_ctor_throws {
+            audio_emit(mut s, audio_op1("warn", Json.Str("NotSupportedError")))
+            return false
+        }
+        s.ctx_exists = true
+        s.ctx_state = s.env_initial_state.clone()
+        audio_emit(
+            mut s,
+            audio_op1("ctx_new", Json.Str(if s.env_standard { "standard" } else { "webkit" })),
+        )
+    }
+    if s.ctx_state == "suspended" {
+        audio_emit(mut s, Json.Arr([Json.Str("ctx_resume")]))
+        if !s.env_resume_rejects {
+            s.ctx_state = "running"
+        }
+    }
+    true
+}
+
+priv fn audio_new_gain(mut s: AudioService) -> str {
+    s.gain_seq += 1
+    let id = "g${s.gain_seq}"
+    audio_emit(mut s, audio_op1("gain", Json.Str(id.clone())))
+    id
+}
+
+priv fn audio_new_osc(mut s: AudioService) -> str {
+    s.osc_seq += 1
+    let id = "o${s.osc_seq}"
+    audio_emit(mut s, audio_op1("osc", Json.Str(id.clone())))
+    id
+}
+
+priv fn audio_param(mut s: AudioService, node_param: str, kind: str, v: f64, t: f64) {
+    audio_emit(mut s, audio_op4("param", Json.Str(node_param.clone()), Json.Str(kind.clone()), Json.Num(v), Json.Num(t)))
+}
+
+priv fn audio_connect(mut s: AudioService, from: str, to: str) {
+    audio_emit(mut s, audio_op2("connect", Json.Str(from.clone()), Json.Str(to.clone())))
+}
+
+priv fn audio_schedule(mut s: AudioService, delay_ms: f64, move action: TimerAction) {
+    s.timer_seq += 1
+    let id = "t${s.timer_seq}"
+    audio_emit(mut s, audio_op2("timeout", Json.Str(id.clone()), Json.Num(delay_ms)))
+    s.timers.push(PendingTimer {
+        id: id,
+        fire_at: s.wall_ms + delay_ms,
+        seq: s.timer_seq,
+        done: false,
+        action: action,
+    })
+}
+
+priv fn audio_track_osc(mut s: AudioService, osc_id: str, gain_id: str, stop_time: f64) {
+    s.oscs.push(OscTrack { id: osc_id.clone(), gain_id: gain_id.clone(), stop_time: stop_time, fired: false })
+}
+
+priv struct DueTimer {
+    id: str
+    action: TimerAction
+}
+
+/// El timeout vencido que toca disparar (marca menor;
+/// a igual marca, inserción menor), marcado como
+/// disparado, o .None si no vence ninguno.
+priv fn audio_take_due_timer(mut s: AudioService) -> Option<DueTimer> {
+    let best: u64 = 0
+    let found = false
+    let i: u64 = 0
+    for t in s.timers {
+        if !t.done && t.fire_at <= s.wall_ms {
+            if !found || t.fire_at < s.timers[best].fire_at
+                || (t.fire_at == s.timers[best].fire_at && t.seq < s.timers[best].seq) {
+                best = i
+                found = true
+            }
+        }
+        i += 1
+    }
+    if !found {
+        return .None
+    }
+    let kept: Vec<PendingTimer> = Vec.new()
+    let due: DueTimer = DueTimer { id: "", action: .MasterDown("") }
+    let j: u64 = 0
+    for t in s.timers {
+        if j == best {
+            due = DueTimer { id: t.id.clone(), action: t.action.clone() }
+            kept.push(PendingTimer {
+                id: t.id.clone(),
+                fire_at: t.fire_at,
+                seq: t.seq,
+                done: true,
+                action: t.action.clone(),
+            })
+        } else {
+            kept.push(t.clone())
+        }
+        j += 1
+    }
+    let _old = std.mem.replace(mut s.timers, kept)
+    .Some(due)
+}
+
+/// El oscilador con onended que toca disparar (stop
+/// menor ya alcanzado por el reloj del contexto; a igual
+/// stop, creación anterior), marcado como disparado, o
+/// .None si no toca ninguno.
+priv fn audio_take_due_osc(mut s: AudioService) -> Option<OscTrack> {
+    let best: u64 = 0
+    let found = false
+    let i: u64 = 0
+    for o in s.oscs {
+        if !o.fired && o.stop_time <= s.ctx_time {
+            if !found || o.stop_time < s.oscs[best].stop_time {
+                best = i
+                found = true
+            }
+        }
+        i += 1
+    }
+    if !found {
+        return .None
+    }
+    let kept: Vec<OscTrack> = Vec.new()
+    let due: OscTrack = OscTrack { id: "", gain_id: "", stop_time: 0.0, fired: true }
+    let j: u64 = 0
+    for o in s.oscs {
+        if j == best {
+            due = o.clone()
+            kept.push(OscTrack {
+                id: o.id.clone(),
+                gain_id: o.gain_id.clone(),
+                stop_time: o.stop_time,
+                fired: true,
+            })
+        } else {
+            kept.push(o.clone())
+        }
+        j += 1
+    }
+    let _old = std.mem.replace(mut s.oscs, kept)
+    .Some(due)
+}
+
+/// La háptica como operación emitida, tras el audio: el
+/// triggerHaptic que el servicio re-exporta y las cues
+/// llaman con su tipo y su patrón (un número, una lista
+/// de tramos o .Null si no hay patrón).
+pub fn audio_trigger_haptic(mut s: AudioService, haptic_type: str, move pattern: Json) {
+    audio_emit(mut s, Json.Arr([Json.Str("haptic"), Json.Str(haptic_type.clone()), pattern]))
+}
+
+priv fn audio_haptic_ms(mut s: AudioService, haptic_type: str, ms: f64) {
+    audio_trigger_haptic(mut s, haptic_type, Json.Num(ms))
+}
+
+priv fn audio_haptic_pattern(mut s: AudioService, haptic_type: str, pattern: Vec<f64>) {
+    let items: Vec<Json> = Vec.new()
+    for p in pattern {
+        items.push(Json.Num(p))
+    }
+    audio_trigger_haptic(mut s, haptic_type, Json.Arr(items))
+}
+
+// ---------------------------------------------------------------------
+// Las dos síntesis: el cuenco y el chime.
+// ---------------------------------------------------------------------
+
+/// Los parciales por defecto de playSingingBowl.
+pub fn audio_default_partials() -> Vec<AudioPartial> {
+    [
+        AudioPartial { ratio: 1.0, gain: 1.0 },
+        AudioPartial { ratio: 1.5, gain: 0.35 },
+        AudioPartial { ratio: 2.76, gain: 0.18 },
+    ]
+}
+
+/// playSingingBowl con los parciales por defecto.
+pub fn audio_play_singing_bowl_default(mut s: AudioService, fundamental: f64, duration_sec: f64, volume: f64) {
+    audio_bowl_body(mut s, fundamental, duration_sec, volume, audio_default_partials())
+}
+
+/// playSingingBowl: el cuenco resonante — un gain
+/// maestro con ataque lineal (techo Math.min(1,
+/// volumen×1.4) a los 0.04 s) y decaimiento exponencial
+/// a 0.0001 en la duración, un oscilador senoidal por
+/// parcial con su gain constante, stop a duración+0.05
+/// y onended que desconecta oscilador y gain; el gain
+/// maestro se desconecta por timeout a (duración+0.1) s.
+/// Las guardas (volumen, duración y fundamental finitos
+/// y positivos) corren antes de tocar el contexto.
+pub fn audio_play_singing_bowl(
+    mut s: AudioService,
+    fundamental: f64,
+    duration_sec: f64,
+    volume: f64,
+    partials: Vec<AudioPartial>,
+) {
+    audio_bowl_body(mut s, fundamental, duration_sec, volume, partials)
+}
+
+priv fn audio_bowl_body(
+    mut s: AudioService,
+    fundamental: f64,
+    duration_sec: f64,
+    volume: f64,
+    partials: Vec<AudioPartial>,
+) {
+    if !audio_is_finite(volume) || volume <= 0.0 {
+        return
+    }
+    if !audio_is_finite(duration_sec) || duration_sec <= 0.0 {
+        return
+    }
+    if !audio_is_finite(fundamental) || fundamental <= 0.0 {
+        return
+    }
+    if !audio_get_ctx(mut s) {
+        return
+    }
+    let now = s.ctx_time
+    let master = audio_new_gain(mut s)
+    audio_param(mut s, "${master}.gain", "set", 0.0001, now)
+    audio_param(mut s, "${master}.gain", "lin", if volume * 1.4 < 1.0 { volume * 1.4 } else { 1.0 }, now + 0.04)
+    audio_param(mut s, "${master}.gain", "exp", 0.0001, now + duration_sec)
+    audio_connect(mut s, master, "destination")
+    for p in partials {
+        let osc = audio_new_osc(mut s)
+        let og = audio_new_gain(mut s)
+        audio_emit(mut s, audio_op2("type", Json.Str(osc.clone()), Json.Str("sine")))
+        audio_param(mut s, "${osc}.frequency", "set", fundamental * p.ratio, now)
+        audio_param(mut s, "${og}.gain", "set", p.gain, now)
+        audio_connect(mut s, osc, og)
+        audio_connect(mut s, og, master)
+        audio_emit(mut s, audio_op2("start", Json.Str(osc.clone()), Json.Num(now)))
+        audio_emit(mut s, audio_op2("stop", Json.Str(osc.clone()), Json.Num(now + duration_sec + 0.05)))
+        audio_track_osc(mut s, osc, og, now + duration_sec + 0.05)
+        audio_emit(mut s, audio_op1("onended", Json.Str(osc.clone())))
+    }
+    audio_schedule(mut s, (duration_sec + 0.1) * 1000.0, .MasterDown(master.clone()))
+}
+
+/// playBreathChime (privada en el oráculo): un oscilador
+/// senoidal cuya frecuencia barre en exponencial de
+/// startFreq a Math.max(20, endFreq) en la duración, con
+/// envolvente de ataque lineal a volumen×0.75 (sin
+/// recorte) a los 0.08 s y decaimiento exponencial a
+/// 0.0001; stop exacto al final y onended que desconecta
+/// oscilador y gain. Sin timeout de desconexión del
+/// gain: ese gain solo se desconecta por el onended.
+priv fn audio_breath_chime(mut s: AudioService, start_freq: f64, end_freq: f64, duration_ms: f64, volume: f64) {
+    if !audio_is_finite(volume) || volume <= 0.0 {
+        return
+    }
+    if !audio_is_finite(duration_ms) || duration_ms <= 0.0 {
+        return
+    }
+    if !audio_is_finite(start_freq) || start_freq <= 0.0 {
+        return
+    }
+    if !audio_is_finite(end_freq) || end_freq <= 0.0 {
+        return
+    }
+    if !audio_get_ctx(mut s) {
+        return
+    }
+    let now = s.ctx_time
+    let dur_sec = duration_ms / 1000.0
+    let osc = audio_new_osc(mut s)
+    let gain = audio_new_gain(mut s)
+    audio_emit(mut s, audio_op2("type", Json.Str(osc.clone()), Json.Str("sine")))
+    audio_param(mut s, "${osc}.frequency", "set", start_freq, now)
+    audio_param(mut s, "${osc}.frequency", "exp", if end_freq < 20.0 { 20.0 } else { end_freq }, now + dur_sec)
+    audio_param(mut s, "${gain}.gain", "set", 0.0001, now)
+    audio_param(mut s, "${gain}.gain", "lin", volume * 0.75, now + 0.08)
+    audio_param(mut s, "${gain}.gain", "exp", 0.0001, now + dur_sec)
+    audio_connect(mut s, osc, gain)
+    audio_connect(mut s, gain, "destination")
+    audio_emit(mut s, audio_op2("start", Json.Str(osc.clone()), Json.Num(now)))
+    audio_emit(mut s, audio_op2("stop", Json.Str(osc.clone()), Json.Num(now + dur_sec)))
+    audio_track_osc(mut s, osc, gain, now + dur_sec)
+    audio_emit(mut s, audio_op1("onended", Json.Str(osc.clone())))
+}
+
+// ---------------------------------------------------------------------
+// El catálogo de cues: síntesis primero, háptica después.
+// ---------------------------------------------------------------------
+
+/// playInhaleCue con la duración por defecto (800 ms).
+pub fn audio_play_inhale_cue(mut s: AudioService, volume: f64) {
+    audio_play_inhale_cue_ms(mut s, volume, 800.0)
+}
+
+/// playInhaleCue: chime ascendente 324→432 y háptica
+/// ligera de 20 ms.
+pub fn audio_play_inhale_cue_ms(mut s: AudioService, volume: f64, duration_ms: f64) {
+    audio_breath_chime(mut s, 324.0, 432.0, duration_ms, volume)
+    audio_haptic_ms(mut s, "light", 20.0)
+}
+
+/// playExhaleCue con la duración por defecto (600 ms).
+pub fn audio_play_exhale_cue(mut s: AudioService, volume: f64) {
+    audio_play_exhale_cue_ms(mut s, volume, 600.0)
+}
+
+/// playExhaleCue: chime descendente 432→288 al 85 % del
+/// volumen y háptica de selección de 15 ms.
+pub fn audio_play_exhale_cue_ms(mut s: AudioService, volume: f64, duration_ms: f64) {
+    audio_breath_chime(mut s, 432.0, 288.0, duration_ms, volume * 0.85)
+    audio_haptic_ms(mut s, "selection", 15.0)
+}
+
+/// playLastBreathCue: el acorde previo a la retención —
+/// cuenco de 216 Hz a 2.2 s y volumen×1.2 con cuatro
+/// parciales, y háptica pesada [100, 60, 180].
+pub fn audio_play_last_breath_cue(mut s: AudioService, volume: f64) {
+    audio_bowl_body(mut s, 216.0, 2.2, volume * 1.2, [
+        AudioPartial { ratio: 1.0, gain: 1.0 },
+        AudioPartial { ratio: 1.5, gain: 0.5 },
+        AudioPartial { ratio: 2.0, gain: 0.3 },
+        AudioPartial { ratio: 2.76, gain: 0.25 },
+    ])
+    audio_haptic_pattern(mut s, "heavy", [100.0, 60.0, 180.0])
+}
+
+/// playLastBreathWarningCue: la receta del beep de
+/// cuenta atrás en su último segundo (playCountdownBeep
+/// con 1), sin más.
+pub fn audio_play_last_breath_warning_cue(mut s: AudioService, volume: f64) {
+    audio_play_countdown_beep(mut s, volume, 1.0)
+}
+
+/// playRetentionMinuteCue: cuenco de 432 Hz a 2.5 s y
+/// háptica media [80, 50, 80]. El contador de minutos
+/// del oráculo (_minuteCount) se ignora: no se recibe.
+pub fn audio_play_retention_minute_cue(mut s: AudioService, volume: f64) {
+    audio_bowl_body(mut s, 432.0, 2.5, volume, [
+        AudioPartial { ratio: 1.0, gain: 1.0 },
+        AudioPartial { ratio: 1.5, gain: 0.4 },
+        AudioPartial { ratio: 2.76, gain: 0.3 },
+    ])
+    audio_haptic_pattern(mut s, "medium", [80.0, 50.0, 80.0])
+}
+
+/// playRecoveryCue: cuenco de 180 Hz a 2.8 s y
+/// volumen×1.1 (el parcial 2.38 es solo de esta receta),
+/// y háptica de éxito [120, 60, 120].
+pub fn audio_play_recovery_cue(mut s: AudioService, volume: f64) {
+    audio_bowl_body(mut s, 180.0, 2.8, volume * 1.1, [
+        AudioPartial { ratio: 1.0, gain: 1.0 },
+        AudioPartial { ratio: 1.5, gain: 0.45 },
+        AudioPartial { ratio: 2.38, gain: 0.25 },
+    ])
+    audio_haptic_pattern(mut s, "success", [120.0, 60.0, 120.0])
+}
+
+/// playTransitionCue: al frío, campana glacial de
+/// 576 Hz y háptica media [100, 80, 150]; a cualquier
+/// otra fase (la rama else del oráculo: «hot» y lo que
+/// no sea exactamente «cold»), campana cálida de 324 Hz
+/// y háptica ligera [80, 60, 120]. Ambas a 1.8 s y al
+/// volumen dado.
+pub fn audio_play_transition_cue(mut s: AudioService, target_phase: str, volume: f64) {
+    if target_phase == "cold" {
+        audio_bowl_body(mut s, 576.0, 1.8, volume, [
+            AudioPartial { ratio: 1.0, gain: 1.0 },
+            AudioPartial { ratio: 1.5, gain: 0.4 },
+            AudioPartial { ratio: 2.76, gain: 0.2 },
+        ])
+        audio_haptic_pattern(mut s, "medium", [100.0, 80.0, 150.0])
+    } else {
+        audio_bowl_body(mut s, 324.0, 1.8, volume, [
+            AudioPartial { ratio: 1.0, gain: 1.0 },
+            AudioPartial { ratio: 1.5, gain: 0.45 },
+            AudioPartial { ratio: 2.0, gain: 0.25 },
+        ])
+        audio_haptic_pattern(mut s, "light", [80.0, 60.0, 120.0])
+    }
+}
+
+/// playCompletionFanfare: el arpegio 432/540/648/864 —
+/// cuatro cuencos de 2.4 s al volumen×0.9 programados
+/// por timeouts de pared cada 180 ms (el primero a 0) —
+/// y la háptica de éxito [100, 80, 100, 80, 250], que
+/// sale síncrona tras programar, antes que ninguna nota.
+pub fn audio_play_completion_fanfare(mut s: AudioService, volume: f64) {
+    let notes: Vec<f64> = [432.0, 540.0, 648.0, 864.0]
+    let idx: u64 = 0
+    for freq in notes {
+        audio_schedule(mut s, idx.to_f64() * 180.0, .Bowl(AudioBowlCall {
+            fundamental: freq,
+            duration: 2.4,
+            volume: volume * 0.9,
+            partials: [
+                AudioPartial { ratio: 1.0, gain: 1.0 },
+                AudioPartial { ratio: 1.5, gain: 0.35 },
+            ],
+        }))
+        idx += 1
+    }
+    audio_haptic_pattern(mut s, "success", [100.0, 80.0, 100.0, 80.0, 250.0])
+}
+
+/// playCountdownBeep: cuenco de un solo parcial a 0.4 s
+/// y volumen×0.7 — 576 Hz si queda exactamente 1 segundo
+/// (=== de JS), 432 en cualquier otro caso — y háptica
+/// ligera de 35 ms.
+pub fn audio_play_countdown_beep(mut s: AudioService, volume: f64, seconds_remaining: f64) {
+    let pitch = if seconds_remaining == 1.0 { 576.0 } else { 432.0 }
+    audio_bowl_body(mut s, pitch, 0.4, volume * 0.7, [AudioPartial { ratio: 1.0, gain: 1.0 }])
+    audio_haptic_ms(mut s, "light", 35.0)
+}
+
+/// playWaterMilestoneCue: dos golpes — el de 576 Hz a
+/// 1.4 s y volumen×1.1, síncrono, y el de 864 Hz a 1.8 s
+/// y volumen×1.15, diferido 140 ms de pared — y la
+/// háptica pesada [120, 80, 200], síncrona tras
+/// programar el segundo golpe. El _milestoneSec del
+/// oráculo se ignora: no se recibe.
+pub fn audio_play_water_milestone_cue(mut s: AudioService, volume: f64) {
+    audio_bowl_body(mut s, 576.0, 1.4, volume * 1.1, [
+        AudioPartial { ratio: 1.0, gain: 1.0 },
+        AudioPartial { ratio: 1.5, gain: 0.4 },
+        AudioPartial { ratio: 2.0, gain: 0.25 },
+    ])
+    audio_schedule(mut s, 140.0, .Bowl(AudioBowlCall {
+        fundamental: 864.0,
+        duration: 1.8,
+        volume: volume * 1.15,
+        partials: [
+            AudioPartial { ratio: 1.0, gain: 1.0 },
+            AudioPartial { ratio: 1.5, gain: 0.3 },
+        ],
+    }))
+    audio_haptic_pattern(mut s, "heavy", [120.0, 80.0, 200.0])
+}
+
+/// playPrepCountdownCue: con segundos <= 0, el golpe de
+/// entrada — cuenco de 576 Hz a 1.6 s y volumen×1.2 y
+/// háptica de éxito [150, 100, 250] —; con segundos > 0,
+/// el beep de cuenta — 540 Hz si queda exactamente 1,
+/// 432 si no, a 0.35 s y volumen×0.8, un solo parcial —
+/// y háptica media de 45 ms.
+pub fn audio_play_prep_countdown_cue(mut s: AudioService, volume: f64, seconds_remaining: f64) {
+    if seconds_remaining <= 0.0 {
+        audio_bowl_body(mut s, 576.0, 1.6, volume * 1.2, [
+            AudioPartial { ratio: 1.0, gain: 1.0 },
+            AudioPartial { ratio: 1.5, gain: 0.45 },
+            AudioPartial { ratio: 2.0, gain: 0.3 },
+        ])
+        audio_haptic_pattern(mut s, "success", [150.0, 100.0, 250.0])
+    } else {
+        let freq = if seconds_remaining == 1.0 { 540.0 } else { 432.0 }
+        audio_bowl_body(mut s, freq, 0.35, volume * 0.8, [AudioPartial { ratio: 1.0, gain: 1.0 }])
+        audio_haptic_ms(mut s, "medium", 45.0)
+    }
+}
+
+/// playTargetReachedCue: el acorde del objetivo —
+/// cuenco de 432 Hz a 2.6 s y volumen×1.1 con cuatro
+/// parciales, y háptica de éxito [100, 60, 100, 60, 200].
+pub fn audio_play_target_reached_cue(mut s: AudioService, volume: f64) {
+    audio_bowl_body(mut s, 432.0, 2.6, volume * 1.1, [
+        AudioPartial { ratio: 1.0, gain: 1.0 },
+        AudioPartial { ratio: 1.5, gain: 0.6 },
+        AudioPartial { ratio: 2.0, gain: 0.35 },
+        AudioPartial { ratio: 2.76, gain: 0.2 },
+    ])
+    audio_haptic_pattern(mut s, "success", [100.0, 60.0, 100.0, 60.0, 200.0])
+}
+
+/// playPersonalBestCue: el arpegio ascendente
+/// 432/576/864 — tres cuencos de 2.2 s al volumen×1.15
+/// programados cada 150 ms de pared — y la háptica de
+/// éxito [80, 50, 120, 50, 200], síncrona tras programar.
+pub fn audio_play_personal_best_cue(mut s: AudioService, volume: f64) {
+    let notes: Vec<f64> = [432.0, 576.0, 864.0]
+    let idx: u64 = 0
+    for freq in notes {
+        audio_schedule(mut s, idx.to_f64() * 150.0, .Bowl(AudioBowlCall {
+            fundamental: freq,
+            duration: 2.2,
+            volume: volume * 1.15,
+            partials: [
+                AudioPartial { ratio: 1.0, gain: 1.0 },
+                AudioPartial { ratio: 1.5, gain: 0.4 },
+                AudioPartial { ratio: 2.0, gain: 0.25 },
+            ],
+        }))
+        idx += 1
+    }
+    audio_haptic_pattern(mut s, "success", [80.0, 50.0, 120.0, 50.0, 200.0])
+}

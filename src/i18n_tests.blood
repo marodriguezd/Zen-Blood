@@ -8,7 +8,7 @@
 /// backend state. init is asserted by digest (language order; per language the
 /// key count, first and last key in JS enumeration order, and the fate of every
 /// probe key an input dictionary brings).
-/// Oracle: marodriguezd/Zen @ d332084fe1961ab97af14804f00a248c0aaf2ee9.
+/// Oracle: marodriguezd/Zen @ 04ac27970e89648d4cb63938ca44baf67e8dd47d.
 namespace zenblood
 
 /// Compara dos fotos de estado (pares en orden de inserción).

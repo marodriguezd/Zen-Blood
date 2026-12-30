@@ -1,0 +1,943 @@
+/// Motor de sesión del reto de frío (pieza S-03): la
+/// máquina que vive dentro de la pantalla
+/// src/components/ChallengesScreen.tsx del oráculo (844
+/// líneas; no es un hook) como lógica pura, en composición
+/// real sobre el store de L-07 (load_wim_hof_store,
+/// update_challenge_day, record_cold_session,
+/// reset_challenge) y la fachada de L-04 para las claves
+/// sueltas (el acuse de seguridad y el ritmo, vía L-10).
+/// Es el tercer motor del bloque S y el único llamante de
+/// recordColdSession de todo el oráculo (verificado en la
+/// crítica de S-02): el cierre del reto vive aquí, no en el
+/// motor de contraste.
+///
+/// LA FRONTERA PANTALLA/MOTOR (trazada con el fichero en la
+/// mano): dentro queda el motor entero — la selección del
+/// día, la puerta de seguridad del primer arranque, la
+/// sesión cronometrada (prep de 5 s + frío contra el
+/// objetivo del día), la pausa con su salida guardada, el
+/// listener del guardia 'zen-pause-session' y el reinicio
+/// del reto —. Fuera queda la pantalla: el render (semanas,
+/// héroe, esfera y su animación de ritmo 4s/6s, chips de
+/// fase, textos del diccionario), la navegación y el modal
+/// como pieza visual (sus VEREDICTOS — confirmar/cancelar
+/// la salida — sí son ops del motor), el window.confirm del
+/// reinicio (la op inyecta el veredicto, como el modal) y la
+/// limpieza al desmontar (el despacho 'zen-session-active'
+/// a false del cleanup: el arnés no desmonta, como en
+/// S-01/S-02). El temporizador real (rAF) queda reducido a
+/// ops frame; la RENDERIZACIÓN de audio y del servicio
+/// nativo (keep-awake, háptica) queda fuera, pero sus
+/// DECISIONES se registran como señales en orden — un solo
+/// registro para los dos servicios, que es el orden en que
+/// el fuente las decide —. Los despachos de ventana de la
+/// pantalla ('zen-session-state' y 'zen-session-active',
+/// ambos con deps [isSessionActive]) se cuentan en los
+/// eventos de la sesión, junto al trío del store.
+///
+/// EL MODELO DE TIEMPO, medido en el fuente: como S-01 y
+/// al revés que el híbrido de S-02, TODO deriva de marcas
+/// monotónicas (performance.now()), nunca de conteo de
+/// ticks: hay UN bucle rAF y DOS etapas (prep y frío), cada
+/// una con su acumulador en ms y un segmento vivo
+/// compartido; el transcurrido de una etapa es su acumulado
+/// más el segmento si el segmento es de esa etapa. La pausa
+/// PLIEGA el segmento en el acumulador de la etapa en curso
+/// con precisión de ms: el resto sub-segundo del frío se
+/// conserva (el floor a segundos se aplica solo al leer) y
+/// la prep reanudada continúa su cuenta atrás donde iba, no
+/// la reinicia. Hay DOS relojes inyectados por op: el perf
+/// (el monotónico del motor) y el now_ms (el Date del
+/// cierre: el completedAt de update_challenge_day y la
+/// fecha y la id del recordColdSession).
+///
+/// EL DÍA Y EL CUMPLIMIENTO (el corazón de la pieza):
+/// - El día NO lo elige la fecha: selectedDay nace como el
+///   primer día no completado del store (o 20 si están
+///   todos) y lo mueve la selección del usuario. Una sesión
+///   se imputa SIEMPRE al día seleccionado al arrancarla,
+///   aunque cruce la medianoche civil: la fecha solo entra
+///   en el completedAt y en la fecha/id del registro, con
+///   el now del cierre. Ayer saltado no bloquea nada: el
+///   «día de hoy» del reto es simplemente el primer
+///   pendiente, y cualquier día puede rehacerse en
+///   cualquier orden.
+/// - Cumplir es UNA sola cosa: que un tick de frío lea
+///   remaining <= 0, es decir floor(transcurrido/1000) >=
+///   targetSec del día. No hay cierre manual ni registro
+///   parcial: parar, salir por la salida guardada o el
+///   guardia de salida DESCARTAN la sesión entera — no se
+///   escribe ni la sesión fría ni el día —. La sesión que
+///   no cumple no deja NADA escrito (al contrario que
+///   S-01/S-02, donde la parcial se guarda).
+/// - El cierre, dentro de ese mismo tick y en este orden:
+///   fanfarria y háptica de éxito; update_challenge_day
+///   (día, true, actualSec = targetSec) — que fija su
+///   completedAt con el now —; record_cold_session con la
+///   sesión {id: "challenge-day-<día>-<now>", date: now,
+///   type: "challenge", totalColdTime: targetSec,
+///   challengeDay: día, notes: "Reto 20 Días - Día <día>"}
+///   — que vuelve a fijar el día con completedAt =
+///   session.date y actualSec = session.totalColdTime —;
+///   stopDaySession y refreshData (una carga más). El
+///   actualSec que queda es el OBJETIVO EXACTO, no el
+///   medido: el medido en el tick del cierre es
+///   floor(transcurrido) >= objetivo y no se usa. El doble
+///   cierre es imposible: el cierre apaga la sesión dentro
+///   del tick y la cadena de rAF muere con ella; los frames
+///   posteriores son no-ops.
+/// - El día 20 no termina nada: completado el reto entero,
+///   selectedDay sigue en 20 (el inicial, si se monta con
+///   todo completo, también es 20) y el día puede repetirse
+///   como cualquier otro; repetir un día completado
+///   sobrescribe su completedAt/actualSec y añade OTRA
+///   sesión fría al historial.
+///
+/// LAS PIEZAS ALREDEDOR DE LA SESIÓN:
+/// - La puerta de seguridad: arrancar un día lee
+///   zen_safety_ack_cold; si no es el «true» exacto, el día
+///   queda PENDIENTE (y seleccionado) y no arranca nada; el
+///   acuse escribe «true» y arranca el día capturado; la
+///   cancelación solo limpia el pendiente.
+/// - skipPrep salta la prep en curso: etapa fría, acumulado
+///   frío a cero y segmento nuevo si se está sonando (si la
+///   sesión está pausada en prep, el segmento queda a None
+///   y lo abrirá la reanudación).
+/// - La salida guardada (✕ o stop): pliega y pausa mientras
+///   el modal decide; cancelar reanuda exactamente donde
+///   iba si estaba sonando; confirmar descarta vía
+///   stopDaySession (que además devuelve AMBAS etapas a
+///   'cold' y apaga el keep-awake). El guardia con {exit},
+///   en cambio, descarta SIN tocar las etapas ni los
+///   acumuladores: la etapa en curso queda como estaba en
+///   la foto.
+/// - El interruptor de ritmo (pacing) es estado + escritura
+///   de zen_cold_pacing ("true"/"false") y nada más: su
+///   efecto en el oráculo es solo de render (la escala de
+///   la esfera), así que en el motor no mueve ningún
+///   tiempo. Su valor inicial se lee del almacén al montar.
+/// - El reinicio del reto: con el confirm inyectado en
+///   true, reset_challenge de L-07 y refreshData; con
+///   false, no pasa nada (ni siquiera la recarga). El
+///   reinicio NO toca selectedDay: tras él, el día
+///   seleccionado sigue seleccionado, ya pendiente otra
+///   vez.
+///
+/// DOS NOTAS DE DOMINIO:
+/// - La señal de hito de agua (playWaterMilestoneCue cada
+///   60 s de frío con remaining > 5) existe en la máquina y
+///   se porta fiel. Es inalcanzable SOLO sobre los
+///   objetivos de plantilla (15/30/45/60: a los 60 s
+///   transcurridos el remaining ya es 0), pero el dominio
+///   saneado completo sí la alcanza: el saneado NO fuerza
+///   el objetivo de la plantilla — conserva el targetSec
+///   almacenado acotado a [1, 86400], que entra así, p.
+///   ej., por un backup importado — y con un targetSec
+///   almacenado > 65 la señal suena a cada múltiplo de
+///   60 s transcurrido con remaining > 5. El escenario
+///   ADV-9 del corpus la fija (día a 120 s: suena a los
+///   60 s con remaining 60). La rama NO es código muerto:
+///   no «arreglarla».
+/// - Los efectos de esta pantalla nunca fijan estado: el
+///   asentamiento tras cada op es una sola pasada por los
+///   efectos con dependencias ([isSessionActive] para los
+///   dos despachos; [isSessionActive, isPlaying,
+///   sessionStage, currentDayItem] para el bucle, cuyo
+///   único observable es si la cadena de rAF queda armada:
+///   activa y sonando). El currentDayItem cambia de
+///   identidad cuando cambia storeData o selectedDay; el
+///   porte lo modela con la versión del store cargado.
+namespace zenblood
+
+/// Las etapas de la sesión del reto (el 'prep' | 'cold'
+/// del oráculo).
+@derive(Copy)
+pub enum ChallengeStage {
+    Prep
+    Cold
+}
+
+/// Los contadores de la frontera de eventos de la sesión:
+/// session_state y session_active cuentan los dos
+/// despachos de la pantalla; badge_unlocked, sync y
+/// store_update salen del StoreEvents de las composiciones
+/// con L-07 (la carga, el update del día, el record y el
+/// reset); subapp_sync queda siempre a cero — nada en esta
+/// composición despacha 'subapp-sync' — y se conserva en la
+/// foto por uniformidad con los demás motores.
+@derive(Copy)
+pub struct ChallengeEvents {
+    session_state: u64
+    session_active: u64
+    badge_unlocked: u64
+    sync: u64
+    store_update: u64
+    subapp_sync: u64
+}
+
+/// Unos contadores a cero.
+pub fn ChallengeEvents.new() -> ChallengeEvents {
+    ChallengeEvents {
+        session_state: 0,
+        session_active: 0,
+        badge_unlocked: 0,
+        sync: 0,
+        store_update: 0,
+        subapp_sync: 0,
+    }
+}
+
+/// La máquina de sesión del reto: el estado del componente
+/// (los diez useState y los nueve useRef, en su orden), la
+/// cadena de rAF reducida a un flag, la versión del store
+/// cargado (la identidad de currentDayItem a efectos del
+/// bucle), las dependencias previas de los efectos y las
+/// señales desde la última recogida.
+pub struct ChallengeSession {
+    store_data: Json
+    selected_day: i64
+    pending_safety_day: Option<Json>
+    is_session_active: bool
+    is_playing: bool
+    session_stage: ChallengeStage
+    prep_countdown: i64
+    time_left: f64
+    is_pacing_active: bool
+    show_exit_confirm: bool
+    exit_was_playing: bool
+    tick_armed: bool
+    stage_ref: ChallengeStage
+    segment_start: Option<f64>
+    prep_accum_ms: f64
+    cold_accum_ms: f64
+    last_milestone_sec: Option<f64>
+    last_prep_sec: Option<f64>
+    last_countdown_sec: Option<f64>
+    store_version: u64
+    fx_started: bool
+    fx_active: bool
+    cues: Vec<Json>
+    events: ChallengeEvents
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes
+// ---------------------------------------------------------------------
+
+priv fn cs_stage_name(s: ChallengeStage) -> str {
+    match s {
+        .Prep => "prep"
+        .Cold => "cold"
+    }
+}
+
+priv fn cs_same_stage(a: ChallengeStage, b: ChallengeStage) -> bool {
+    match (a, b) {
+        (.Prep, .Prep) => true
+        (.Cold, .Cold) => true
+        _ => false
+    }
+}
+
+// Un campo numérico de un objeto Json (los días saneados
+// traen day/targetSec como números; el ausente o no
+// numérico lee 0, que es el dominio de esta máquina).
+priv fn cs_num_field(v: Json, key: str) -> f64 {
+    match json_get(v, key) {
+        .Some(Json.Num(n)) => n
+        _ => 0.0
+    }
+}
+
+// El Math.max(0, x) de JS sobre f64 (sin NaN en el dominio:
+// los acumulados y el objetivo son finitos).
+priv fn cs_max0(x: f64) -> f64 {
+    if x > 0.0 { x } else { 0.0 }
+}
+
+// ¿Es `last` exactamente el segundo v? (el !== contra el
+// ref de último aviso del oráculo, con su null inicial).
+priv fn cs_seen(last: Option<f64>, v: f64) -> bool {
+    match last {
+        .Some(x) => x == v
+        .None => false
+    }
+}
+
+// Registra una señal: [nombre, ...args] como Json, en el
+// orden en que la máquina la decide (audio y servicio
+// nativo comparten el registro, como en el arnés).
+priv fn cs_cue(mut s: ChallengeSession, name: str, move args: Vec<Json>) {
+    let cue: Vec<Json> = Vec.new()
+    cue.push(Json.Str(name.clone()))
+    for a in args {
+        cue.push(a.clone())
+    }
+    s.cues.push(Json.Arr(cue))
+}
+
+// Enhebra el StoreEvents de una composición con L-07 en
+// los contadores de la sesión (el patrón de S-01).
+priv fn cs_fold_store_events(mut s: ChallengeSession, ev: StoreEvents) {
+    s.events.badge_unlocked += ev.badge_unlocked
+    s.events.sync += ev.sync
+    s.events.store_update += ev.store_update
+}
+
+// Una carga del store con su StoreEvents propio, enhebrado.
+priv fn cs_load<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> Json {
+    let ev = StoreEvents.new()
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut ev)
+    cs_fold_store_events(mut s, ev)
+    store
+}
+
+// El currentDayItem del oráculo: el día seleccionado, o el
+// primero si no está (con el store saneado siempre está).
+priv fn cs_current_day(s: ChallengeSession) -> Json {
+    let days = match json_get(s.store_data, "challengeDays") {
+        .Some(Json.Arr(items)) => items
+        _ => []
+    }
+    let first = Json.Null
+    let i: u64 = 0
+    while i < days.len() {
+        if i == 0 { first = days[i].clone() }
+        if cs_num_field(days[i], "day") == s.selected_day.to_f64() {
+            return days[i].clone()
+        }
+        i += 1
+    }
+    first
+}
+
+priv fn cs_completed_count(s: ChallengeSession) -> i64 {
+    let days = match json_get(s.store_data, "challengeDays") {
+        .Some(Json.Arr(items)) => items
+        _ => []
+    }
+    let n: i64 = 0
+    for d in days {
+        match json_get(d, "completed") {
+            .Some(Json.Bool(true)) => { n += 1 }
+            _ => {}
+        }
+    }
+    n
+}
+
+// elapsedMsFor del oráculo: el acumulado de la etapa más
+// el segmento vivo si el segmento es de esa etapa.
+priv fn cs_elapsed_ms(s: ChallengeSession, stage: ChallengeStage, perf: f64) -> f64 {
+    let accum = if stage is .Prep { s.prep_accum_ms } else { s.cold_accum_ms }
+    match s.segment_start {
+        .Some(st) => {
+            if cs_same_stage(s.stage_ref, stage) {
+                accum + (perf - st)
+            } else {
+                accum
+            }
+        }
+        .None => accum
+    }
+}
+
+// foldSegment del oráculo: pliega el segmento vivo en el
+// acumulador de la etapa en curso (la de stageRef) y lo
+// limpia; sin segmento, no hace nada.
+priv fn cs_fold_segment(mut s: ChallengeSession, perf: f64) {
+    match s.segment_start {
+        .Some(st) => {
+            let delta = perf - st
+            if s.stage_ref is .Prep {
+                s.prep_accum_ms += delta
+            } else {
+                s.cold_accum_ms += delta
+            }
+            s.segment_start = .None
+        }
+        .None => {}
+    }
+}
+
+// ---------------------------------------------------------------------
+// Construcción y foto
+// ---------------------------------------------------------------------
+
+/// Crea la máquina vacía: el estado nace como el del
+/// componente antes del primer render (storeData sin
+/// cargar, selectedDay en su valor previo, etapas en
+/// 'cold' como los useState/useRef iniciales). La primera
+/// op es siempre el montaje, que corre los inicializadores.
+pub fn challenge_session_new() -> ChallengeSession {
+    ChallengeSession {
+        store_data: Json.Null,
+        selected_day: 1,
+        pending_safety_day: .None,
+        is_session_active: false,
+        is_playing: false,
+        session_stage: .Cold,
+        prep_countdown: 5,
+        time_left: 15.0,
+        is_pacing_active: false,
+        show_exit_confirm: false,
+        exit_was_playing: false,
+        tick_armed: false,
+        stage_ref: .Cold,
+        segment_start: .None,
+        prep_accum_ms: 0.0,
+        cold_accum_ms: 0.0,
+        last_milestone_sec: .None,
+        last_prep_sec: .None,
+        last_countdown_sec: .None,
+        store_version: 0,
+        fx_started: false,
+        fx_active: false,
+        cues: [],
+        events: ChallengeEvents.new(),
+    }
+}
+
+/// La foto del estado: los campos de la máquina en el orden
+/// que el arnés fija (estado, refs y lo derivado del
+/// render: currentDay y completedCount sobre el storeData
+/// en memoria).
+pub fn challenge_snapshot(s: ChallengeSession) -> Json {
+    let days = match json_get(s.store_data, "challengeDays") {
+        .Some(v) => v
+        _ => Json.Arr([])
+    }
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "selectedDay", value: Json.Num(s.selected_day.to_f64()) })
+    fields.push(JsonField {
+        key: "pendingSafetyDay",
+        value: match s.pending_safety_day {
+            .Some(d) => Json.Num(cs_num_field(d, "day"))
+            .None => Json.Null
+        },
+    })
+    fields.push(JsonField { key: "isSessionActive", value: Json.Bool(s.is_session_active) })
+    fields.push(JsonField { key: "isPlaying", value: Json.Bool(s.is_playing) })
+    fields.push(JsonField { key: "sessionStage", value: Json.Str(cs_stage_name(s.session_stage)) })
+    fields.push(JsonField { key: "stageRef", value: Json.Str(cs_stage_name(s.stage_ref)) })
+    fields.push(JsonField { key: "prepCountdown", value: Json.Num(s.prep_countdown.to_f64()) })
+    fields.push(JsonField { key: "timeLeft", value: Json.Num(s.time_left) })
+    fields.push(JsonField { key: "isPacingActive", value: Json.Bool(s.is_pacing_active) })
+    fields.push(JsonField { key: "showExitConfirm", value: Json.Bool(s.show_exit_confirm) })
+    fields.push(JsonField {
+        key: "segmentStart",
+        value: match s.segment_start {
+            .Some(v) => Json.Num(v)
+            .None => Json.Null
+        },
+    })
+    fields.push(JsonField { key: "prepAccumMs", value: Json.Num(s.prep_accum_ms) })
+    fields.push(JsonField { key: "coldAccumMs", value: Json.Num(s.cold_accum_ms) })
+    fields.push(JsonField {
+        key: "lastMilestoneSec",
+        value: match s.last_milestone_sec {
+            .Some(v) => Json.Num(v)
+            .None => Json.Null
+        },
+    })
+    fields.push(JsonField {
+        key: "lastPrepSec",
+        value: match s.last_prep_sec {
+            .Some(v) => Json.Num(v)
+            .None => Json.Null
+        },
+    })
+    fields.push(JsonField {
+        key: "lastCountdownSec",
+        value: match s.last_countdown_sec {
+            .Some(v) => Json.Num(v)
+            .None => Json.Null
+        },
+    })
+    fields.push(JsonField { key: "currentDay", value: cs_current_day(s) })
+    fields.push(JsonField { key: "completedCount", value: Json.Num(cs_completed_count(s).to_f64()) })
+    fields.push(JsonField { key: "challengeDays", value: days })
+    Json.Obj(fields)
+}
+
+/// Recoge las señales decididas desde la última recogida.
+pub fn challenge_take_cues(mut s: ChallengeSession) -> Vec<Json> {
+    std.mem.take(mut s.cues)
+}
+
+/// Los contadores de la frontera de eventos de la sesión.
+pub fn challenge_events(s: ChallengeSession) -> ChallengeEvents {
+    s.events
+}
+
+// ---------------------------------------------------------------------
+// Los efectos, reducidos a su observable (una sola pasada:
+// ningún efecto de esta pantalla fija estado — ver la
+// cabecera). Los dos despachos comparten deps
+// [isSessionActive]; el bucle solo decide si la cadena de
+// rAF queda armada.
+// ---------------------------------------------------------------------
+
+priv fn cs_run_effects(mut s: ChallengeSession) {
+    if !s.fx_started || s.fx_active != s.is_session_active {
+        s.fx_started = true
+        s.fx_active = s.is_session_active
+        s.events.session_state += 1
+        s.events.session_active += 1
+    }
+    s.tick_armed = s.is_session_active && s.is_playing
+}
+
+// ---------------------------------------------------------------------
+// Las piezas compartidas del fuente
+// ---------------------------------------------------------------------
+
+// startDaySession: el arranque de un día (directo o tras
+// el acuse): fija el día, los acumuladores y los últimos
+// avisos a cero, la etapa a prep con su segmento abierto y
+// las tres señales de arranque, en el orden del fuente.
+priv fn cs_start_day_session(mut s: ChallengeSession, day: Json, perf: f64) {
+    s.selected_day = cs_num_field(day, "day").to_i64()
+    s.time_left = cs_num_field(day, "targetSec")
+    s.prep_accum_ms = 0.0
+    s.cold_accum_ms = 0.0
+    s.last_milestone_sec = .None
+    s.last_prep_sec = .Some(5.0)
+    s.last_countdown_sec = .None
+    s.stage_ref = .Prep
+    s.session_stage = .Prep
+    s.prep_countdown = 5
+    s.segment_start = .Some(perf)
+    s.is_session_active = true
+    s.is_playing = true
+    cs_cue(mut s, "enableKeepAwake", [])
+    cs_cue(mut s, "playPrepCountdownCue", [Json.Num(0.85), Json.Num(5.0)])
+    cs_cue(mut s, "triggerHaptic", [Json.Str("medium")])
+}
+
+// stopDaySession: el descarte — apaga la cadena, el
+// segmento y la sesión, devuelve AMBAS etapas a 'cold' y
+// apaga el keep-awake. No toca acumuladores, contadores ni
+// timeLeft, y NO escribe nada en el almacén.
+priv fn cs_stop_day_session(mut s: ChallengeSession) {
+    s.tick_armed = false
+    s.segment_start = .None
+    s.is_session_active = false
+    s.is_playing = false
+    s.stage_ref = .Cold
+    s.session_stage = .Cold
+    cs_cue(mut s, "disableKeepAwake", [])
+}
+
+// refreshData: la recarga del store en memoria.
+priv fn cs_refresh<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.store_data = cs_load(mut s, mut b, now_ms, offset_at, offset_min_at)
+    s.store_version += 1
+}
+
+// El cierre por cumplimiento, dentro del tick de frío:
+// fanfarria, el update del día, el record de la sesión, el
+// stop y la recarga — el orden exacto del fuente —. La
+// sesión registrada trae el objetivo como totalColdTime y
+// el día como challengeDay: record_cold_session fija con
+// ellos el completedAt (= session.date = now) y el
+// actualSec (= objetivo) del día, tras el update.
+priv fn cs_complete<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    let day = cs_current_day(s)
+    let day_num = cs_num_field(day, "day")
+    let target = cs_num_field(day, "targetSec")
+    cs_cue(mut s, "playCompletionFanfare", [Json.Num(0.9)])
+    cs_cue(mut s, "triggerHaptic", [Json.Str("success")])
+    let ev1 = StoreEvents.new()
+    let _ok1 = update_challenge_day(
+        mut b, day_num, true, .Some(target), now_ms, offset_at, offset_min_at, mut ev1,
+    )
+    cs_fold_store_events(mut s, ev1)
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField {
+        key: "id",
+        value: Json.Str("challenge-day-${day_num.to_i64()}-${now_ms}"),
+    })
+    fields.push(JsonField { key: "date", value: Json.Num(now_ms.to_f64()) })
+    fields.push(JsonField { key: "type", value: Json.Str("challenge") })
+    fields.push(JsonField { key: "totalColdTime", value: Json.Num(target) })
+    fields.push(JsonField { key: "challengeDay", value: Json.Num(day_num) })
+    fields.push(JsonField {
+        key: "notes",
+        value: Json.Str("Reto 20 Días - Día ${day_num.to_i64()}"),
+    })
+    let ev2 = StoreEvents.new()
+    let _ok2 = record_cold_session(
+        mut b, Json.Obj(fields), now_ms, offset_at, offset_min_at, mut ev2,
+    )
+    cs_fold_store_events(mut s, ev2)
+    cs_stop_day_session(mut s)
+    cs_refresh(mut s, mut b, now_ms, offset_at, offset_min_at)
+}
+
+// El cuerpo del tick (el callback del bucle rAF): la rama
+// de prep cuenta atrás sus 5 s por marcas y transiciona;
+// la de frío lee el transcurrido, fija timeLeft, decide
+// las señales de hito y de cuenta atrás y, al llegar a
+// cero, cierra la sesión en el mismo tick.
+priv fn cs_tick_body<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    if s.session_stage is .Prep {
+        let rem_ms = cs_max0(5000.0 - cs_elapsed_ms(s, .Prep, perf))
+        let rem = (rem_ms / 1000.0).ceil()
+        s.prep_countdown = rem.to_i64()
+        if !cs_seen(s.last_prep_sec, rem) {
+            s.last_prep_sec = .Some(rem)
+            cs_cue(mut s, "playPrepCountdownCue", [Json.Num(0.85), Json.Num(rem)])
+        }
+        if rem_ms <= 0.0 {
+            s.stage_ref = .Cold
+            s.session_stage = .Cold
+            s.cold_accum_ms = 0.0
+            s.segment_start = .Some(perf)
+            cs_cue(mut s, "playTransitionCue", [Json.Str("cold"), Json.Num(0.9)])
+            cs_cue(mut s, "triggerHaptic", [Json.Str("success")])
+        }
+        return
+    }
+    let target = cs_num_field(cs_current_day(s), "targetSec")
+    let elapsed_sec = (cs_elapsed_ms(s, .Cold, perf) / 1000.0).floor()
+    let remaining = cs_max0(target - elapsed_sec)
+    s.time_left = remaining
+    // El hito de agua cada 60 s (inalcanzable solo sobre
+    // los objetivos de plantilla: ver la cabecera).
+    if elapsed_sec > 0.0 && elapsed_sec % 60.0 == 0.0
+        && !cs_seen(s.last_milestone_sec, elapsed_sec) && remaining > 5.0 {
+        s.last_milestone_sec = .Some(elapsed_sec)
+        cs_cue(mut s, "playWaterMilestoneCue", [Json.Num(0.9), Json.Num(elapsed_sec)])
+    }
+    if remaining > 0.0 && remaining <= 5.0 && !cs_seen(s.last_countdown_sec, remaining) {
+        s.last_countdown_sec = .Some(remaining)
+        cs_cue(mut s, "playCountdownBeep", [Json.Num(0.7), Json.Num(remaining)])
+    }
+    if remaining <= 0.0 {
+        cs_complete(mut s, mut b, now_ms, offset_at, offset_min_at)
+    }
+}
+
+// ---------------------------------------------------------------------
+// Las operaciones (la superficie que la cáscara — y los
+// dorados — conducen: cada una mueve su estado y asienta
+// los efectos a la marca de la op).
+// ---------------------------------------------------------------------
+
+/// El montaje: el primer render corre los inicializadores
+/// — storeData carga el store, selectedDay carga OTRA VEZ
+/// y se queda con el primer día no completado (o 20), y el
+/// ritmo se lee de su clave — y después los efectos.
+pub fn challenge_mount<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.store_data = cs_load(mut s, mut b, now_ms, offset_at, offset_min_at)
+    s.store_version += 1
+    let second = cs_load(mut s, mut b, now_ms, offset_at, offset_min_at)
+    let days = match json_get(second, "challengeDays") {
+        .Some(Json.Arr(items)) => items
+        _ => []
+    }
+    let first_pending: i64 = 20
+    let found = false
+    for d in days {
+        if found { break }
+        match json_get(d, "completed") {
+            .Some(Json.Bool(true)) => {}
+            _ => {
+                first_pending = cs_num_field(d, "day").to_i64()
+                found = true
+            }
+        }
+    }
+    s.selected_day = first_pending
+    s.is_pacing_active = match storage_get_item(b, "zen_cold_pacing") {
+        .Some(v) => v == "true"
+        .None => false
+    }
+    cs_run_effects(mut s)
+}
+
+/// selectDay: la celda del día en la rejilla (solo fija la
+/// selección; el día derivado pasa a ser ese).
+pub fn challenge_select_day<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    day: i64,
+) {
+    s.selected_day = day
+    cs_run_effects(mut s)
+}
+
+/// pressStart: el botón Continuar del héroe —
+/// requestStartDaySession sobre el día derivado: con el
+/// acuse dado arranca; sin él, el día queda pendiente (y
+/// seleccionado) y no arranca nada.
+pub fn challenge_press_start<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    let day = cs_current_day(s)
+    if cold_safety_acked(b) {
+        cs_start_day_session(mut s, day, perf)
+    } else {
+        s.selected_day = cs_num_field(day, "day").to_i64()
+        s.pending_safety_day = .Some(day)
+    }
+    cs_run_effects(mut s)
+}
+
+/// ackSafety: el «Entendido» del aviso — escribe el acuse
+/// y arranca el día que quedó pendiente, si lo hay.
+pub fn challenge_ack_safety<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    let _w = ack_cold_safety(mut b)
+    let pending = std.mem.replace(mut s.pending_safety_day, .None)
+    match pending {
+        .Some(day) => cs_start_day_session(mut s, day, perf)
+        .None => {}
+    }
+    cs_run_effects(mut s)
+}
+
+/// cancelSafety: el otro botón del aviso — solo limpia el
+/// día pendiente.
+pub fn challenge_cancel_safety<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.pending_safety_day = .None
+    cs_run_effects(mut s)
+}
+
+/// frame: una tanda de rAF a la marca perf — corre el tick
+/// si la cadena está armada (si no, la op no mueve nada) y
+/// después los efectos asientan.
+pub fn challenge_frame<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    if s.tick_armed {
+        cs_tick_body(mut s, mut b, perf, now_ms, offset_at, offset_min_at)
+    }
+    cs_run_effects(mut s)
+}
+
+/// togglePlayPause: el toque en la esfera (o el botón de
+/// pausa): sonando, pliega el segmento y pausa; en pausa,
+/// abre segmento y reanuda.
+pub fn challenge_toggle_play_pause<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    if s.is_playing {
+        cs_fold_segment(mut s, perf)
+        s.is_playing = false
+    } else {
+        s.segment_start = .Some(perf)
+        s.is_playing = true
+    }
+    cs_run_effects(mut s)
+}
+
+/// skipPrep: el «Entrar ya» de la prep — etapa fría con su
+/// acumulado a cero y segmento nuevo solo si se está
+/// sonando; señales de transición con el volumen de prep.
+pub fn challenge_skip_prep<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.stage_ref = .Cold
+    s.session_stage = .Cold
+    s.cold_accum_ms = 0.0
+    s.segment_start = if s.is_playing { .Some(perf) } else { .None }
+    cs_cue(mut s, "playTransitionCue", [Json.Str("cold"), Json.Num(0.85)])
+    cs_cue(mut s, "triggerHaptic", [Json.Str("medium")])
+    cs_run_effects(mut s)
+}
+
+/// togglePacing: el interruptor de ritmo — voltea el
+/// estado y lo persiste en su clave; nada más se mueve.
+pub fn challenge_toggle_pacing<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.is_pacing_active = !s.is_pacing_active
+    let _w = storage_set_item(mut b, "zen_cold_pacing", if s.is_pacing_active { "true" } else { "false" })
+    cs_run_effects(mut s)
+}
+
+/// requestExit: el ✕ (o el stop) de la vista viva — anota
+/// si estaba sonando, pliega y pausa si lo estaba, y abre
+/// el modal de salida.
+pub fn challenge_request_exit<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.exit_was_playing = s.is_playing
+    if s.is_playing {
+        cs_fold_segment(mut s, perf)
+        s.is_playing = false
+    }
+    s.show_exit_confirm = true
+    cs_run_effects(mut s)
+}
+
+/// confirmExit: el descarte del modal — cierra el modal y
+/// descarta la sesión entera vía stopDaySession.
+pub fn challenge_confirm_exit<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.show_exit_confirm = false
+    cs_stop_day_session(mut s)
+    cs_run_effects(mut s)
+}
+
+/// cancelExit: la vuelta del modal — cierra el modal y, si
+/// la sesión estaba sonando al pedir la salida, abre
+/// segmento y reanuda exactamente donde iba.
+pub fn challenge_cancel_exit<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.show_exit_confirm = false
+    if s.exit_was_playing {
+        s.segment_start = .Some(perf)
+        s.is_playing = true
+    }
+    cs_run_effects(mut s)
+}
+
+/// El guardia con {pause}: pliega el segmento y pausa (el
+/// detalle {pause} es el único que la op inyecta).
+pub fn challenge_guard_pause<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    cs_fold_segment(mut s, perf)
+    s.is_playing = false
+    cs_run_effects(mut s)
+}
+
+/// El guardia con {exit}: descarta SIN stopDaySession —
+/// apaga cadena, segmento y sesión y el keep-awake, pero
+/// las etapas y los acumuladores quedan como estaban.
+pub fn challenge_guard_exit<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.tick_armed = false
+    s.segment_start = .None
+    s.is_session_active = false
+    s.is_playing = false
+    cs_cue(mut s, "disableKeepAwake", [])
+    cs_run_effects(mut s)
+}
+
+/// resetChallenge: el botón de reinicio con el veredicto
+/// del confirm ya inyectado: en true, reset_challenge de
+/// L-07 y recarga (selectedDay NO se toca); en false, no
+/// pasa nada.
+pub fn challenge_reset<B: StorageBackend>(
+    mut s: ChallengeSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    confirm: bool,
+) {
+    if confirm {
+        let ev = StoreEvents.new()
+        let _ok = reset_challenge(mut b, now_ms, offset_at, offset_min_at, mut ev)
+        cs_fold_store_events(mut s, ev)
+        cs_refresh(mut s, mut b, now_ms, offset_at, offset_min_at)
+    }
+    cs_run_effects(mut s)
+}

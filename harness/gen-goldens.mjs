@@ -178,6 +178,51 @@
  * que el PORTE debe dejar: el generador de tests afirma contra
  * ellos, marcados como desviación, en vez de contra el oráculo.
  *
+ * Modo "sanitize" (campo "mode": "sanitize", pieza L-06): la
+ * pieza es la capa de saneado de src/services/zenStore.ts
+ * (parseDateMs, los validadores primitivos, los tres sanitizers
+ * de registro, challengeDays/badges contra plantillas,
+ * sanitizeHistory y normalizeStoreData con su rotación y su
+ * reporte de descartes). Son funciones puras Json -> Json, pero
+ * parseDateMs depende de la zona horaria local (Date.parse), así
+ * que TODA la evaluación corre en un proceso hijo con TZ fijada
+ * a la declarada en el fichero de casos (la del porte:
+ * Europe/Madrid), como en el modo streak. Las entradas viajan
+ * como TEXTO JSON ("inText") analizado con el JSON.parse real en
+ * el hijo: así un 1e999 del caso es el Infinity real. Varias
+ * funciones del alcance NO están exportadas por el módulo
+ * (finiteNumber, clampedNumber, los sanitizers...): el arnés las
+ * alcanza con un shim añadido a la SALIDA transpilada en el dir
+ * temporal (module.exports.__x = x), el patrón de L-04; el
+ * fuente del oráculo no se toca y el código ejecutado es el
+ * suyo, entero (zenStore se transpila con sus imports reales:
+ * platform/storage y services/streak, vía extra_files).
+ * Los grupos del fichero de casos: parseDateMs, finiteNumber,
+ * clampedNumber {min, max}, sanitizeStringArray, sanitizeId
+ * {fallback}, breathing/cold/pushup {idx}, challengeDays,
+ * badges, history {sanitizer} y normalize. La salida de cada
+ * caso: el número crudo o null (null cubre el null de JS y el
+ * undefined de los validadores: cada grupo sabe cuál de los dos
+ * es el suyo), {canon} con la forma canónica de la casa para
+ * valores compuestos, {canon, dropped} en history y
+ * {canon, report} en normalize. Casos con "gen" en vez de
+ * "inText": la entrada se construye programáticamente en el
+ * hijo (arrays de 1005/100001 elementos y las siembras de la
+ * rotación de 5000, ilegibles a mano); en normalize, un caso
+ * "gen" guarda {summary, report} en vez del canon entero: por
+ * historial, longitud y canon del primer y último registro
+ * (más el canon de challengeDays y badges), que es lo que fija
+ * la rotación sin un dorado de medio megabyte.
+ * DESVIACIONES en este modo (casos de parseDateMs con campo
+ * "deviation" {finding, note, portOut}, adaptación del formato
+ * de L-05 a funciones puras): el dorado registra el
+ * comportamiento del ORÁCULO en "out" como siempre, y el bloque
+ * de desviación — declarado a mano en el fichero de casos, que
+ * es donde la desviación se decide y se revisa — viaja copiado
+ * al dorado. portOut es el resultado que el PORTE debe dar: el
+ * generador de tests afirma contra él, marcado como desviación
+ * declarada, en vez de contra el "out" del oráculo.
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -205,7 +250,7 @@ const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspa
 // Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
 // declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
 // real del árbol, verificado abajo con git; si no, no se genera.
-const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || 'ad22e55afbc225a7141f4ee077364b7a29f4c592';
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '1212aae2e69f69e7f6aa92bfec65bab6e2e9a8e7';
 let oracleHead = null;
 try {
   oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
@@ -981,6 +1026,195 @@ if (spec.mode === 'history') {
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`history: ${scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "sanitize": la capa de saneado de zenStore.ts (L-06). Ver
+// la cabecera: evaluación en proceso hijo con TZ fijada, entradas
+// como texto JSON, internos alcanzados por shim sobre la salida
+// transpilada y casos "gen" construidos programáticamente.
+// ---------------------------------------------------------------------
+if (spec.mode === 'sanitize') {
+  const SAN_RUNNER_CJS = `
+const fs = require('node:fs');
+// El módulo de storage del oráculo migra claves al importarse:
+// se instala el mismo MockStorage de la casa como localStorage
+// global antes de cargar nada (como en la Tier 5).
+const map = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (map.has(k) ? map.get(k) : null),
+  setItem: (k, v) => { map.set(k, String(v)); },
+  removeItem: (k) => { map.delete(k); },
+  clear: () => { map.clear(); },
+  key: (i) => [...map.keys()][i] ?? null,
+  get length() { return map.size; },
+};
+const mod = require(process.argv[2]);
+const spec = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const need = ['parseDateMs', 'normalizeStoreData', '__finiteNumber', '__clampedNumber',
+  '__sanitizeStringArray', '__sanitizeId', '__sanitizeBreathingRecord', '__sanitizeColdRecord',
+  '__sanitizePushUpRecord', '__sanitizeChallengeDays', '__sanitizeBadges', '__sanitizeHistory'];
+for (const n of need) {
+  if (typeof mod[n] !== 'function') { console.error('falta ' + n + ' (¿cambió el oráculo?)'); process.exit(1); }
+}
+function canonical(v) {
+  // Los registros saneados llevan campos a undefined (sensations,
+  // waterTemp...): la forma canónica los trata como JSON.stringify
+  // — en objetos la clave desaparece; en arrays sería null.
+  if (v === undefined) return 'null';
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  switch (typeof v) {
+    case 'number':
+    case 'boolean':
+    case 'string':
+      return JSON.stringify(v);
+    case 'object': {
+      const keys = Object.keys(v).filter((k) => v[k] !== undefined).sort();
+      return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}';
+    }
+    default:
+      throw new Error('valor no JSON: ' + typeof v);
+  }
+}
+const parseIn = (c) => JSON.parse(c.inText);
+function buildInput(c) {
+  if (!c.gen) return parseIn(c);
+  const g = c.gen;
+  if (g.kind === 'strings') return Array.from({ length: g.count }, (_, i) => 's' + i);
+  if (g.kind === 'retention') {
+    return { date: 1705312800000, retentionTimes: Array.from({ length: g.count }, (_, i) => i + 1) };
+  }
+  if (g.kind === 'allInvalid') return Array.from({ length: g.count }, (_, i) => i);
+  if (g.kind === 'validBeyondSlice') {
+    const arr = Array.from({ length: 100000 }, (_, i) => i);
+    arr.push({ id: 'late', date: 1705312800000, pushUps: 3, retentionSeconds: 4 });
+    return arr;
+  }
+  // normalize: un store crudo con historiales generados.
+  const raw = {};
+  const validPushUp = (i) => ({ date: 1700000000000 + i * 60000, pushUps: 10, retentionSeconds: 30 });
+  const validBreathing = (i) => ({ date: 1700000000000 + i * 60000 });
+  const validCold = (i) => ({ date: 1700000000000 + i * 60000 });
+  const build = (invalid, valid, make) => {
+    const out = [];
+    for (let i = 0; i < (invalid || 0); i++) out.push(i);
+    for (let i = 0; i < (valid || 0); i++) out.push(make(i));
+    return out;
+  };
+  if (g.pushUpValid !== undefined || g.pushUpInvalid !== undefined) {
+    raw.pushUpHistory = build(g.pushUpInvalid, g.pushUpValid, validPushUp);
+  }
+  if (g.breathingValid !== undefined || g.breathingInvalid !== undefined) {
+    raw.breathingHistory = build(g.breathingInvalid, g.breathingValid, validBreathing);
+  }
+  if (g.coldValid !== undefined || g.coldInvalid !== undefined) {
+    raw.coldHistory = build(g.coldInvalid, g.coldValid, validCold);
+  }
+  return raw;
+}
+const numOrNull = (v) => (v === undefined || v === null ? null : v);
+const canonOrNull = (v) => (v === undefined || v === null ? null : { canon: canonical(v) });
+const groups = {};
+const G = spec.groups || {};
+groups.parseDateMs = (G.parseDateMs || []).map((c) => ({
+  inText: c.inText, ...(c.deviation ? { deviation: c.deviation } : {}), out: numOrNull(mod.parseDateMs(parseIn(c))),
+}));
+groups.finiteNumber = (G.finiteNumber || []).map((c) => ({ inText: c.inText, out: numOrNull(mod.__finiteNumber(parseIn(c))) }));
+groups.clampedNumber = (G.clampedNumber || []).map((c) => ({
+  inText: c.inText, min: c.min, max: c.max, out: numOrNull(mod.__clampedNumber(parseIn(c), c.min, c.max)),
+}));
+groups.sanitizeStringArray = (G.sanitizeStringArray || []).map((c) => ({
+  ...(c.gen ? { gen: c.gen } : { inText: c.inText }), out: canonOrNull(mod.__sanitizeStringArray(buildInput(c))),
+}));
+groups.sanitizeId = (G.sanitizeId || []).map((c) => ({
+  inText: c.inText, fallback: c.fallback, out: mod.__sanitizeId(parseIn(c), c.fallback),
+}));
+const recordGroup = (fn) => (c) => ({
+  ...(c.gen ? { gen: c.gen } : { inText: c.inText }), idx: c.idx, out: canonOrNull(fn(buildInput(c), c.idx)),
+});
+groups.breathing = (G.breathing || []).map(recordGroup(mod.__sanitizeBreathingRecord));
+groups.cold = (G.cold || []).map(recordGroup(mod.__sanitizeColdRecord));
+groups.pushup = (G.pushup || []).map(recordGroup(mod.__sanitizePushUpRecord));
+groups.challengeDays = (G.challengeDays || []).map((c) => ({ inText: c.inText, out: { canon: canonical(mod.__sanitizeChallengeDays(parseIn(c))) } }));
+groups.badges = (G.badges || []).map((c) => ({ inText: c.inText, out: { canon: canonical(mod.__sanitizeBadges(parseIn(c))) } }));
+const SANITIZERS = { breathing: mod.__sanitizeBreathingRecord, cold: mod.__sanitizeColdRecord, pushup: mod.__sanitizePushUpRecord };
+groups.history = (G.history || []).map((c) => {
+  let dropped = 0;
+  const out = mod.__sanitizeHistory(buildInput(c), SANITIZERS[c.sanitizer], () => { dropped += 1; });
+  return { sanitizer: c.sanitizer, ...(c.gen ? { gen: c.gen } : { inText: c.inText }), out: { canon: canonical(out), dropped } };
+});
+groups.normalize = (G.normalize || []).map((c) => {
+  const rep = { breathingDropped: 0, coldDropped: 0, pushUpsDropped: 0 };
+  const store = mod.normalizeStoreData(buildInput(c), rep);
+  if (c.gen) {
+    const hist = (arr) => ({
+      len: arr.length,
+      head: arr.length ? canonical(arr[0]) : null,
+      tail: arr.length ? canonical(arr[arr.length - 1]) : null,
+    });
+    return {
+      gen: c.gen,
+      out: {
+        summary: {
+          version: store.version,
+          breathing: hist(store.breathingHistory),
+          cold: hist(store.coldHistory),
+          pushup: hist(store.pushUpHistory),
+          challengeCanon: canonical(store.challengeDays),
+          badgesCanon: canonical(store.badges),
+        },
+        report: rep,
+      },
+    };
+  }
+  return { inText: c.inText, out: { canon: canonical(store), report: rep } };
+});
+process.stdout.write(JSON.stringify(groups));
+`;
+  const emittedSan = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  fs.writeFileSync(
+    emittedSan,
+    fs.readFileSync(emittedSan, 'utf8') +
+      '\n// Shim del arnés: expone los internos no exportados de la capa\n' +
+      '// de saneado sobre la salida transpilada (patrón de L-04). El\n' +
+      '// fuente del oráculo no se toca; el código ejecutado es el suyo.\n' +
+      'module.exports.__finiteNumber = finiteNumber;\n' +
+      'module.exports.__clampedNumber = clampedNumber;\n' +
+      'module.exports.__sanitizeStringArray = sanitizeStringArray;\n' +
+      'module.exports.__sanitizeId = sanitizeId;\n' +
+      'module.exports.__sanitizeBreathingRecord = sanitizeBreathingRecord;\n' +
+      'module.exports.__sanitizeColdRecord = sanitizeColdRecord;\n' +
+      'module.exports.__sanitizePushUpRecord = sanitizePushUpRecord;\n' +
+      'module.exports.__sanitizeChallengeDays = sanitizeChallengeDays;\n' +
+      'module.exports.__sanitizeBadges = sanitizeBadges;\n' +
+      'module.exports.__sanitizeHistory = sanitizeHistory;\n',
+  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-sanitize-'));
+  const runnerPath = path.join(dir, 'sanitize-runner.cjs');
+  fs.writeFileSync(runnerPath, SAN_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedSan, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'sanitize',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo sanitize: TS real del oráculo en proceso hijo con TZ fijada; internos de saneado vía shim sobre la salida transpilada)',
+    tz,
+    groups: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const total = Object.values(goldens.groups).reduce((n, g) => n + g.length, 0);
+  console.log(`sanitize: ${total} casos (TZ=${tz}) -> ${outPath}`);
   process.exit(0);
 }
 

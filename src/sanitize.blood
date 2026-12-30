@@ -1,0 +1,1884 @@
+// Saneado del store unificado (pieza L-06): el porte de la capa
+// de saneado de src/services/zenStore.ts del oráculo (líneas
+// ~190-470): parseDateMs, los validadores primitivos
+// (finiteNumber, clampedNumber, sanitizeStringArray,
+// sanitizeId), los tres sanitizers de registro (breathing,
+// cold, push-up), sanitizeChallengeDays y sanitizeBadges
+// contra sus plantillas, el sanitizeHistory genérico y
+// normalizeStoreData con su rotación a 5000 y su reporte de
+// descartes. Todo byte que vuelve de storage o de un backup es
+// dato no fiable: se sanea campo a campo y lo insalvable se
+// descarta y se cuenta, nunca se «repara» con la fecha de hoy
+// ni con NaN.
+//
+// REPRESENTACIÓN: entradas y salidas son Json de L-01. El Json
+// no tiene undefined: clave ausente ≡ undefined y null
+// explícito es null; la semántica ?? del oráculo distingue
+// ambos de un 0 o un "" (ver pick_nullish). Los registros
+// limpios se construyen como objetos Json con el ORDEN DE
+// CAMPOS del literal TS y omitiendo los campos cuyo valor TS
+// sería undefined (JSON.stringify los descarta; la forma
+// canónica de L-01 manda en la comparación).
+//
+// LA ZONA HORARIA SE INYECTA: parseDateMs interpreta las
+// cadenas sin zona como hora LOCAL (salvo la fecha ISO sola,
+// que es UTC). El porte recibe `offset_at: (i64) -> i64`, que
+// mapea un instante UTC en ms al desplazamiento local EN
+// SEGUNDOS vigente en ese instante (segundos, no minutos:
+// hay zonas históricas con desplazamiento no múltiplo de un
+// minuto; Madrid tuvo -0:14:44 hasta 1900). Quien aloja el
+// porte (la futura cáscara) aporta zona y reloj, como L-03
+// recibe los instantes con su offset y L-05 el reloj. Los
+// dorados fijan el resolvedor de Europe/Madrid.
+//
+// GRAMÁTICA DE Date.parse CUBIERTA (fijada por los dorados
+// contra el V8 real del oráculo, Node 24, TZ=Europe/Madrid;
+// todo lo que la gramática acepta produce el mismo ms que V8
+// y todo lo demás produce null, como el NaN de V8):
+//
+// ISO 8601 (vía estricta): año de 4 dígitos o con signo de 6
+// (+010000, -000001); -MM y -DD opcionales de exactamente 2
+// dígitos; la fecha sola (también año solo o año-mes) es UTC.
+// Con hora: separador T/t, HH:mm de 2 dígitos, :ss opcional y
+// fracción .f de cualquier longitud truncada a ms. Zona Z/z o
+// ±HH:mm / ±HHmm (hora ≤ 23, minuto ≤ 59). Mes 1-12 y día
+// 1-31 con NORMALIZACIÓN de desborde al estilo MakeDay
+// (2024-02-31 es 2 de marzo; 2023-02-29 es 1 de marzo). La
+// hora 24 solo vale con minutos, segundos y ms a cero (pasa
+// al día siguiente); minuto o segundo 60 no valen (sin
+// segundos intercalares). Fecha-hora sin zona = hora local.
+// Fuera: fechas de semana (2026-W52-5), formato básico
+// (20261225), componentes de 1 dígito tras la T.
+//
+// Legado (la vía no-ISO de V8): (A) MesNombre día [año]
+// [hora] [zona] y (B) día MesNombre año, (B2) año MesNombre
+// día, con separadores espacio/tab/'-'/'/'/'.'/',' entre
+// tokens; el día de semana inicial (abreviado o completo, con
+// coma opcional) se ignora aunque sea falso. Meses: abreviatura
+// de 3 letras, nombre completo y «Sept», sin distinción de
+// mayúsculas. En (A) un número > 31 tras el mes es el año (y
+// el día pasa a 1 si no sigue otro número); el día por
+// defecto es 1 y EL AÑO POR DEFECTO ES 2001 («Dec 25» es el
+// 25 dic 2001 local). (C/D) tres números con separadores: si
+// el primero es > 31 es A/M/D; si no, M/D/A ESTRICTO (25/12
+// no es 25 de diciembre: es NaN). Mes 1-12, día 1-31 con la
+// misma normalización de desborde. (Z) un único token
+// numérico con signo o punto: valor 1-12 con punto = ese mes
+// de 2001 («12.», «.5», «5.», «-.5»); en otro caso, el año
+// (pivote) a 1 de enero local. PIVOTE DE AÑO en todo token de
+// año legado: < 50 → 2000+, 50-99 → 1900+, ≥ 100 literal.
+// Un número seguido inmediatamente de ':' tras un
+// componente ya fijado es la HORA, y el componente que falta
+// queda por defecto: «Dec 25 10:30» (año 2001), «Dec 2026
+// 10:30» y «2026 Dec 10:30» (día 1). La misma anticipación
+// manda en la propia posición del día de (A): si el primer
+// número tras el mes va seguido de ':', es la hora y la
+// fecha se completa con los tokens numéricos que sigan —
+// día (1-31) y año (pivote) en cualquier orden, cada hueco
+// una sola vez, con la zona y el am/pm en la cola como en
+// el resto de la vía —: «Dec 10:30 2026» (1 dic 2026) y
+// «Dec 10:30 26» (26 dic 2001); sin ningún token numérico
+// tras la hora («Dec 10:30», «Dec 10:30 GMT») es NaN, y un
+// token que no cabe en ningún hueco libre también
+// («Dec 10:30 2026 2027»). Y el '-' tras un
+// componente ya consumido solo es separador si abre la racha
+// de separadores, pegado al token anterior («Dec 25-2026»,
+// «25 Dec-2026»); si no, es el signo del token siguiente y
+// la fecha es NaN («Dec 25 -2026», «Dec 2026 -25»). En la
+// cola, la coma vale como separador («Dec 25, 2026, 10:00»)
+// salvo pegada al final de la hora («10:30, GMT» es NaN).
+// Hora legada: H:mm[:ss[.f]] con hora de 1-2 dígitos, la
+// misma regla del 24:00 y fracción truncada a ms; am/pm sin
+// distinción de mayúsculas (pm suma 12 si h < 12; am pone 0
+// si h == 12). Zonas legadas: GMT/UT/UTC/Z a 0, GMT±HHmm,
+// GMT±HH:mm, ±HHmm / ±HH:mm sueltos tras la hora, y SOLO las
+// zonas con nombre de EE. UU. (EST/EDT/CST/CDT/MST/MDT/PST/
+// PDT); CET no se reconoce (NaN). Los grupos entre paréntesis
+// tras la fecha/hora/zona se saltan; cualquier otra basura
+// final es NaN. La resolución local→UTC ante huecos y
+// ambigüedades de cambio de hora replica a V8: en la
+// ambigüedad manda la primera ocurrencia; en el hueco, el
+// desplazamiento previo (equivale a desplazar hacia adelante).
+//
+// DECLARADO FUERA DE LA GRAMÁTICA (no se finge cobertura):
+// las instancias Date como entrada de parseDateMs (no son
+// alcanzables desde JSON, como los undefined sueltos); las
+// formas legadas fuera de los patrones listados (hora antes
+// que la fecha, formas de dos números tipo «12/25», el nombre
+// del mes solo, fracción tras los minutos sin segundos); la
+// indulgencia de cola de la vía legada de V8, en tres formas
+// medidas y rechazadas por este porte en dirección contraria
+// (V8 acepta, el porte da null): (1) un único token entero
+// desnudo sin signo que no rellena ningún hueco libre se
+// ignora en silencio, en cualquier posición de la cola —
+// tras la hora, antes de la hora, tras la zona o el am/pm,
+// y aun sin hora — en las formas (A), (B), (B2) y en el
+// completado hora-primero; un segundo token así es NaN en
+// ambos; (2) en las vías normales (A)/(B) un número tras la
+// hora rellena el año aún libre, con la zona antes o después
+// («Dec 25 10:30 2026»); (3) una zona con signo de solo
+// horas («-5», «+15», «GMT+5») vale en V8 tras la hora.
+// Ninguna de las tres formas aparece en los datos que Zen
+// escribe (ms o ISO); y los datos históricos de zona, que
+// son asunto del resolvedor inyectado, no de este porte. parseDateMs además aplica su
+// propio contrato tras Date.parse: el resultado ha de ser
+// finito y > 0 (toda fecha pre-1970 y el propio epoch dan
+// null), y la cadena numérica de su regex /^-?\d+(\.\d+)?$/
+// NO admite exponente: «1e5» cae a Date.parse y da null.
+//
+// Las trampas del ?? que los dorados cazan: en breathing,
+// clampedNumber(raw.totalRetentionTime ?? raw.retentionSeconds)
+// elige «abc» si totalRetentionTime es «abc» (el ?? ya lo
+// eligió: NO hay segunda oportunidad con retentionSeconds) y
+// totalRetentionTime 0 tampoco cae a retentionSeconds (0 no es
+// nullish); igual con rounds ?? roundsCompleted y con
+// totalColdTime ?? coldDuration en cold. Y finiteNumber acepta
+// cadenas numéricas con la gramática de Number() entera
+// (hexadecimal 0x sin signo, binario, octal, «5.e3», espacios
+// alrededor): retentionTimes ["30", "0x10"] conserva 30 y 16.
+
+namespace zenblood
+
+// Constantes del oráculo (zenStore.ts).
+pub const STORE_VERSION: f64 = 1.0
+pub const MAX_RECORD_ARRAY_LENGTH: u64 = 1000
+pub const MAX_HISTORY_RECORDS: u64 = 100000
+pub const MAX_STORE_SESSIONS_PER_TYPE: u64 = 5000
+
+// El reporte de descartes de normalizeStoreData: cuenta SOLO
+// los descartes del saneado; la rotación a 5000 no cuenta.
+@derive(Copy)
+pub struct SanitizeReport {
+    breathing_dropped: u64,
+    cold_dropped: u64,
+    pushups_dropped: u64,
+}
+
+// ---------------------------------------------------------------------
+// Utilidades de bytes y el trim de JS
+// ---------------------------------------------------------------------
+
+priv fn is_letter(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// Compara b[start..end] con target sin distinguir mayúsculas
+// ASCII (los nombres de mes/día/zona de Date.parse son así).
+priv fn word_is(b: [u8], start: u64, end: u64, target: str) -> bool {
+    let tb_owned = std.bytes.of_str(target)
+    let tb = tb_owned.view_of()
+    if end - start != tb.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < tb.len() {
+        let c = b[start + i]
+        let lc = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+        if lc != tb[i] {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+// Compara b[start..end] con target con las mayúsculas exactas
+// (el «Infinity» de Number() las exige).
+priv fn word_is_exact(b: [u8], start: u64, end: u64, target: str) -> bool {
+    let tb_owned = std.bytes.of_str(target)
+    let tb = tb_owned.view_of()
+    if end - start != tb.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < tb.len() {
+        if b[start + i] != tb[i] {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+// Longitud (0-3) del espacio en blanco de JS que empieza en i,
+// o 0 si no hay ninguno. El conjunto es el de String.prototype
+// .trim / el de Number(): ASCII (09 0A 0B 0C 0D 20) y los
+// Unicode White_Space + U+FEFF, comparados por sus bytes UTF-8.
+priv fn js_ws_len_at(b: [u8], i: u64) -> u64 {
+    if i >= b.len() {
+        return 0
+    }
+    let c = b[i]
+    if c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || c == 32 {
+        return 1
+    }
+    if c == 194 && i + 1 < b.len() && b[i + 1] == 160 {
+        return 2
+    }
+    if i + 2 < b.len() {
+        let c1 = b[i + 1]
+        let c2 = b[i + 2]
+        if c == 225 && c1 == 154 && c2 == 128 {
+            return 3
+        }
+        if c == 226 && c1 == 128 && ((c2 >= 128 && c2 <= 138) || c2 == 168 || c2 == 169 || c2 == 175) {
+            return 3
+        }
+        if c == 226 && c1 == 129 && c2 == 159 {
+            return 3
+        }
+        if c == 227 && c1 == 128 && c2 == 128 {
+            return 3
+        }
+        if c == 239 && c1 == 187 && c2 == 191 {
+            return 3
+        }
+    }
+    0
+}
+
+// Longitud del espacio en blanco de JS que TERMINA en end
+// (exclusivo), o 0 si no hay ninguno.
+priv fn js_ws_len_before(b: [u8], end: u64) -> u64 {
+    if end >= 3 {
+        let c = b[end - 3]
+        let c1 = b[end - 2]
+        let c2 = b[end - 1]
+        if (c == 225 && c1 == 154 && c2 == 128)
+            || (c == 226 && c1 == 128 && ((c2 >= 128 && c2 <= 138) || c2 == 168 || c2 == 169 || c2 == 175))
+            || (c == 226 && c1 == 129 && c2 == 159)
+            || (c == 227 && c1 == 128 && c2 == 128)
+            || (c == 239 && c1 == 187 && c2 == 191) {
+            return 3
+        }
+    }
+    if end >= 2 && b[end - 2] == 194 && b[end - 1] == 160 {
+        return 2
+    }
+    if end >= 1 {
+        let c = b[end - 1]
+        if c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || c == 32 {
+            return 1
+        }
+    }
+    0
+}
+
+// String.prototype.trim con el conjunto de espacios de JS.
+pub fn js_trim(s: str) -> str {
+    let b_owned = std.bytes.of_str(s)
+    let b = b_owned.view_of()
+    let start: u64 = 0
+    while start < b.len() {
+        let n = js_ws_len_at(b, start)
+        if n == 0 {
+            break
+        }
+        start += n
+    }
+    let end = b.len()
+    while end > start {
+        let n = js_ws_len_before(b, end)
+        if n == 0 {
+            break
+        }
+        end -= n
+    }
+    let out = ""
+    if end > start {
+        out.push(s[start..end])
+    }
+    out
+}
+
+// Lee la racha de dígitos que empieza en pos: (valor con
+// saturación holgada, cuántos, posición tras la racha). La
+// saturación solo protege la aritmética: ningún componente
+// legítimo de fecha u hora pasa de 6 dígitos.
+priv fn read_digits(b: [u8], pos: u64) -> (i64, u64, u64) {
+    let v: i64 = 0
+    let count: u64 = 0
+    let i = pos
+    while i < b.len() && is_digit(b[i]) {
+        if v < 100000000000000 {
+            v = v * 10 + (b[i] - '0').to_i64()
+        }
+        count += 1
+        i += 1
+    }
+    (v, count, i)
+}
+
+// Lee la fracción de segundo que empieza en pos y la pasa a
+// ms truncando a 3 dígitos (rellenando con ceros): (ms,
+// cuántos dígitos, posición tras la racha).
+priv fn read_frac_ms(b: [u8], pos: u64) -> (i64, u64, u64) {
+    let ms: i64 = 0
+    let count: u64 = 0
+    let i = pos
+    while i < b.len() && is_digit(b[i]) {
+        if count == 0 {
+            ms = (b[i] - '0').to_i64() * 100
+        } else if count == 1 {
+            ms += (b[i] - '0').to_i64() * 10
+        } else if count == 2 {
+            ms += (b[i] - '0').to_i64()
+        }
+        count += 1
+        i += 1
+    }
+    (ms, count, i)
+}
+
+// Fin de la racha de letras ASCII que empieza en pos.
+priv fn read_word_end(b: [u8], pos: u64) -> u64 {
+    let i = pos
+    while i < b.len() && is_letter(b[i]) {
+        i += 1
+    }
+    i
+}
+
+priv fn skip_spaces(b: [u8], pos: u64) -> u64 {
+    let i = pos
+    while i < b.len() && (b[i] == ' ' || b[i] == 9 || b[i] == 10 || b[i] == 13) {
+        i += 1
+    }
+    i
+}
+
+// Separadores entre tokens de fecha del legado: espacio, tab,
+// coma, guión, barra y punto.
+priv fn skip_date_seps(b: [u8], pos: u64) -> u64 {
+    let i = pos
+    while i < b.len() && (b[i] == ' ' || b[i] == 9 || b[i] == ',' || b[i] == '-' || b[i] == '/' || b[i] == '.') {
+        i += 1
+    }
+    i
+}
+
+// Como skip_date_seps, pero para la búsqueda del token numérico
+// que sigue a otro ya consumido (el año tras el día en (A)/(B);
+// el día tras el año en (A)/(B2)): ahí un '-' solo es separador
+// si abre la racha (pegado al token anterior: «Dec 25-2026»,
+// «25 Dec-2026»); un '-' posterior es el SIGNO del token y V8
+// lee un número con signo que la fecha no admite («Dec 25
+// -2026», «Dec 25 - 2026», «Dec 2026 -25» son NaN). Devuelve
+// None en ese caso y la posición tras los separadores si no.
+priv fn skip_date_seps_guarded(b: [u8], pos: u64) -> Option<u64> {
+    let i = pos
+    let first = true
+    while i < b.len() && (b[i] == ' ' || b[i] == 9 || b[i] == ',' || b[i] == '-' || b[i] == '/' || b[i] == '.') {
+        if b[i] == '-' && !first {
+            return .None
+        }
+        first = false
+        i += 1
+    }
+    .Some(i)
+}
+
+// ---------------------------------------------------------------------
+// Number() de JS sobre cadenas y valores
+// ---------------------------------------------------------------------
+
+priv fn nan_f64() -> f64 {
+    0.0 / 0.0
+}
+
+priv fn inf_f64() -> f64 {
+    1.0 / 0.0
+}
+
+// Pasa un token ya validado con la gramática decimal de JS a
+// f64. parse_f64 acepta las formas de JS («5.», «.5», «5.e3»,
+// «+5») y desborda a ±Infinity como Number(); cualquier
+// rechazo residual es NaN.
+priv fn parse_decimal_token(tok: str) -> f64 {
+    match try std.num.parse_f64(tok) {
+        .Ok(n) => n
+        .Err(_) => nan_f64()
+    }
+}
+
+// La gramática decimal de Number() sobre b[start..]: mantisa de
+// dígitos con un '.' opcional (al menos un dígito en total) y
+// exponente opcional [eE][+-]?dígitos.
+priv fn js_decimal_ok(b: [u8], start: u64) -> bool {
+    let i = start
+    let digits: u64 = 0
+    while i < b.len() && is_digit(b[i]) {
+        digits += 1
+        i += 1
+    }
+    if i < b.len() && b[i] == '.' {
+        i += 1
+        while i < b.len() && is_digit(b[i]) {
+            digits += 1
+            i += 1
+        }
+    }
+    if digits == 0 {
+        return false
+    }
+    if i < b.len() && (b[i] == 'e' || b[i] == 'E') {
+        i += 1
+        if i < b.len() && (b[i] == '+' || b[i] == '-') {
+            i += 1
+        }
+        let edigits: u64 = 0
+        while i < b.len() && is_digit(b[i]) {
+            edigits += 1
+            i += 1
+        }
+        if edigits == 0 {
+            return false
+        }
+    }
+    i == b.len()
+}
+
+// Acumula los dígitos en base radix (16/8/2) desde start; NaN
+// si no hay dígitos o alguno no vale para la base.
+priv fn radix_value(b: [u8], start: u64, radix: f64) -> f64 {
+    if start >= b.len() {
+        return nan_f64()
+    }
+    let v = 0.0
+    let i = start
+    while i < b.len() {
+        let d = hex_value(b[i])
+        if d < 0 || d.to_f64() >= radix {
+            return nan_f64()
+        }
+        v = v * radix + d.to_f64()
+        i += 1
+    }
+    v
+}
+
+// Number(string) entero: trim de JS, cadena vacía = 0, 0x/0b/0o
+// SIN signo (Number("-0x10") es NaN), «Infinity» con las
+// mayúsculas exactas y signo, y la gramática decimal.
+priv fn js_number_from_string(raw: str) -> f64 {
+    let t = js_trim(raw)
+    let b_owned = std.bytes.of_str(t)
+    let b = b_owned.view_of()
+    let len = b.len()
+    if len == 0 {
+        return 0.0
+    }
+    if len > 2 && b[0] == '0' {
+        if b[1] == 'x' || b[1] == 'X' {
+            return radix_value(b, 2, 16.0)
+        }
+        if b[1] == 'b' || b[1] == 'B' {
+            return radix_value(b, 2, 2.0)
+        }
+        if b[1] == 'o' || b[1] == 'O' {
+            return radix_value(b, 2, 8.0)
+        }
+    }
+    let start: u64 = if b[0] == '+' || b[0] == '-' { 1 } else { 0 }
+    if word_is_exact(b, start, len, "Infinity") {
+        return if start == 1 && b[0] == '-' { -inf_f64() } else { inf_f64() }
+    }
+    if js_decimal_ok(b, start) {
+        return parse_decimal_token(t)
+    }
+    nan_f64()
+}
+
+// El toString de un array para Number(array): elementos unidos
+// con ',', null (y los huecos) como "", arrays anidados en
+// recursión y objetos como "[object Object]".
+priv fn js_array_to_string(items: Vec<Json>) -> str {
+    let out = ""
+    let first = true
+    for item in items {
+        if !first {
+            out.push(",")
+        }
+        first = false
+        match item {
+            Json.Null => {}
+            Json.Num(n) => out.push(json_format_num(n))
+            Json.Str(s) => out.push(s)
+            Json.Bool(v) => out.push(if v { "true" } else { "false" })
+            Json.Arr(inner) => out.push(js_array_to_string(inner))
+            Json.Obj(_) => out.push("[object Object]")
+        }
+    }
+    out
+}
+
+// Number(value) para cualquier Json (lo usa la búsqueda de
+// días del reto: Number(d.day) caza "3", "0x4" y [10]).
+priv fn js_number_of_value(v: Json) -> f64 {
+    match v {
+        Json.Num(n) => n
+        Json.Str(s) => js_number_from_string(s)
+        Json.Bool(x) => if x { 1.0 } else { 0.0 }
+        Json.Null => 0.0
+        Json.Arr(items) => js_number_from_string(js_array_to_string(items))
+        Json.Obj(_) => nan_f64()
+    }
+}
+
+// ---------------------------------------------------------------------
+// Primitivas del oráculo
+// ---------------------------------------------------------------------
+
+pub fn is_plain_object(v: Json) -> bool {
+    match v {
+        Json.Obj(_) => true
+        _ => false
+    }
+}
+
+// finiteNumber: número finito desde un número o una cadena
+// numérica (Number() entero, con su trim); None en otro caso.
+pub fn finite_number(v: Json) -> Option<f64> {
+    match v {
+        Json.Num(n) => if js_is_finite(n) { .Some(n) } else { .None }
+        Json.Str(s) => {
+            if js_trim(s).len() == 0 {
+                .None
+            } else {
+                let n = js_number_from_string(s)
+                if js_is_finite(n) { .Some(n) } else { .None }
+            }
+        }
+        _ => .None
+    }
+}
+
+// clampedNumber: finiteNumber acotado a [min, max].
+pub fn clamped_number(v: Json, min: f64, max: f64) -> Option<f64> {
+    match finite_number(v) {
+        .Some(n) => .Some(if n < min { min } else if n > max { max } else { n })
+        .None => .None
+    }
+}
+
+// Lee una clave como Json; la ausencia es Json.Null (el Json no
+// tiene undefined: ausente ≡ undefined en todo el porte).
+priv fn get_or_null(raw: Json, key: str) -> Json {
+    json_get(raw, key) ?? Json.Null
+}
+
+// raw[primary] ?? raw[fallback] con la semántica exacta del
+// ?? de JS: el fallback solo entra si el primario es null o
+// está ausente; un "abc" o un 0 del primario YA han sido
+// elegidos y no hay segunda oportunidad.
+priv fn pick_nullish(raw: Json, primary: str, fallback: str) -> Json {
+    match json_get(raw, primary) {
+        .Some(Json.Null) => get_or_null(raw, fallback)
+        .Some(v) => v
+        .None => get_or_null(raw, fallback)
+    }
+}
+
+// sanitizeStringArray: solo las cadenas, recortadas a
+// MAX_RECORD_ARRAY_LENGTH; el resultado vacío es None (el
+// campo se omite del registro, como el undefined del TS).
+pub fn sanitize_string_array(v: Json) -> Option<Vec<str>> {
+    match v {
+        Json.Arr(items) => {
+            let out: Vec<str> = []
+            for item in items {
+                match item {
+                    Json.Str(s) => out.push(s.clone())
+                    _ => {}
+                }
+                if out.len() >= MAX_RECORD_ARRAY_LENGTH {
+                    break
+                }
+            }
+            if out.len() > 0 { .Some(out) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+// sanitizeId: una cadena no blanca se conserva SIN recortar;
+// en otro caso manda el fallback.
+pub fn sanitize_id(v: Json, fallback: str) -> str {
+    match v {
+        Json.Str(s) => if js_trim(s).len() > 0 { s.clone() } else { fallback.clone() }
+        _ => fallback.clone()
+    }
+}
+
+// El id generado `bb-<date>-<idx>` (y hc-/pu-): la fecha va
+// como Number::toString de JS (json_format_num de L-01).
+priv fn fallback_id(prefix: str, date_ms: f64, idx: u64) -> str {
+    let out = ""
+    out.push(prefix)
+    out.push(json_format_num(date_ms))
+    out.push("-")
+    out.push(std.text.show(idx))
+    out
+}
+
+priv fn field(key: str, value: Json) -> JsonField {
+    JsonField { key: key.clone(), value: value.clone() }
+}
+
+priv fn str_field(v: Json, key: str) -> Option<str> {
+    match json_get(v, key) {
+        .Some(Json.Str(s)) => .Some(s.clone())
+        _ => .None
+    }
+}
+
+// ---------------------------------------------------------------------
+// Date.parse: resolución local -> UTC, vía ISO y vía legada
+// ---------------------------------------------------------------------
+
+// Pasa una hora de pared local (ms como si fuera UTC) al
+// instante UTC real usando el resolvedor inyectado, con la
+// semántica de V8 ante cambios de hora: se prueban los
+// desplazamientos de ±1 día alrededor; si ambos candidatos
+// son autocoherentes (hora ambigua) manda el UTC menor (la
+// primera ocurrencia); si solo uno lo es, ese; si ninguno
+// (hueco), el candidato con el desplazamiento previo, que
+// equivale al desplazamiento hacia adelante de ICU.
+priv fn local_to_utc_ms(wall: i64, offset_at: (i64) -> i64) -> i64 {
+    let off_pre = offset_at(wall - 86400000)
+    let utc_pre = wall - off_pre * 1000
+    let cons_pre = offset_at(utc_pre) == off_pre
+    let off_post = offset_at(wall + 86400000)
+    let utc_post = wall - off_post * 1000
+    let cons_post = offset_at(utc_post) == off_post
+    if cons_pre && cons_post {
+        if utc_pre < utc_post { utc_pre } else { utc_post }
+    } else if cons_pre {
+        utc_pre
+    } else if cons_post {
+        utc_post
+    } else {
+        utc_pre
+    }
+}
+
+// Compone los ms de unos componentes ya validados: el día se
+// normaliza por aritmética civil (days_from_civil acepta el
+// día 31 de febrero y lo lleva a marzo, como MakeDay).
+priv fn compose_ms(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> i64 {
+    let days = days_from_civil(y, mo, d)
+    days * 86400000 + ((h * 60 + mi) * 60 + s) * 1000 + ms
+}
+
+@derive(Copy)
+priv enum IsoParse {
+    NotShape,
+    Invalid,
+    Parsed(i64),
+}
+
+// El año ISO: 4 dígitos, o signo y 6 dígitos. (año, posición
+// tras el año); None si la forma no es de año ISO.
+priv fn read_iso_year(b: [u8]) -> Option<(i64, u64)> {
+    let c0 = b[0]
+    if c0 == '+' || c0 == '-' {
+        let (v, cnt, p) = read_digits(b, 1)
+        if cnt != 6 {
+            return .None
+        }
+        .Some((if c0 == '-' { -v } else { v }, p))
+    } else if is_digit(c0) {
+        let (v, cnt, p) = read_digits(b, 0)
+        if cnt != 4 {
+            return .None
+        }
+        .Some((v, p))
+    } else {
+        .None
+    }
+}
+
+// La vía ISO de Date.parse sobre los bytes de la cadena ya
+// recortada. NotShape = la forma no es ISO (lo intentará el
+// legado); Invalid = forma ISO con valores imposibles;
+// Parsed = el instante en ms.
+priv fn parse_iso_ms(b: [u8], offset_at: (i64) -> i64) -> IsoParse {
+    let len = b.len()
+    if len == 0 {
+        return .NotShape
+    }
+    let (year, pos_start) = match read_iso_year(b) {
+        .Some(t) => t
+        .None => return .NotShape
+    }
+    let pos = pos_start
+    if pos >= len {
+        return .Parsed(compose_ms(year, 1, 1, 0, 0, 0, 0))
+    }
+    if b[pos] != '-' {
+        return .NotShape
+    }
+    let (mv, mcnt, p2) = read_digits(b, pos + 1)
+    if mcnt != 2 {
+        return .NotShape
+    }
+    let month_v = mv
+    pos = p2
+    if pos >= len {
+        if month_v < 1 || month_v > 12 {
+            return .Invalid
+        }
+        return .Parsed(compose_ms(year, month_v, 1, 0, 0, 0, 0))
+    }
+    if b[pos] != '-' {
+        return .NotShape
+    }
+    let (dv, dcnt, p3) = read_digits(b, pos + 1)
+    if dcnt != 2 {
+        return .NotShape
+    }
+    let day_v = dv
+    pos = p3
+    if month_v < 1 || month_v > 12 || day_v < 1 || day_v > 31 {
+        return .Invalid
+    }
+    if pos >= len {
+        // Fecha sola: UTC por especificación.
+        return .Parsed(compose_ms(year, month_v, day_v, 0, 0, 0, 0))
+    }
+    if b[pos] != 'T' && b[pos] != 't' {
+        return .NotShape
+    }
+    pos += 1
+    let (hv, hcnt, p4) = read_digits(b, pos)
+    if hcnt != 2 || p4 >= len || b[p4] != ':' {
+        return .NotShape
+    }
+    let (miv, micnt, p5) = read_digits(b, p4 + 1)
+    if micnt != 2 {
+        return .NotShape
+    }
+    pos = p5
+    let sec: i64 = 0
+    let ms: i64 = 0
+    if pos < len && b[pos] == ':' {
+        let (sv, scnt, p6) = read_digits(b, pos + 1)
+        if scnt != 2 {
+            return .NotShape
+        }
+        sec = sv
+        pos = p6
+        if pos < len && b[pos] == '.' {
+            let (fv, fcnt, p7) = read_frac_ms(b, pos + 1)
+            if fcnt == 0 {
+                return .NotShape
+            }
+            ms = fv
+            pos = p7
+        }
+    }
+    if hv > 24 || miv > 59 || sec > 59 {
+        return .Invalid
+    }
+    if hv == 24 && (miv != 0 || sec != 0 || ms != 0) {
+        return .Invalid
+    }
+    let base = compose_ms(year, month_v, day_v, hv, miv, sec, ms)
+    if pos >= len {
+        // Fecha-hora sin zona: hora local.
+        return .Parsed(local_to_utc_ms(base, offset_at))
+    }
+    let zc = b[pos]
+    if zc == 'Z' || zc == 'z' {
+        if pos + 1 == len {
+            return .Parsed(base)
+        }
+        return .NotShape
+    }
+    if zc == '+' || zc == '-' {
+        // ±HH:mm o ±HHmm: dos dígitos de hora y dos de minuto,
+        // con los dos puntos opcionales entre ellos.
+        let (zh, zcnt, p8) = read_digits(b, pos + 1)
+        if zcnt < 2 {
+            return .NotShape
+        }
+        // read_digits se ha comido la racha entera: se acota la
+        // hora a sus dos primeros dígitos y el resto se relee.
+        let hour = zh
+        let p9 = pos + 3
+        if zcnt > 2 {
+            let div: i64 = 1
+            let k: u64 = zcnt - 2
+            while k > 0 {
+                div *= 10
+                k -= 1
+            }
+            hour = zh / div
+        }
+        if p9 < len && b[p9] == ':' {
+            p9 += 1
+        }
+        let (zm, zmcnt, p10) = read_digits(b, p9)
+        if zmcnt != 2 || p10 != len {
+            return .NotShape
+        }
+        if hour > 23 || zm > 59 {
+            return .Invalid
+        }
+        let off = hour * 3600 + zm * 60
+        let signed = if zc == '-' { -off } else { off }
+        return .Parsed(base - signed * 1000)
+    }
+    .NotShape
+}
+
+// El pivote de año del legado: < 50 -> 2000+, 50-99 -> 1900+,
+// >= 100 literal.
+priv fn pivot_year(y: i64) -> i64 {
+    if y < 50 {
+        2000 + y
+    } else if y < 100 {
+        1900 + y
+    } else {
+        y
+    }
+}
+
+// Mes por su palabra (abreviatura, nombre completo y «Sept»),
+// sin distinguir mayúsculas; 0 si no es un mes.
+priv fn month_from_word(b: [u8], start: u64, end: u64) -> i64 {
+    if word_is(b, start, end, "jan") || word_is(b, start, end, "january") {
+        1
+    } else if word_is(b, start, end, "feb") || word_is(b, start, end, "february") {
+        2
+    } else if word_is(b, start, end, "mar") || word_is(b, start, end, "march") {
+        3
+    } else if word_is(b, start, end, "apr") || word_is(b, start, end, "april") {
+        4
+    } else if word_is(b, start, end, "may") {
+        5
+    } else if word_is(b, start, end, "jun") || word_is(b, start, end, "june") {
+        6
+    } else if word_is(b, start, end, "jul") || word_is(b, start, end, "july") {
+        7
+    } else if word_is(b, start, end, "aug") || word_is(b, start, end, "august") {
+        8
+    } else if word_is(b, start, end, "sep") || word_is(b, start, end, "sept") || word_is(b, start, end, "september") {
+        9
+    } else if word_is(b, start, end, "oct") || word_is(b, start, end, "october") {
+        10
+    } else if word_is(b, start, end, "nov") || word_is(b, start, end, "november") {
+        11
+    } else if word_is(b, start, end, "dec") || word_is(b, start, end, "december") {
+        12
+    } else {
+        0
+    }
+}
+
+priv fn is_weekday_word(b: [u8], start: u64, end: u64) -> bool {
+    word_is(b, start, end, "mon") || word_is(b, start, end, "monday")
+        || word_is(b, start, end, "tue") || word_is(b, start, end, "tuesday")
+        || word_is(b, start, end, "wed") || word_is(b, start, end, "wednesday")
+        || word_is(b, start, end, "thu") || word_is(b, start, end, "thursday")
+        || word_is(b, start, end, "fri") || word_is(b, start, end, "friday")
+        || word_is(b, start, end, "sat") || word_is(b, start, end, "saturday")
+        || word_is(b, start, end, "sun") || word_is(b, start, end, "sunday")
+}
+
+// Las zonas con nombre que V8 reconoce en el legado: solo las
+// de EE. UU. (CET y demás no están: dan NaN). Segundos de
+// desplazamiento; None si la palabra no es una zona conocida.
+priv fn named_zone_seconds(b: [u8], start: u64, end: u64) -> Option<i64> {
+    if word_is(b, start, end, "est") {
+        .Some(-18000)
+    } else if word_is(b, start, end, "edt") {
+        .Some(-14400)
+    } else if word_is(b, start, end, "cst") || word_is(b, start, end, "cdt") {
+        .Some(if word_is(b, start, end, "cst") { -21600 } else { -18000 })
+    } else if word_is(b, start, end, "mst") {
+        .Some(-25200)
+    } else if word_is(b, start, end, "mdt") {
+        .Some(-21600)
+    } else if word_is(b, start, end, "pst") {
+        .Some(-28800)
+    } else if word_is(b, start, end, "pdt") {
+        .Some(-25200)
+    } else {
+        .None
+    }
+}
+
+// Lee un desplazamiento ±HHmm o ±HH:mm desde el signo en pos:
+// (segundos con signo, posición tras el desplazamiento).
+priv fn read_zone_offset(b: [u8], pos: u64) -> Option<(i64, u64)> {
+    let neg = b[pos] == '-'
+    let (v1, cnt1, p1) = read_digits(b, pos + 1)
+    let (hh, mm, end) = if p1 < b.len() && b[p1] == ':' {
+        let (v2, cnt2, p2) = read_digits(b, p1 + 1)
+        if cnt1 < 1 || cnt2 < 1 || cnt2 > 2 {
+            return .None
+        }
+        (v1, v2, p2)
+    } else {
+        if cnt1 != 4 {
+            return .None
+        }
+        (v1 / 100, v1 % 100, p1)
+    }
+    if hh > 23 || mm > 59 {
+        return .None
+    }
+    let off = hh * 3600 + mm * 60
+    .Some((if neg { -off } else { off }, end))
+}
+
+// Lee una hora legada H:mm[:ss[.f]] desde pos: (hora, minuto,
+// segundo, ms, posición tras la hora). La hora admite 1-2
+// dígitos; el 24 solo vale como 24:00 exacto.
+priv fn read_legacy_time(b: [u8], pos: u64) -> Option<(i64, i64, i64, i64, u64)> {
+    let (h, hcnt, p1) = read_digits(b, pos)
+    if hcnt < 1 || hcnt > 2 || p1 >= b.len() || b[p1] != ':' {
+        return .None
+    }
+    let (mi, micnt, p2) = read_digits(b, p1 + 1)
+    if micnt < 1 || micnt > 2 {
+        return .None
+    }
+    let sec: i64 = 0
+    let ms: i64 = 0
+    let end = p2
+    if p2 < b.len() && b[p2] == ':' {
+        let (sv, scnt, p3) = read_digits(b, p2 + 1)
+        if scnt < 1 || scnt > 2 {
+            return .None
+        }
+        sec = sv
+        end = p3
+        if p3 < b.len() && b[p3] == '.' {
+            let (fv, fcnt, p4) = read_frac_ms(b, p3 + 1)
+            if fcnt == 0 {
+                return .None
+            }
+            ms = fv
+            end = p4
+        }
+    }
+    if h > 24 || mi > 59 || sec > 59 {
+        return .None
+    }
+    if h == 24 && (mi != 0 || sec != 0 || ms != 0) {
+        return .None
+    }
+    .Some((h, mi, sec, ms, end))
+}
+
+// La cola tras la fecha legada: hora opcional, am/pm, zona y
+// grupos entre paréntesis, en cualquier orden razonable; lo
+// demás es NaN. Devuelve los ms finales o None.
+priv fn legacy_finish(b: [u8], pos_in: u64, y: i64, mo: i64, d: i64, offset_at: (i64) -> i64) -> Option<i64> {
+    let pos = pos_in
+    let hh: i64 = 0
+    let mi: i64 = 0
+    let sec: i64 = 0
+    let ms: i64 = 0
+    let have_time = false
+    let have_zone = false
+    let zone_off: i64 = 0
+    let ampm_done = false
+    let time_end: u64 = 0
+    let len = b.len()
+    while true {
+        pos = skip_spaces(b, pos)
+        if pos >= len {
+            break
+        }
+        let c = b[pos]
+        if c == ',' {
+            // La coma es separador también en la cola («Dec 25,
+            // 2026, 10:00», «Dec 25 2026, GMT»), salvo pegada al
+            // final de la hora: «10:30, GMT» es NaN en V8.
+            if have_time && pos == time_end {
+                return .None
+            }
+            pos += 1
+            continue
+        }
+        if c == '(' {
+            let j = pos + 1
+            let found = false
+            while j < len {
+                if b[j] == ')' {
+                    found = true
+                    break
+                }
+                j += 1
+            }
+            if !found {
+                return .None
+            }
+            pos = j + 1
+        } else if is_digit(c) && !have_time {
+            match read_legacy_time(b, pos) {
+                .Some((h2, mi2, s2, ms2, p2)) => {
+                    hh = h2
+                    mi = mi2
+                    sec = s2
+                    ms = ms2
+                    have_time = true
+                    time_end = p2
+                    pos = p2
+                }
+                .None => return .None
+            }
+        } else if is_letter(c) {
+            let wend = read_word_end(b, pos)
+            if have_time && !ampm_done && (word_is(b, pos, wend, "am") || word_is(b, pos, wend, "pm")) {
+                if word_is(b, pos, wend, "pm") {
+                    if hh < 12 {
+                        hh += 12
+                    }
+                } else if hh == 12 {
+                    hh = 0
+                }
+                ampm_done = true
+                pos = wend
+            } else if !have_zone && (word_is(b, pos, wend, "gmt") || word_is(b, pos, wend, "ut") || word_is(b, pos, wend, "utc")) {
+                let p2 = skip_spaces(b, wend)
+                if p2 < len && (b[p2] == '+' || b[p2] == '-') {
+                    match read_zone_offset(b, p2) {
+                        .Some((off, p3)) => {
+                            zone_off = off
+                            pos = p3
+                        }
+                        .None => return .None
+                    }
+                } else {
+                    zone_off = 0
+                    pos = wend
+                }
+                have_zone = true
+            } else if !have_zone && wend - pos == 1 && (c == 'z' || c == 'Z') {
+                zone_off = 0
+                have_zone = true
+                pos = wend
+            } else if !have_zone {
+                match named_zone_seconds(b, pos, wend) {
+                    .Some(off) => {
+                        zone_off = off
+                        have_zone = true
+                        pos = wend
+                    }
+                    .None => return .None
+                }
+            } else {
+                return .None
+            }
+        } else if (c == '+' || c == '-') && !have_zone {
+            match read_zone_offset(b, pos) {
+                .Some((off, p3)) => {
+                    zone_off = off
+                    have_zone = true
+                    pos = p3
+                }
+                .None => return .None
+            }
+        } else {
+            return .None
+        }
+    }
+    let base = compose_ms(y, mo, d, hh, mi, sec, ms)
+    if have_zone {
+        .Some(base - zone_off * 1000)
+    } else {
+        .Some(local_to_utc_ms(base, offset_at))
+    }
+}
+
+// El completado de (A) cuando el primer número tras el mes
+// es la HORA (va seguido de ':'): «Dec 10:30 …» (R2-F1). La
+// fecha se completa con los tokens numéricos de la cola —
+// el día (1-31) y el año (pivote) en cualquier orden, cada
+// hueco una sola vez — y el am/pm, la zona y los paréntesis
+// van en la cola como en legacy_finish. Sin ningún token
+// numérico tras la hora es NaN («Dec 10:30», «Dec 10:30
+// GMT»), y un token que no cabe en ningún hueco libre
+// también («Dec 10:30 2026 2027», «Dec 10:30 26:45»).
+priv fn legacy_finish_time_first(b: [u8], pos_in: u64, mo: i64, offset_at: (i64) -> i64) -> Option<i64> {
+    let (h0, mi, sec, ms, time_end) = match read_legacy_time(b, pos_in) {
+        .Some(t) => t
+        .None => return .None
+    }
+    let hh = h0
+    let pos = time_end
+    let day: i64 = 0
+    let year: i64 = 0
+    let filled = false
+    let have_zone = false
+    let zone_off: i64 = 0
+    let ampm_done = false
+    let len = b.len()
+    while true {
+        pos = skip_spaces(b, pos)
+        if pos >= len {
+            break
+        }
+        let c = b[pos]
+        if c == ',' {
+            // La coma pegada al final de la hora es NaN, como
+            // en legacy_finish («Dec 10:30, 2026»).
+            if pos == time_end {
+                return .None
+            }
+            pos += 1
+            continue
+        }
+        if c == '(' {
+            let j = pos + 1
+            let found = false
+            while j < len {
+                if b[j] == ')' {
+                    found = true
+                    break
+                }
+                j += 1
+            }
+            if !found {
+                return .None
+            }
+            pos = j + 1
+        } else if is_digit(c) {
+            let (v, _, p2) = read_digits(b, pos)
+            if p2 < len && b[p2] == ':' {
+                // Una segunda hora en la cola: NaN.
+                return .None
+            }
+            if v >= 1 && v <= 31 && day == 0 {
+                day = v
+            } else if year == 0 {
+                year = pivot_year(v)
+            } else {
+                return .None
+            }
+            filled = true
+            pos = p2
+        } else if is_letter(c) {
+            let wend = read_word_end(b, pos)
+            if !ampm_done && (word_is(b, pos, wend, "am") || word_is(b, pos, wend, "pm")) {
+                if word_is(b, pos, wend, "pm") {
+                    if hh < 12 {
+                        hh += 12
+                    }
+                } else if hh == 12 {
+                    hh = 0
+                }
+                ampm_done = true
+                pos = wend
+            } else if !have_zone && (word_is(b, pos, wend, "gmt") || word_is(b, pos, wend, "ut") || word_is(b, pos, wend, "utc")) {
+                let p2 = skip_spaces(b, wend)
+                if p2 < len && (b[p2] == '+' || b[p2] == '-') {
+                    match read_zone_offset(b, p2) {
+                        .Some((off, p3)) => {
+                            zone_off = off
+                            pos = p3
+                        }
+                        .None => return .None
+                    }
+                } else {
+                    zone_off = 0
+                    pos = wend
+                }
+                have_zone = true
+            } else if !have_zone && wend - pos == 1 && (c == 'z' || c == 'Z') {
+                zone_off = 0
+                have_zone = true
+                pos = wend
+            } else if !have_zone {
+                match named_zone_seconds(b, pos, wend) {
+                    .Some(off) => {
+                        zone_off = off
+                        have_zone = true
+                        pos = wend
+                    }
+                    .None => return .None
+                }
+            } else {
+                return .None
+            }
+        } else if (c == '+' || c == '-') && !have_zone {
+            match read_zone_offset(b, pos) {
+                .Some((off, p3)) => {
+                    zone_off = off
+                    have_zone = true
+                    pos = p3
+                }
+                .None => return .None
+            }
+        } else {
+            return .None
+        }
+    }
+    if !filled {
+        return .None
+    }
+    let d = if day == 0 { 1 } else { day }
+    let y = if year == 0 { 2001 } else { year }
+    let base = compose_ms(y, mo, d, hh, mi, sec, ms)
+    if have_zone {
+        .Some(base - zone_off * 1000)
+    } else {
+        .Some(local_to_utc_ms(base, offset_at))
+    }
+}
+
+// La vía legada de Date.parse (los patrones declarados en la
+// cabecera): devuelve los ms o None (= el NaN de V8).
+priv fn parse_legacy_ms(b: [u8], offset_at: (i64) -> i64) -> Option<i64> {
+    let len = b.len()
+    let pos: u64 = 0
+    // Día de semana inicial opcional: se ignora, con su coma.
+    if pos < len && is_letter(b[pos]) {
+        let wend = read_word_end(b, pos)
+        if is_weekday_word(b, pos, wend) {
+            pos = skip_spaces(b, wend)
+            if pos < len && b[pos] == ',' {
+                pos = skip_spaces(b, pos + 1)
+            }
+        }
+    }
+    if pos >= len {
+        return .None
+    }
+    let c = b[pos]
+    if is_letter(c) {
+        // (A) MesNombre día [año] ...
+        let wend = read_word_end(b, pos)
+        let mo = month_from_word(b, pos, wend)
+        if mo == 0 {
+            return .None
+        }
+        let p = skip_date_seps(b, wend)
+        let day: i64 = 1
+        let year: i64 = 2001
+        if p < len && is_digit(b[p]) {
+            let (n1, _, p2) = read_digits(b, p)
+            if p2 < len && b[p2] == ':' {
+                // El primer número tras el mes es la HORA, no
+                // el día (R2-F1): la fecha se completa con
+                // los tokens numéricos que sigan a la hora.
+                return legacy_finish_time_first(b, p, mo, offset_at)
+            }
+            if n1 > 31 {
+                year = pivot_year(n1)
+                // El día tras el año: búsqueda guardada (el '-'
+                // no inicial sería el signo del día: NaN) y un
+                // token seguido de ':' es la hora, no el día
+                // («Dec 2026 10:30»: el día queda en 1).
+                let p3 = match skip_date_seps_guarded(b, p2) {
+                    .Some(v) => v
+                    .None => return .None
+                }
+                if p3 < len && is_digit(b[p3]) {
+                    let (dv, _, p4) = read_digits(b, p3)
+                    if p4 < len && b[p4] == ':' {
+                        p = p3
+                    } else {
+                        day = dv
+                        p = p4
+                    }
+                } else {
+                    p = p3
+                }
+            } else {
+                day = n1
+                // El año tras el día: búsqueda guardada (el '-'
+                // no inicial sería el signo del año: NaN) y un
+                // token seguido de ':' es la hora, no el año
+                // («Dec 25 10:30»: el año queda en 2001).
+                let p3 = match skip_date_seps_guarded(b, p2) {
+                    .Some(v) => v
+                    .None => return .None
+                }
+                if p3 < len && is_digit(b[p3]) {
+                    let (yv, _, p4) = read_digits(b, p3)
+                    if p4 < len && b[p4] == ':' {
+                        p = p3
+                    } else {
+                        year = pivot_year(yv)
+                        p = p4
+                    }
+                } else {
+                    p = p3
+                }
+            }
+        } else {
+            p = skip_spaces(b, wend)
+        }
+        if day < 1 || day > 31 {
+            return .None
+        }
+        return legacy_finish(b, p, year, mo, day, offset_at)
+    }
+    if is_digit(c) || c == '+' || c == '-' || c == '.' {
+        // Token numérico inicial (con signo y punto opcionales).
+        let neg = false
+        let p = pos
+        if c == '+' || c == '-' {
+            neg = c == '-'
+            p += 1
+        }
+        let (int_val, int_cnt, p2) = read_digits(b, p)
+        p = p2
+        // ¿Sigue un nombre de mes? -> (B) día Mes año / (B2) año Mes día.
+        // Entre el número y el mes valen los mismos separadores
+        // que entre los demás tokens («25/Dec/2026»).
+        let p_sp = skip_date_seps(b, p)
+        if p_sp < len && is_letter(b[p_sp]) && int_cnt >= 1 && !neg {
+            let wend = read_word_end(b, p_sp)
+            let mo = month_from_word(b, p_sp, wend)
+            if mo != 0 {
+                // El token tras el mes (el día en (B2), el año
+                // en (B)): búsqueda guardada (el '-' no inicial
+                // sería el signo del token: NaN) y un token
+                // seguido de ':' es la hora, no la fecha (el
+                // componente en curso queda por defecto: el día
+                // a 1 en (B2), el año a 2001 en (B)).
+                let p3 = match skip_date_seps_guarded(b, wend) {
+                    .Some(v) => v
+                    .None => return .None
+                }
+                if int_val > 31 {
+                    let year = pivot_year(int_val)
+                    if p3 < len && is_digit(b[p3]) {
+                        let (dv, _, p4) = read_digits(b, p3)
+                        if p4 < len && b[p4] == ':' {
+                            return legacy_finish(b, p3, year, mo, 1, offset_at)
+                        }
+                        if dv < 1 || dv > 31 {
+                            return .None
+                        }
+                        return legacy_finish(b, p4, year, mo, dv, offset_at)
+                    }
+                    return .None
+                }
+                if int_val < 1 || int_val > 31 {
+                    return .None
+                }
+                let year: i64 = 2001
+                if p3 < len && is_digit(b[p3]) {
+                    let (yv, _, p4) = read_digits(b, p3)
+                    if p4 < len && b[p4] == ':' {
+                        return legacy_finish(b, p3, year, mo, int_val, offset_at)
+                    }
+                    year = pivot_year(yv)
+                    return legacy_finish(b, p4, year, mo, int_val, offset_at)
+                }
+                return legacy_finish(b, p3, year, mo, int_val, offset_at)
+            }
+        }
+        // ¿Separador y más números? -> (C/D) triple numérico.
+        // El '.' vale aquí como separador («2026.12.25»): solo
+        // si el triple no cuaja se reinterpreta abajo como el
+        // punto decimal de la forma Z.
+        if int_cnt >= 1 && p < len && (b[p] == '/' || b[p] == '-' || b[p] == '.') {
+            let sep = b[p]
+            let (n2, cnt2, p3) = read_digits(b, p + 1)
+            if cnt2 >= 1 && p3 < len && b[p3] == sep {
+                let (n3, cnt3, p4) = read_digits(b, p3 + 1)
+                if cnt3 >= 1 {
+                    let (y, mo, d) = if int_val > 31 {
+                        (pivot_year(int_val), n2, n3)
+                    } else {
+                        (pivot_year(n3), int_val, n2)
+                    }
+                    if mo < 1 || mo > 12 || d < 1 || d > 31 {
+                        return .None
+                    }
+                    return legacy_finish(b, p4, y, mo, d, offset_at)
+                }
+            }
+            if sep != '.' {
+                return .None
+            }
+        }
+        // (Z) token único: con punto y valor 1-12 es el mes de
+        // 2001; en otro caso, el año (pivote) a 1 de enero local.
+        let has_dot = false
+        let frac_val = 0
+        let frac_cnt = 0
+        if p < len && b[p] == '.' {
+            has_dot = true
+            let (fv, fc, p3) = read_digits(b, p + 1)
+            frac_val = fv
+            frac_cnt = fc
+            p = p3
+        }
+        if int_cnt == 0 && frac_cnt == 0 {
+            return .None
+        }
+        let p_end = skip_spaces(b, p)
+        if p_end != len {
+            return .None
+        }
+        let n = if int_cnt >= 1 { int_val } else { frac_val }
+        if has_dot && n >= 1 && n <= 12 {
+            let base = compose_ms(2001, n, 1, 0, 0, 0, 0)
+            return .Some(local_to_utc_ms(base, offset_at))
+        }
+        let base = compose_ms(pivot_year(n), 1, 1, 0, 0, 0, 0)
+        return .Some(local_to_utc_ms(base, offset_at))
+    }
+    .None
+}
+
+// Date.parse completo del porte: vía ISO y, si la forma no es
+// ISO o sus valores no valen, vía legada (como V8, que lo
+// intenta todo antes de dar NaN). El resultado ha de caber en
+// el rango de Date (±8.64e15 ms).
+priv fn js_date_parse(s: str, offset_at: (i64) -> i64) -> Option<f64> {
+    let b_owned = std.bytes.of_str(s)
+    let b = b_owned.view_of()
+    let parsed: Option<i64> = match parse_iso_ms(b, offset_at) {
+        .Parsed(v) => .Some(v)
+        _ => parse_legacy_ms(b, offset_at)
+    }
+    let ms = match parsed {
+        .Some(v) => v
+        .None => return .None
+    }
+    if ms > 8640000000000000 || ms < -8640000000000000 {
+        return .None
+    }
+    .Some(ms.to_f64())
+}
+
+// La regex de parseDateMs para la cadena numérica:
+// /^-?\d+(\.\d+)?$/ — sin exponente, sin signo '+'.
+priv fn is_numeric_date_string(b: [u8]) -> bool {
+    let i: u64 = 0
+    if i < b.len() && b[i] == '-' {
+        i += 1
+    }
+    let digits: u64 = 0
+    while i < b.len() && is_digit(b[i]) {
+        digits += 1
+        i += 1
+    }
+    if digits == 0 {
+        return false
+    }
+    if i < b.len() && b[i] == '.' {
+        i += 1
+        let frac: u64 = 0
+        while i < b.len() && is_digit(b[i]) {
+            frac += 1
+            i += 1
+        }
+        if frac == 0 {
+            return false
+        }
+    }
+    i == b.len()
+}
+
+// parseDateMs: número finito > 0; cadena numérica por la regex
+// tras el trim; si no, Date.parse. La rama de instancias Date
+// del TS no es alcanzable desde JSON: fuera de contrato.
+pub fn parse_date_ms(v: Json, offset_at: (i64) -> i64) -> Option<f64> {
+    match v {
+        Json.Num(n) => if js_is_finite(n) && n > 0.0 { .Some(n) } else { .None }
+        Json.Str(s) => {
+            let t = js_trim(s)
+            if t.len() == 0 {
+                return .None
+            }
+            let tb_owned = std.bytes.of_str(t)
+            if is_numeric_date_string(tb_owned.view_of()) {
+                let n = parse_decimal_token(t)
+                return if js_is_finite(n) && n > 0.0 { .Some(n) } else { .None }
+            }
+            match js_date_parse(t, offset_at) {
+                .Some(ms) => if ms > 0.0 { .Some(ms) } else { .None }
+                .None => .None
+            }
+        }
+        _ => .None
+    }
+}
+
+// ---------------------------------------------------------------------
+// Sanitizers de registro (null = insalvable, se descarta)
+// ---------------------------------------------------------------------
+
+pub fn sanitize_breathing_record(raw: Json, idx: u64, offset_at: (i64) -> i64) -> Option<Json> {
+    if !is_plain_object(raw) {
+        return .None
+    }
+    let date = match parse_date_ms(get_or_null(raw, "date"), offset_at) {
+        .Some(ms) => ms
+        .None => return .None
+    }
+    let retention_times: Vec<f64> = []
+    match json_get(raw, "retentionTimes") {
+        .Some(Json.Arr(items)) => {
+            for item in items {
+                match clamped_number(item, 0.0, 86400.0) {
+                    .Some(c) => retention_times.push(c)
+                    .None => {}
+                }
+                if retention_times.len() >= MAX_RECORD_ARRAY_LENGTH {
+                    break
+                }
+            }
+        }
+        _ => {}
+    }
+    // La trampa del ??: clampedNumber(totalRetentionTime ??
+    // retentionSeconds) — si el primero es "abc", ya fue elegido
+    // y el resultado es undefined, sin segunda oportunidad.
+    let legacy = clamped_number(pick_nullish(raw, "totalRetentionTime", "retentionSeconds"), 0.0, 604800.0)
+    if retention_times.len() == 0 {
+        retention_times.push(legacy ?? 0.0)
+    }
+    let total = match legacy {
+        .Some(l) => l
+        .None => {
+            let sum = 0.0
+            for t in retention_times {
+                sum += t
+            }
+            sum
+        }
+    }
+    let rounds = js_round(clamped_number(pick_nullish(raw, "rounds", "roundsCompleted"), 1.0, 100.0) ?? 1.0)
+    let breaths = js_round(clamped_number(pick_nullish(raw, "breathsPerRound", "breaths"), 1.0, 500.0) ?? 30.0)
+    let pace = match str_field(raw, "pace") {
+        .Some(p) => p
+        .None => match str_field(raw, "speed") {
+            .Some(p) => p
+            .None => "standard"
+        }
+    }
+    let fields: Vec<JsonField> = []
+    fields.push(field("id", Json.Str(sanitize_id(get_or_null(raw, "id"), fallback_id("bb-", date, idx)))))
+    fields.push(field("date", Json.Num(date)))
+    fields.push(field("rounds", Json.Num(rounds)))
+    let times_json: Vec<Json> = []
+    for t in retention_times {
+        times_json.push(Json.Num(t))
+    }
+    fields.push(field("retentionTimes", Json.Arr(times_json)))
+    fields.push(field("totalRetentionTime", Json.Num(total)))
+    fields.push(field("breathsPerRound", Json.Num(breaths)))
+    fields.push(field("pace", Json.Str(pace)))
+    match sanitize_string_array(get_or_null(raw, "sensations")) {
+        .Some(strings) => {
+            let arr: Vec<Json> = []
+            for s in strings {
+                arr.push(Json.Str(s.clone()))
+            }
+            fields.push(field("sensations", Json.Arr(arr)))
+        }
+        .None => {}
+    }
+    .Some(Json.Obj(fields))
+}
+
+pub fn sanitize_cold_record(raw: Json, idx: u64, offset_at: (i64) -> i64) -> Option<Json> {
+    if !is_plain_object(raw) {
+        return .None
+    }
+    let date = match parse_date_ms(get_or_null(raw, "date"), offset_at) {
+        .Some(ms) => ms
+        .None => return .None
+    }
+    let rec_type = match str_field(raw, "type") {
+        .Some(t) => {
+            if t == "free_shower" || t == "contrast" || t == "ice_bath" || t == "challenge" {
+                t
+            } else if str_field(raw, "preset") == .Some("cold_shock") {
+                "free_shower"
+            } else {
+                "contrast"
+            }
+        }
+        .None => {
+            if str_field(raw, "preset") == .Some("cold_shock") {
+                "free_shower"
+            } else {
+                "contrast"
+            }
+        }
+    }
+    let total_cold = clamped_number(pick_nullish(raw, "totalColdTime", "coldDuration"), 0.0, 86400.0) ?? 0.0
+    let total_warm = clamped_number(pick_nullish(raw, "totalWarmTime", "hotDuration"), 0.0, 86400.0) ?? 0.0
+    let rounds = js_round(clamped_number(get_or_null(raw, "rounds"), 1.0, 100.0) ?? 1.0)
+    let water_temp = clamped_number(get_or_null(raw, "waterTemp"), -50.0, 100.0)
+    let challenge_day = clamped_number(get_or_null(raw, "challengeDay"), 1.0, 20.0)
+    let fields: Vec<JsonField> = []
+    fields.push(field("id", Json.Str(sanitize_id(get_or_null(raw, "id"), fallback_id("hc-", date, idx)))))
+    fields.push(field("date", Json.Num(date)))
+    fields.push(field("type", Json.Str(rec_type)))
+    fields.push(field("totalColdTime", Json.Num(total_cold)))
+    fields.push(field("totalWarmTime", Json.Num(total_warm)))
+    fields.push(field("rounds", Json.Num(rounds)))
+    match water_temp {
+        .Some(w) => fields.push(field("waterTemp", Json.Num(w)))
+        .None => {}
+    }
+    let unit = match str_field(raw, "tempUnit") {
+        .Some(u) => if u == "F" { "F" } else { "C" }
+        .None => "C"
+    }
+    fields.push(field("tempUnit", Json.Str(unit)))
+    match challenge_day {
+        .Some(cd) => fields.push(field("challengeDay", Json.Num(js_round(cd))))
+        .None => {}
+    }
+    match str_field(raw, "notes") {
+        .Some(n) => fields.push(field("notes", Json.Str(n)))
+        .None => {}
+    }
+    match sanitize_string_array(get_or_null(raw, "sensations")) {
+        .Some(strings) => {
+            let arr: Vec<Json> = []
+            for s in strings {
+                arr.push(Json.Str(s.clone()))
+            }
+            fields.push(field("sensations", Json.Arr(arr)))
+        }
+        .None => {}
+    }
+    .Some(Json.Obj(fields))
+}
+
+pub fn sanitize_pushup_record(raw: Json, idx: u64, offset_at: (i64) -> i64) -> Option<Json> {
+    if !is_plain_object(raw) {
+        return .None
+    }
+    let date = match parse_date_ms(get_or_null(raw, "date"), offset_at) {
+        .Some(ms) => ms
+        .None => return .None
+    }
+    let push_ups = match clamped_number(get_or_null(raw, "pushUps"), 0.0, 100000.0) {
+        .Some(n) => n
+        .None => return .None
+    }
+    let retention = match clamped_number(get_or_null(raw, "retentionSeconds"), 0.0, 86400.0) {
+        .Some(n) => n
+        .None => return .None
+    }
+    let fields: Vec<JsonField> = []
+    fields.push(field("id", Json.Str(sanitize_id(get_or_null(raw, "id"), fallback_id("pu-", date, idx)))))
+    fields.push(field("date", Json.Num(date)))
+    fields.push(field("pushUps", Json.Num(js_round(push_ups))))
+    fields.push(field("retentionSeconds", Json.Num(retention)))
+    .Some(Json.Obj(fields))
+}
+
+// ---------------------------------------------------------------------
+// Challenge days y badges contra las plantillas del oráculo
+// ---------------------------------------------------------------------
+
+// INITIAL_CHALLENGE_DAYS: (día, targetSec) — 15/30/45/60 s por
+// semana, todos completed: false.
+priv fn challenge_template(day: i64) -> i64 {
+    15 * ((day - 1) / 5 + 1)
+}
+
+pub fn sanitize_challenge_days(raw: Json, offset_at: (i64) -> i64) -> Json {
+    let list: Vec<Json> = match raw {
+        Json.Arr(items) => items
+        _ => []
+    }
+    let out: Vec<Json> = []
+    let day: i64 = 1
+    while day <= 20 {
+        let target = challenge_template(day)
+        let found: Option<Json> = .None
+        for item in list {
+            if is_plain_object(item) && js_number_of_value(get_or_null(item, "day")) == day.to_f64() {
+                found = .Some(item.clone())
+                break
+            }
+        }
+        let fields: Vec<JsonField> = []
+        fields.push(field("day", Json.Num(day.to_f64())))
+        match found {
+            .Some(rec) => {
+                let target_sec = clamped_number(get_or_null(rec, "targetSec"), 1.0, 86400.0) ?? target.to_f64()
+                fields.push(field("targetSec", Json.Num(target_sec)))
+                let completed = match json_get(rec, "completed") {
+                    .Some(Json.Bool(v)) => v
+                    _ => false
+                }
+                fields.push(field("completed", Json.Bool(completed)))
+                match parse_date_ms(get_or_null(rec, "completedAt"), offset_at) {
+                    .Some(ms) => fields.push(field("completedAt", Json.Num(ms)))
+                    .None => {}
+                }
+                match clamped_number(get_or_null(rec, "actualSec"), 0.0, 86400.0) {
+                    .Some(a) => fields.push(field("actualSec", Json.Num(a)))
+                    .None => {}
+                }
+            }
+            .None => {
+                fields.push(field("targetSec", Json.Num(target.to_f64())))
+                fields.push(field("completed", Json.Bool(false)))
+            }
+        }
+        out.push(Json.Obj(fields))
+        day += 1
+    }
+    Json.Arr(out)
+}
+
+// INITIAL_BADGES: (id, titleKey, descKey, icon, category) con
+// los iconos EXACTOS del oráculo, selectores de variación
+// incluidos (❄️ = U+2744 U+FE0F, ⏱️ = U+23F1 U+FE0F,
+// 🛡️ = U+1F6E1 U+FE0F).
+priv fn badge_templates() -> Vec<(str, str, str, str, str)> {
+    let out: Vec<(str, str, str, str, str)> = []
+    out.push(("first_breath", "badgeFirstBreath", "badgeFirstBreathDesc", "🫁", "breathing"))
+    out.push(("first_ice", "badgeFirstIce", "badgeFirstIceDesc", "❄️", "cold"))
+    out.push(("retention_2m", "badgeRetention2m", "badgeRetention2mDesc", "⏱️", "breathing"))
+    out.push(("retention_3m", "badgeRetention3m", "badgeRetention3mDesc", "🌟", "breathing"))
+    out.push(("pushup_apnea", "badgePushUp", "badgePushUpDesc", "💪", "breathing"))
+    out.push(("ice_plunge", "badgeIcePlunge", "badgeIcePlungeDesc", "🧊", "cold"))
+    out.push(("streak_7", "badgeStreak7", "badgeStreak7Desc", "🔥", "streak"))
+    out.push(("streak_21", "badgeStreak21", "badgeStreak21Desc", "🏆", "streak"))
+    out.push(("challenge_week1", "badgeChallengeW1", "badgeChallengeW1Desc", "🛡️", "challenge"))
+    out.push(("challenge_completed", "badgeChallengeDone", "badgeChallengeDoneDesc", "👑", "challenge"))
+    out
+}
+
+pub fn sanitize_badges(raw: Json, offset_at: (i64) -> i64) -> Json {
+    let list: Vec<Json> = match raw {
+        Json.Arr(items) => items
+        _ => []
+    }
+    let out: Vec<Json> = []
+    for (id, title_key, desc_key, icon, category) in badge_templates() {
+        let found: Option<Json> = .None
+        for item in list {
+            if is_plain_object(item) && str_field(item, "id") == .Some(id.clone()) {
+                found = .Some(item.clone())
+                break
+            }
+        }
+        let fields: Vec<JsonField> = []
+        fields.push(field("id", Json.Str(id.clone())))
+        fields.push(field("titleKey", Json.Str(title_key.clone())))
+        fields.push(field("descKey", Json.Str(desc_key.clone())))
+        fields.push(field("icon", Json.Str(icon.clone())))
+        fields.push(field("category", Json.Str(category.clone())))
+        match found {
+            .Some(rec) => {
+                let unlocked = match json_get(rec, "unlocked") {
+                    .Some(Json.Bool(v)) => v
+                    _ => false
+                }
+                fields.push(field("unlocked", Json.Bool(unlocked)))
+                // unlockedAt va aunque unlocked sea false, si
+                // la fecha es válida (así lo hace el oráculo).
+                match parse_date_ms(get_or_null(rec, "unlockedAt"), offset_at) {
+                    .Some(ms) => fields.push(field("unlockedAt", Json.Num(ms)))
+                    .None => {}
+                }
+            }
+            .None => {
+                fields.push(field("unlocked", Json.Bool(false)))
+            }
+        }
+        out.push(Json.Obj(fields))
+    }
+    Json.Arr(out)
+}
+
+// ---------------------------------------------------------------------
+// sanitizeHistory y normalizeStoreData
+// ---------------------------------------------------------------------
+
+// El genérico del oráculo: recorta la entrada a
+// MAX_HISTORY_RECORDS ANTES de sanear (el idx es la posición
+// en la entrada recortada) y cuenta los descartes.
+pub fn sanitize_history(
+    raw: Json,
+    sanitize: (Json, u64, (i64) -> i64) -> Option<Json>,
+    offset_at: (i64) -> i64,
+) -> (Json, u64) {
+    let items: Vec<Json> = match raw {
+        Json.Arr(all) => all
+        _ => return (Json.Arr([]), 0)
+    }
+    let out: Vec<Json> = []
+    let dropped: u64 = 0
+    let idx: u64 = 0
+    for item in items {
+        if idx >= MAX_HISTORY_RECORDS {
+            break
+        }
+        match sanitize(item, idx, offset_at) {
+            .Some(rec) => out.push(rec)
+            .None => dropped += 1
+        }
+        idx += 1
+    }
+    (Json.Arr(out), dropped)
+}
+
+// La rotación del oráculo: conserva la cabeza (las listas van
+// de más nuevo a más viejo).
+priv fn rotate_json_list(v: Json) -> Json {
+    match v {
+        Json.Arr(items) => {
+            if items.len() > MAX_STORE_SESSIONS_PER_TYPE {
+                let out: Vec<Json> = []
+                let i: u64 = 0
+                for item in items {
+                    if i >= MAX_STORE_SESSIONS_PER_TYPE {
+                        break
+                    }
+                    out.push(item.clone())
+                    i += 1
+                }
+                Json.Arr(out)
+            } else {
+                Json.Arr(items.clone())
+            }
+        }
+        _ => v.clone()
+    }
+}
+
+// normalizeStoreData: construye un store válido desde
+// cualquier dato; la versión se fuerza a STORE_VERSION y el
+// reporte cuenta solo los descartes del saneado (la rotación
+// no cuenta).
+pub fn normalize_store_data(raw: Json, offset_at: (i64) -> i64) -> (Json, SanitizeReport) {
+    let report = SanitizeReport { breathing_dropped: 0, cold_dropped: 0, pushups_dropped: 0 }
+    if !is_plain_object(raw) {
+        let fields: Vec<JsonField> = []
+        fields.push(field("version", Json.Num(STORE_VERSION)))
+        fields.push(field("breathingHistory", Json.Arr([])))
+        fields.push(field("coldHistory", Json.Arr([])))
+        fields.push(field("pushUpHistory", Json.Arr([])))
+        fields.push(field("challengeDays", sanitize_challenge_days(Json.Null, offset_at)))
+        fields.push(field("badges", sanitize_badges(Json.Null, offset_at)))
+        return (Json.Obj(fields), report)
+    }
+    let (breathing, b_dropped) = sanitize_history(get_or_null(raw, "breathingHistory"), sanitize_breathing_record, offset_at)
+    let (cold, c_dropped) = sanitize_history(get_or_null(raw, "coldHistory"), sanitize_cold_record, offset_at)
+    let (pushups, p_dropped) = sanitize_history(get_or_null(raw, "pushUpHistory"), sanitize_pushup_record, offset_at)
+    report.breathing_dropped = b_dropped
+    report.cold_dropped = c_dropped
+    report.pushups_dropped = p_dropped
+    let fields: Vec<JsonField> = []
+    fields.push(field("version", Json.Num(STORE_VERSION)))
+    fields.push(field("breathingHistory", rotate_json_list(breathing)))
+    fields.push(field("coldHistory", rotate_json_list(cold)))
+    fields.push(field("pushUpHistory", rotate_json_list(pushups)))
+    fields.push(field("challengeDays", sanitize_challenge_days(get_or_null(raw, "challengeDays"), offset_at)))
+    fields.push(field("badges", sanitize_badges(get_or_null(raw, "badges"), offset_at)))
+    (Json.Obj(fields), report)
+}

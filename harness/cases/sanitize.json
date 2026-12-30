@@ -1,0 +1,1253 @@
+{
+  "fn": "sanitize",
+  "mode": "sanitize",
+  "source": "src/services/zenStore.ts",
+  "extra_files": [
+    "src/platform/storage.ts",
+    "src/services/streak.ts"
+  ],
+  "tz": "Europe/Madrid",
+  "groups": {
+    "parseDateMs": [
+      {
+        "inText": "1705312800000"
+      },
+      {
+        "inText": "0"
+      },
+      {
+        "inText": "-5"
+      },
+      {
+        "inText": "1705312800000.5"
+      },
+      {
+        "inText": "1e999"
+      },
+      {
+        "inText": "8640000000000000"
+      },
+      {
+        "inText": "\"1705312800000\""
+      },
+      {
+        "inText": "\" 1705312800000 \""
+      },
+      {
+        "inText": "\"007\""
+      },
+      {
+        "inText": "\"-5\""
+      },
+      {
+        "inText": "\"0\""
+      },
+      {
+        "inText": "\"12.5\""
+      },
+      {
+        "inText": "\"12.\""
+      },
+      {
+        "inText": "\"2026.\""
+      },
+      {
+        "inText": "\"+2026\""
+      },
+      {
+        "inText": "\".5\""
+      },
+      {
+        "inText": "\"5.\""
+      },
+      {
+        "inText": "\"-.5\""
+      },
+      {
+        "inText": "\"1e5\""
+      },
+      {
+        "inText": "\"abc\""
+      },
+      {
+        "inText": "\"\""
+      },
+      {
+        "inText": "\" \""
+      },
+      {
+        "inText": "\"2026\""
+      },
+      {
+        "inText": "\"2024-01-15T10:00:00.000Z\""
+      },
+      {
+        "inText": "\"2026-12-25\""
+      },
+      {
+        "inText": "\"2026-12\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00:00\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00\""
+      },
+      {
+        "inText": "\"2026-12-25 10:00:00\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00:00.123456\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00:00.0005\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00:00+01:00\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00:00+0100\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00:00-05:30\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00:00+01\""
+      },
+      {
+        "inText": "\"2024-02-31\""
+      },
+      {
+        "inText": "\"2024-02-29\""
+      },
+      {
+        "inText": "\"2023-02-29\""
+      },
+      {
+        "inText": "\"2026-13-01\""
+      },
+      {
+        "inText": "\"2026-12-32\""
+      },
+      {
+        "inText": "\"2026-12-00\""
+      },
+      {
+        "inText": "\"2026-12-25T24:00\""
+      },
+      {
+        "inText": "\"2026-12-25T24:30\""
+      },
+      {
+        "inText": "\"2026-12-25T25:00\""
+      },
+      {
+        "inText": "\"2026-12-25T10:60\""
+      },
+      {
+        "inText": "\"2026-12-25T23:59:60\""
+      },
+      {
+        "inText": "\"2026-03-29T02:30:00\""
+      },
+      {
+        "inText": "\"2026-10-25T02:30:00\""
+      },
+      {
+        "inText": "\"2026-03-29 02:30:00\""
+      },
+      {
+        "inText": "\"2026-10-25 02:30:00\""
+      },
+      {
+        "inText": "\"0000-01-01\""
+      },
+      {
+        "inText": "\"1969-12-31\""
+      },
+      {
+        "inText": "\"+010000-01-01\""
+      },
+      {
+        "inText": "\"-000001-01-01\""
+      },
+      {
+        "inText": "\"2026-1-5\""
+      },
+      {
+        "inText": "\"2026-1-5T10:00:00\""
+      },
+      {
+        "inText": "\"2026-12-25t10:00:00z\""
+      },
+      {
+        "inText": "\"Dec 25 2026\""
+      },
+      {
+        "inText": "\"December 25, 2026\""
+      },
+      {
+        "inText": "\"25 Dec 2026\""
+      },
+      {
+        "inText": "\"2026 Dec 25\""
+      },
+      {
+        "inText": "\"Mon, 25 Dec 2026 10:00:00 GMT\""
+      },
+      {
+        "inText": "\"Mon Dec 25 2026 10:00:00 GMT+0100 (Central European Standard Time)\""
+      },
+      {
+        "inText": "\"Dec 25, 2026 10:00:00\""
+      },
+      {
+        "inText": "\"Dec 25 2026 10:00 PM\""
+      },
+      {
+        "inText": "\"Dec 25 2026 12:00 AM\""
+      },
+      {
+        "inText": "\"Dec 25 2026 12:00 PM\""
+      },
+      {
+        "inText": "\"Dec 25 2026 10:00 EST\""
+      },
+      {
+        "inText": "\"Dec 25 2026 10:00 PST\""
+      },
+      {
+        "inText": "\"Dec 25 2026 10:00 CET\""
+      },
+      {
+        "inText": "\"Dec 25 2026 xyz\""
+      },
+      {
+        "inText": "\"Dec 32 2026\""
+      },
+      {
+        "inText": "\"Dec 25 49\""
+      },
+      {
+        "inText": "\"Dec 25 50\""
+      },
+      {
+        "inText": "\"Dec 25 99\""
+      },
+      {
+        "inText": "\"Dec 25 69\""
+      },
+      {
+        "inText": "\"Dec 25 70\""
+      },
+      {
+        "inText": "\"Dec 25 999\""
+      },
+      {
+        "inText": "\"Dec 25 100\""
+      },
+      {
+        "inText": "\"Dec 2026\""
+      },
+      {
+        "inText": "\"Dec 25\""
+      },
+      {
+        "inText": "\"2026/12/25\""
+      },
+      {
+        "inText": "\"12/25/2026\""
+      },
+      {
+        "inText": "\"25/12/2026\""
+      },
+      {
+        "inText": "\"13/01/2026\""
+      },
+      {
+        "inText": "\"01/13/2026\""
+      },
+      {
+        "inText": "\"12-25-2026\""
+      },
+      {
+        "inText": "\"2026.12.25\""
+      },
+      {
+        "inText": "\"12/25/26\""
+      },
+      {
+        "inText": "\"2/5/2026\""
+      },
+      {
+        "inText": "\"2026/2/5\""
+      },
+      {
+        "inText": "\"Thu, 01 Jan 1970 00:00:00 GMT\""
+      },
+      {
+        "inText": "\"Feb 30 2026\""
+      },
+      {
+        "inText": "\"Sep 9 2026\""
+      },
+      {
+        "inText": "\"Sept 9 2026\""
+      },
+      {
+        "inText": "\"15 Jul 2026 12:00\""
+      },
+      {
+        "inText": "\"2026-12-25T10:00:00 GMT\""
+      },
+      {
+        "inText": "\"Dec/25/2026\""
+      },
+      {
+        "inText": "\"25/Dec/2026\""
+      },
+      {
+        "inText": "\"Dec 25/2026\""
+      },
+      {
+        "inText": "\"Dec.25.2026\""
+      },
+      {
+        "inText": "\"Sept. 5, 2026\""
+      },
+      {
+        "inText": "\"5 Sept. 2026\""
+      },
+      {
+        "inText": "\"Dec 25 10:30\""
+      },
+      {
+        "inText": "\"Dec 25 10:30:45\""
+      },
+      {
+        "inText": "\"Dec 25 10:30 PM\""
+      },
+      {
+        "inText": "\"Dec 25 10:30 EST\""
+      },
+      {
+        "inText": "\"25 Dec 10:30\""
+      },
+      {
+        "inText": "\"25 Dec 10:30 GMT\""
+      },
+      {
+        "inText": "\"5 Dec 10:30\""
+      },
+      {
+        "inText": "\"Dec 25, 2026, 10:00\""
+      },
+      {
+        "inText": "\"Dec 25 2026,10:00\""
+      },
+      {
+        "inText": "\"Dec 25 -2026\""
+      },
+      {
+        "inText": "\"Dec 25 -99\""
+      },
+      {
+        "inText": "\"Dec 25 -44\""
+      },
+      {
+        "inText": "\"Dec 2026 10:30\""
+      },
+      {
+        "inText": "\"2026 Dec 10:30\""
+      },
+      {
+        "inText": "\"Dec 2026 -25\""
+      },
+      {
+        "inText": "\"2026 Dec -25\""
+      },
+      {
+        "inText": "\"25 Dec -2026\""
+      },
+      {
+        "inText": "\"Dec 25-2026\""
+      },
+      {
+        "inText": "\"25 Dec-2026\""
+      },
+      {
+        "inText": "\"Dec 25 10:30, GMT\""
+      },
+      {
+        "inText": "\"Dec 25 10:30 ,GMT\""
+      },
+      {
+        "inText": "\"Dec 10:30\""
+      },
+      {
+        "inText": "\"Dec 10:30:45\""
+      },
+      {
+        "inText": "\"Dec 10:30 PM\""
+      },
+      {
+        "inText": "\"Dec 10:30 GMT\""
+      },
+      {
+        "inText": "\"Dec 10:30 2026\""
+      },
+      {
+        "inText": "\"Dec 10:30 2026 GMT\""
+      },
+      {
+        "inText": "\"Dec 10:30 26\""
+      },
+      {
+        "inText": "\"Dec 10:30 99\""
+      },
+      {
+        "inText": "\"Dec 10:30 PM 2026\""
+      },
+      {
+        "inText": "\"Dec 10:30 EST 2026\""
+      },
+      {
+        "inText": "\"Dec 10:30 26 2026\""
+      },
+      {
+        "inText": "\"Dec 10:30 2026 26\""
+      },
+      {
+        "inText": "\"Dec 10:30 GMT 2026\""
+      },
+      {
+        "inText": "\"Dec 10:30 32\""
+      },
+      {
+        "inText": "\"Dec 10:30 2026 2027\""
+      },
+      {
+        "inText": "true"
+      },
+      {
+        "inText": "null"
+      },
+      {
+        "inText": "[]"
+      },
+      {
+        "inText": "{}"
+      },
+      {
+        "inText": "\"Dec 10:30 26 2026 15\"",
+        "deviation": {
+          "finding": "R3-F1/SF-1",
+          "note": "SF-1 de R3-F1: V8 ignora en silencio el único token entero desnudo que no rellena ningún hueco libre; el porte lo rechaza (null).",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 10:30 15\"",
+        "deviation": {
+          "finding": "R3-F1/SF-1",
+          "note": "SF-1 de R3-F1: V8 ignora en silencio el único token entero desnudo que no rellena ningún hueco libre; el porte lo rechaza (null).",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 15\"",
+        "deviation": {
+          "finding": "R3-F1/SF-1",
+          "note": "SF-1 de R3-F1: V8 ignora en silencio el único token entero desnudo que no rellena ningún hueco libre; el porte lo rechaza (null).",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 15 10:30\"",
+        "deviation": {
+          "finding": "R3-F1/SF-1",
+          "note": "SF-1 de R3-F1: V8 ignora en silencio el único token entero desnudo que no rellena ningún hueco libre; el porte lo rechaza (null).",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 10:30 GMT 15\"",
+        "deviation": {
+          "finding": "R3-F1/SF-1",
+          "note": "SF-1 de R3-F1: V8 ignora en silencio el único token entero desnudo que no rellena ningún hueco libre; el porte lo rechaza (null).",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 10:30 999999999999\"",
+        "deviation": {
+          "finding": "R3-F1/SF-1",
+          "note": "SF-1 de R3-F1: V8 ignora en silencio el único token entero desnudo que no rellena ningún hueco libre; el porte lo rechaza (null).",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"25 Dec 2026 10:30 15\"",
+        "deviation": {
+          "finding": "R3-F1/SF-1",
+          "note": "SF-1 de R3-F1: V8 ignora en silencio el único token entero desnudo que no rellena ningún hueco libre; el porte lo rechaza (null).",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 10:30 2026\"",
+        "deviation": {
+          "finding": "R3-F1/SF-2",
+          "note": "SF-2 de R3-F1: en V8 un número tras la hora rellena el año aún libre en las vías normales (A)/(B); el porte no completa huecos tras la hora en esa vía y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 10:30 99\"",
+        "deviation": {
+          "finding": "R3-F1/SF-2",
+          "note": "SF-2 de R3-F1: en V8 un número tras la hora rellena el año aún libre en las vías normales (A)/(B); el porte no completa huecos tras la hora en esa vía y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 10:30 15 GMT\"",
+        "deviation": {
+          "finding": "R3-F1/SF-2",
+          "note": "SF-2 de R3-F1: en V8 un número tras la hora rellena el año aún libre en las vías normales (A)/(B); el porte no completa huecos tras la hora en esa vía y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 10:30 GMT 2026\"",
+        "deviation": {
+          "finding": "R3-F1/SF-2",
+          "note": "SF-2 de R3-F1: en V8 un número tras la hora rellena el año aún libre en las vías normales (A)/(B); el porte no completa huecos tras la hora en esa vía y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"25 Dec 10:30 2026\"",
+        "deviation": {
+          "finding": "R3-F1/SF-2",
+          "note": "SF-2 de R3-F1: en V8 un número tras la hora rellena el año aún libre en las vías normales (A)/(B); el porte no completa huecos tras la hora en esa vía y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 10:30 -5\"",
+        "deviation": {
+          "finding": "R3-F1/SF-3",
+          "note": "SF-3 de R3-F1: V8 acepta una zona con signo de solo horas tras la hora; el porte solo acepta ±HHmm/±HH:mm y ±H:mm, y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 10:30 +15\"",
+        "deviation": {
+          "finding": "R3-F1/SF-3",
+          "note": "SF-3 de R3-F1: V8 acepta una zona con signo de solo horas tras la hora; el porte solo acepta ±HHmm/±HH:mm y ±H:mm, y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 10:30 GMT+5\"",
+        "deviation": {
+          "finding": "R3-F1/SF-3",
+          "note": "SF-3 de R3-F1: V8 acepta una zona con signo de solo horas tras la hora; el porte solo acepta ±HHmm/±HH:mm y ±H:mm, y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 10:30 2026 -5\"",
+        "deviation": {
+          "finding": "R3-F1/SF-3",
+          "note": "SF-3 de R3-F1: V8 acepta una zona con signo de solo horas tras la hora; el porte solo acepta ±HHmm/±HH:mm y ±H:mm, y da null.",
+          "portOut": null
+        }
+      },
+      {
+        "inText": "\"Dec 25 2026 10:30 15 16\""
+      },
+      {
+        "inText": "\"Dec 25 2026 10:30 -5:30\""
+      }
+    ],
+    "finiteNumber": [
+      {
+        "inText": "42"
+      },
+      {
+        "inText": "-3.5"
+      },
+      {
+        "inText": "0"
+      },
+      {
+        "inText": "\"42\""
+      },
+      {
+        "inText": "\" 42 \""
+      },
+      {
+        "inText": "\"0x10\""
+      },
+      {
+        "inText": "\"0X1A\""
+      },
+      {
+        "inText": "\"0b11\""
+      },
+      {
+        "inText": "\"0o17\""
+      },
+      {
+        "inText": "\"-0x10\""
+      },
+      {
+        "inText": "\"1e3\""
+      },
+      {
+        "inText": "\".5\""
+      },
+      {
+        "inText": "\"5.\""
+      },
+      {
+        "inText": "\"5.e3\""
+      },
+      {
+        "inText": "\"Infinity\""
+      },
+      {
+        "inText": "\"-Infinity\""
+      },
+      {
+        "inText": "\"abc\""
+      },
+      {
+        "inText": "\"\""
+      },
+      {
+        "inText": "\" \""
+      },
+      {
+        "inText": "\"1_000\""
+      },
+      {
+        "inText": "\"0x\""
+      },
+      {
+        "inText": "\"12,3\""
+      },
+      {
+        "inText": "1e999"
+      },
+      {
+        "inText": "true"
+      },
+      {
+        "inText": "null"
+      },
+      {
+        "inText": "[]"
+      },
+      {
+        "inText": "{}"
+      },
+      {
+        "inText": "\"077\""
+      },
+      {
+        "inText": "\"123456789012345678901234567890\""
+      },
+      {
+        "inText": "\"0.0e0\""
+      }
+    ],
+    "clampedNumber": [
+      {
+        "inText": "42",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "inText": "-5",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "inText": "150",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "inText": "\"42\"",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "inText": "\"abc\"",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "inText": "null",
+        "min": 1,
+        "max": 20
+      },
+      {
+        "inText": "0",
+        "min": 1,
+        "max": 20
+      },
+      {
+        "inText": "20.6",
+        "min": 1,
+        "max": 20
+      },
+      {
+        "inText": "-60",
+        "min": -50,
+        "max": 100
+      },
+      {
+        "inText": "0.5",
+        "min": 0,
+        "max": 86400
+      },
+      {
+        "inText": "\"-0\"",
+        "min": 0,
+        "max": 100
+      }
+    ],
+    "sanitizeStringArray": [
+      {
+        "inText": "[\"a\",\"b\"]"
+      },
+      {
+        "inText": "[]"
+      },
+      {
+        "inText": "[1,2]"
+      },
+      {
+        "inText": "[\"a\",1,\"b\",null,true]"
+      },
+      {
+        "inText": "\"abc\""
+      },
+      {
+        "inText": "null"
+      },
+      {
+        "inText": "{}"
+      },
+      {
+        "inText": "[\"\"]"
+      },
+      {
+        "gen": {
+          "kind": "strings",
+          "count": 1005
+        }
+      }
+    ],
+    "sanitizeId": [
+      {
+        "inText": "\"abc\"",
+        "fallback": "fb"
+      },
+      {
+        "inText": "\"  \"",
+        "fallback": "fb"
+      },
+      {
+        "inText": "\"\"",
+        "fallback": "fb"
+      },
+      {
+        "inText": "\" x \"",
+        "fallback": "fb"
+      },
+      {
+        "inText": "42",
+        "fallback": "fb"
+      },
+      {
+        "inText": "null",
+        "fallback": "fb"
+      }
+    ],
+    "breathing": [
+      {
+        "inText": "{\"id\":\"s1\",\"date\":1705312800000,\"rounds\":4,\"retentionTimes\":[60,90,120],\"totalRetentionTime\":270,\"breathsPerRound\":40,\"pace\":\"fast\",\"sensations\":[\"calm\",\"warm\"]}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"retentionSeconds\":200}",
+        "idx": 1
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"totalRetentionTime\":\"abc\",\"retentionSeconds\":200}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"retentionTimes\":[10,20],\"totalRetentionTime\":999}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"retentionTimes\":[60,\"90\",\"abc\",-5,90000,null,true]}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"rounds\":\"abc\",\"roundsCompleted\":7}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"rounds\":null,\"roundsCompleted\":7}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"rounds\":0}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"rounds\":100.6}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"rounds\":2.5}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"rounds\":0.4}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"breaths\":45}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"breathsPerRound\":0}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"speed\":\"slow\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pace\":42,\"speed\":\"slow\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pace\":\"\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"sensations\":[]}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"sensations\":[\"a\",1,\"b\"]}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000}",
+        "idx": 7
+      },
+      {
+        "inText": "{\"id\":\"  \",\"date\":1705312800000}",
+        "idx": 3
+      },
+      {
+        "inText": "{\"id\":\" x \",\"date\":1705312800000}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":\"2024-01-15T10:00:00.000Z\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":\"1705312800000\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":\"abc\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":0}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":-100}",
+        "idx": 0
+      },
+      {
+        "inText": "42",
+        "idx": 0
+      },
+      {
+        "inText": "[1,2]",
+        "idx": 0
+      },
+      {
+        "inText": "null",
+        "idx": 0
+      },
+      {
+        "inText": "\"str\"",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000.5}",
+        "idx": 0
+      },
+      {
+        "gen": {
+          "kind": "retention",
+          "count": 1005
+        },
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"retentionTimes\":\"abc\",\"retentionSeconds\":50}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"totalRetentionTime\":0,\"retentionSeconds\":200}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"retentionTimes\":[],\"totalRetentionTime\":33}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"retentionTimes\":[\"30\",\"45.5\",\"0x10\"]}",
+        "idx": 0
+      }
+    ],
+    "cold": [
+      {
+        "inText": "{\"id\":\"c1\",\"date\":1705312800000,\"type\":\"ice_bath\",\"totalColdTime\":300,\"totalWarmTime\":60,\"rounds\":3,\"waterTemp\":8,\"tempUnit\":\"F\",\"challengeDay\":5,\"notes\":\"brr\",\"sensations\":[\"cold\"]}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"coldDuration\":120,\"hotDuration\":30}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"totalColdTime\":\"abc\",\"coldDuration\":120}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"preset\":\"cold_shock\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"type\":\"weird\",\"preset\":\"cold_shock\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"type\":\"challenge\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"waterTemp\":150}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"waterTemp\":-60}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"waterTemp\":\"12\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"waterTemp\":\"abc\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"challengeDay\":0}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"challengeDay\":20.6}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"challengeDay\":\"3\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"challengeDay\":\"abc\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"tempUnit\":\"f\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"notes\":42}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"notes\":\"\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"rounds\":2.5}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":\"bad\"}",
+        "idx": 0
+      },
+      {
+        "inText": "[1]",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000}",
+        "idx": 2
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"totalWarmTime\":null,\"hotDuration\":45}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"type\":\"free_shower\",\"totalColdTime\":0,\"totalWarmTime\":0}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"challengeDay\":\"15\"}",
+        "idx": 0
+      }
+    ],
+    "pushup": [
+      {
+        "inText": "{\"id\":\"p1\",\"date\":1705312800000,\"pushUps\":25,\"retentionSeconds\":90}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":\"25\",\"retentionSeconds\":\"90.5\"}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"retentionSeconds\":90}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":25}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":-5,\"retentionSeconds\":90000}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":25.5,\"retentionSeconds\":60}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":100000.7,\"retentionSeconds\":0}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":\"bad\",\"pushUps\":1,\"retentionSeconds\":1}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":1,\"retentionSeconds\":1}",
+        "idx": 4
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":null,\"retentionSeconds\":1}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":0,\"retentionSeconds\":0}",
+        "idx": 0
+      },
+      {
+        "inText": "{\"date\":1705312800000,\"pushUps\":\"25\",\"retentionSeconds\":\"60\"}",
+        "idx": 0
+      }
+    ],
+    "challengeDays": [
+      {
+        "inText": "null"
+      },
+      {
+        "inText": "\"nope\""
+      },
+      {
+        "inText": "[{\"day\":1,\"completed\":true,\"completedAt\":1705312800000,\"actualSec\":20},{\"day\":2,\"targetSec\":99999}]"
+      },
+      {
+        "inText": "[{\"day\":\"3\",\"completed\":true}]"
+      },
+      {
+        "inText": "[{\"day\":\"0x4\"}]"
+      },
+      {
+        "inText": "[{\"day\":5,\"completed\":false},{\"day\":5,\"completed\":true}]"
+      },
+      {
+        "inText": "[{\"day\":6,\"completed\":\"true\"},{\"day\":7,\"completed\":1}]"
+      },
+      {
+        "inText": "[{\"day\":7,\"completed\":true,\"completedAt\":\"abc\"}]"
+      },
+      {
+        "inText": "[{\"day\":8,\"actualSec\":-5},{\"day\":9,\"actualSec\":\"abc\"}]"
+      },
+      {
+        "inText": "[{\"day\":21,\"completed\":true},{\"day\":0,\"completed\":true}]"
+      },
+      {
+        "inText": "[42,null,{\"day\":9,\"completed\":true}]"
+      },
+      {
+        "inText": "[{\"day\":[10],\"completed\":true}]"
+      },
+      {
+        "inText": "[{\"day\":11,\"targetSec\":0}]"
+      },
+      {
+        "inText": "[{\"day\":12,\"targetSec\":\"45\"}]"
+      },
+      {
+        "inText": "{\"day\":1,\"completed\":true}"
+      }
+    ],
+    "badges": [
+      {
+        "inText": "null"
+      },
+      {
+        "inText": "[{\"id\":\"first_breath\",\"unlocked\":true,\"unlockedAt\":1705312800000}]"
+      },
+      {
+        "inText": "[{\"id\":\"streak_7\",\"unlocked\":\"yes\",\"unlockedAt\":1705312800000}]"
+      },
+      {
+        "inText": "[{\"id\":\"nope\",\"unlocked\":true}]"
+      },
+      {
+        "inText": "[{\"id\":\"first_ice\",\"unlocked\":true},{\"id\":\"first_ice\",\"unlocked\":false}]"
+      },
+      {
+        "inText": "[{\"id\":\"ice_plunge\",\"unlocked\":true,\"unlockedAt\":\"abc\"}]"
+      },
+      {
+        "inText": "[{\"id\":\"streak_21\",\"unlocked\":true,\"unlockedAt\":\"2024-01-15T10:00:00.000Z\"}]"
+      },
+      {
+        "inText": "[null,{\"id\":\"challenge_completed\",\"unlocked\":true,\"unlockedAt\":1}]"
+      },
+      {
+        "inText": "\"nope\""
+      },
+      {
+        "inText": "[{\"id\":42,\"unlocked\":true}]"
+      }
+    ],
+    "history": [
+      {
+        "sanitizer": "breathing",
+        "inText": "[{\"id\":\"a\",\"date\":1705312800000},{\"date\":\"bad\"},{\"date\":1705312800000,\"rounds\":3},42]"
+      },
+      {
+        "sanitizer": "cold",
+        "inText": "\"nope\""
+      },
+      {
+        "sanitizer": "pushup",
+        "inText": "[]"
+      },
+      {
+        "sanitizer": "pushup",
+        "inText": "[{\"date\":1705312800000,\"pushUps\":1,\"retentionSeconds\":2},{\"date\":1705312800000}]"
+      },
+      {
+        "sanitizer": "pushup",
+        "gen": {
+          "kind": "allInvalid",
+          "count": 100001
+        }
+      },
+      {
+        "sanitizer": "breathing",
+        "gen": {
+          "kind": "validBeyondSlice"
+        }
+      },
+      {
+        "sanitizer": "cold",
+        "inText": "[{\"date\":1705312800000,\"type\":\"ice_bath\"},{\"date\":-1},{\"id\":\"x\",\"date\":\"2024-01-15T10:00:00.000Z\"}]"
+      }
+    ],
+    "normalize": [
+      {
+        "inText": "null"
+      },
+      {
+        "inText": "42"
+      },
+      {
+        "inText": "\"str\""
+      },
+      {
+        "inText": "[]"
+      },
+      {
+        "inText": "{}"
+      },
+      {
+        "inText": "{\"version\":99,\"breathingHistory\":[{\"id\":\"b1\",\"date\":1705312800000,\"rounds\":2,\"retentionTimes\":[30,60]}],\"coldHistory\":[{\"id\":\"c1\",\"date\":1705312800000,\"type\":\"ice_bath\",\"totalColdTime\":100}],\"pushUpHistory\":[{\"id\":\"p1\",\"date\":1705312800000,\"pushUps\":10,\"retentionSeconds\":45}],\"challengeDays\":[{\"day\":1,\"completed\":true,\"completedAt\":1705312800000}],\"badges\":[{\"id\":\"first_breath\",\"unlocked\":true,\"unlockedAt\":1705312800000}]}"
+      },
+      {
+        "inText": "{\"breathingHistory\":\"nope\",\"coldHistory\":42}"
+      },
+      {
+        "inText": "{\"breathingHistory\":[{\"date\":\"bad\"},{\"date\":1705312800000}],\"coldHistory\":[{\"date\":0}],\"pushUpHistory\":[{\"date\":1705312800000}]}"
+      },
+      {
+        "inText": "{\"foo\":1,\"breathingHistory\":[]}"
+      },
+      {
+        "gen": {
+          "pushUpValid": 5001
+        }
+      },
+      {
+        "gen": {
+          "pushUpValid": 5000
+        }
+      },
+      {
+        "gen": {
+          "pushUpValid": 5005,
+          "pushUpInvalid": 3
+        }
+      },
+      {
+        "gen": {
+          "breathingValid": 5001
+        }
+      }
+    ]
+  }
+}

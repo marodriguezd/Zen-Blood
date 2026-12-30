@@ -1,0 +1,277 @@
+/// Historiales por módulo (pieza L-11): las ligaduras de
+/// src/components/breathing/history.ts y
+/// src/components/hydro/history.ts del oráculo — la factoría
+/// createModuleHistory de L-05 ligada a la clave y al nombre
+/// de app de cada módulo — más las tres funciones propias de
+/// esos ficheros: breathingStreaks, hydroStreaks e
+/// historicalBestRetention.
+///
+/// LAS LIGADURAS: las operaciones de módulo (load, add,
+/// update, remove, clear, dispatchSync) SON las de L-05
+/// (history_load, history_add, …) aplicadas al ModuleHistory
+/// que new_breathing_history / new_hydro_history construyen
+/// con la clave y la app exactas del oráculo:
+/// 'bubbleBreathingHistory'/'bubble' y
+/// 'hydrocicleHistory'/'hydro'. Esta pieza no re-porta la
+/// factoría: fija que la ligadura no añade ni quita
+/// comportamiento (los dorados componen la factoría real a
+/// través de los módulos reales del oráculo y el porte a
+/// través de estos constructores). El dispatchSync es el de
+/// L-05, con su frontera declarada allí (dos eventos de
+/// ventana por despacho en el oráculo; sync_count en el
+/// porte).
+///
+/// LAS RACHAS DE MÓDULO: breathingStreaks/hydroStreaks pasan
+/// las FECHAS DE LAS ENTRADAS (h.date, cualquier valor JSON:
+/// las entradas vienen del load crudo de L-05, sin sanear) a
+/// computeStreaks, que en el oráculo hace new Date(d) de cada
+/// una y computeStreaks(dates, now = new Date()). El porte
+/// espeja new Date(d) valor a valor (streak_date_ms):
+/// - Num finito -> el propio ms (new Date(n) es el instante
+///   n; el rango de Date y el truncado de TimeClip los aplica
+///   el filtro de L-03, como el oráculo filtra tras construir
+///   el Date). Num no finito (un 1e999 del raw) -> Invalid
+///   Date, se descarta.
+/// - Null -> 0: new Date(null) ES la época, un instante
+///   válido que CUENTA (día 0) — la familia F1 de la crítica
+///   de L-08, aquí en paridad porque la conversión es la de
+///   new Date y no la del store saneado —. Bool -> 1/0 ms,
+///   como new Date(true/false).
+/// - Str -> la vía de cadena declarada abajo (parse_date_ms
+///   de L-06).
+/// - Arr -> su cadena por el toString de JS
+///   (js_array_to_string de L-06) y de ahí la vía de cadena:
+///   el ToPrimitive con el que new Date convierte un array
+///   antes de analizarlo (["2026-01-15T…Z"] se analiza como
+///   esa cadena; [] da "" y no analiza).
+/// - Obj -> new Date lo convierte a "[object Object]", que
+///   no analiza: se descarta. Fecha ausente o entrada que no
+///   es objeto -> h.date es undefined -> new Date(undefined)
+///   es inválido: se descarta.
+/// El `now` se inyecta (now_ms) como en L-03/L-08: el oráculo
+/// lee el reloj por defecto de computeStreaks y la cáscara
+/// futura aportará el suyo; el offset de cada instante sale
+/// del resolvedor offset_min_at y el de la vía de cadena del
+/// offset_at de L-06, como en el load del store (L-07).
+/// El resultado es el par COMPLETO {current, longest}: aquí
+/// el longest sí sale (computeStoreStreak de L-08 lo
+/// descartaba; estas funciones lo devuelven).
+/// Una ENTRADA null en el array: el map del oráculo lee
+/// h.date y lanza TypeError antes de calcular nada; el porte
+/// lo espeja fallando con HistoryFault.NullEntry, el canal
+/// que L-05 abrió para el mismo lanzamiento en update/remove.
+///
+/// DESVIACIONES DECLARADAS DE LA VÍA DE CADENA (heredadas de
+/// parse_date_ms de L-06, fijadas en esta composición con
+/// dorados de desviación; la conversión por número/null/bool
+/// NO las sufre):
+/// - Instantes <= 0 desde cadena: parse_date_ms exige ms > 0
+///   (es el validador del saneado), así que una cadena ISO de
+///   la época o anterior ("1970-01-01T00:00:00.000Z",
+///   "1969-12-31T…Z") se descarta aquí, donde new Date la
+///   cuenta. La asimetría es visible: la misma época por
+///   número (0) o por null SÍ cuenta en ambos lados.
+/// - Cadenas numéricas: parse_date_ms las lee como ms
+///   ("1767312000000" es un instante de 2026); Date.parse las
+///   rechaza (NaN) o las lee como año ("2026" -> 2026-01-01).
+///   El día que el porte lee como ms puede caer en la más
+///   larga o en la actual, según dónde caiga respecto al
+///   ancla; y en la forma año ("2026") el oráculo cuenta el
+///   1 de enero del año mientras el porte cuenta el día
+///   época: la divergencia es de día contado, en cualquier
+///   dirección.
+/// - La indulgencia legada de V8 (SF-1/SF-2/SF-3 de la
+///   crítica de L-06): formas que Date.parse acepta por su
+///   gramática laxa (un número huérfano tras la hora, p. ej.)
+///   y que la gramática declarada de L-06 rechaza: aquí el
+///   porte descarta días que el oráculo cuenta.
+///
+/// historicalBestRetention: el máximo de retención sobre DOS
+/// fuentes en orden — primero el store unificado CARGADO
+/// (load_wim_hof_store de L-07, con TODOS sus efectos: la
+/// carga repara, reconcilia, rota y evalúa insignias, y esas
+/// escrituras son parte del observable) recorriendo los
+/// retentionTimes de cada sesión, y después el historial
+/// del módulo (el load crudo de L-05) con
+/// retentionSeconds || 0 — empezando en 0 y con Math.max en
+/// cada paso (badge_js_max: el NaN se propaga).
+/// EL NaN ES ALCANZABLE, y solo por el lado del módulo: las
+/// entradas del historial son crudas (no pasan el saneado de
+/// L-06), así que un retentionSeconds truthy cuya coerción
+/// Number() no es un número — una cadena no numérica
+/// ("abc"), un objeto {}, un array de dos o más elementos o
+/// no numérico ([1,2], ["a"]) — envenena el máximo y el
+/// resultado es NaN. Por el lado del store es INALCANZABLE:
+/// el store cargado viene normalizado por L-06 y sus
+/// retentionTimes son siempre números finitos acotados a
+/// [0, 86400]. Infinity sí es alcanzable por ambos lados de
+/// la coerción: un 1e999 numérico en el raw del módulo o la
+/// cadena "Infinity". Las coerciones que el dorado fija por
+/// el lado del módulo: "120" -> 120, [450] -> 450, "0x10" ->
+/// 16, true -> 1; y los falsy (0, "", false, ausente) caen
+/// al 0 del || sin coaccionar.
+/// Una entrada null en el historial del módulo: el bucle del
+/// oráculo lee s.retentionSeconds y lanza TypeError — el
+/// máximo acumulado hasta ahí se pierde con el lanzamiento
+/// —; el porte lo espeja con HistoryFault.NullEntry, tras
+/// haber corrido el load del store entero (sus escrituras
+/// quedan, como en el oráculo).
+namespace zenblood
+
+/// La clave del historial de respiración (BREATHING_HISTORY_KEY
+/// del oráculo).
+pub const BREATHING_HISTORY_KEY: str = "bubbleBreathingHistory"
+
+/// La clave del historial de frío (HYDRO_HISTORY_KEY del
+/// oráculo).
+pub const HYDRO_HISTORY_KEY: str = "hydrocicleHistory"
+
+/// El nombre de app ligado a respiración en los eventos de
+/// sincronización (el segundo argumento de createModuleHistory
+/// en breathing/history.ts).
+pub const BREATHING_APP: str = "bubble"
+
+/// El nombre de app ligado a frío.
+pub const HYDRO_APP: str = "hydro"
+
+/// La ligadura de respiración: el ModuleHistory de L-05 con
+/// la clave y la app del módulo. Sin efectos al crearse, como
+/// la factoría.
+pub fn new_breathing_history() -> ModuleHistory {
+    ModuleHistory.new(BREATHING_HISTORY_KEY, BREATHING_APP)
+}
+
+/// La ligadura de frío.
+pub fn new_hydro_history() -> ModuleHistory {
+    ModuleHistory.new(HYDRO_HISTORY_KEY, HYDRO_APP)
+}
+
+// ---------------------------------------------------------------------
+// La conversión fecha -> instante (el new Date(d) de
+// computeStreaks en el oráculo).
+// ---------------------------------------------------------------------
+
+/// El instante en ms que new Date(d) construye del valor de
+/// una fecha, o .None si el Date es inválido y computeStreaks
+/// lo filtra. Ver la cabecera para el espejo por tipo y las
+/// desviaciones declaradas de la vía de cadena.
+priv fn streak_date_ms(v: Json, offset_at: (i64) -> i64) -> Option<f64> {
+    match v {
+        Json.Num(n) => if js_is_finite(n) { .Some(n) } else { .None }
+        Json.Null => .Some(0.0)
+        Json.Bool(x) => .Some(if x { 1.0 } else { 0.0 })
+        Json.Str(_) => parse_date_ms(v, offset_at)
+        Json.Arr(items) => parse_date_ms(Json.Str(js_array_to_string(items)), offset_at)
+        Json.Obj(_) => .None
+    }
+}
+
+/// El computeStreaks compartido por los dos módulos (en el
+/// oráculo, breathingStreaks e hydroStreaks son la misma
+/// delegación): convierte las fechas de las entradas, descarta
+/// las inválidas y devuelve (actual, más larga) de L-03.
+/// Falla con HistoryFault.NullEntry si alguna entrada es
+/// null: el map del oráculo lanza TypeError al leer su .date.
+priv fn module_streaks(
+    entries: Vec<Json>,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> (i64, i64) fails { HistoryFault } {
+    let instants: Vec<StreakInstant> = Vec.new()
+    for e in entries {
+        if e is Json.Null { fail .NullEntry }
+        let date: Option<Json> = match e {
+            Json.Obj(_) => json_get(e, "date")
+            _ => .None
+        }
+        if date is .Some(dv) {
+            if streak_date_ms(dv, offset_at) is .Some(ms) {
+                instants.push(StreakInstant { ms: ms, tz_offset_min: offset_min_at(ms) })
+            }
+        }
+    }
+    let now_f = now_ms.to_f64()
+    let now = StreakInstant { ms: now_f, tz_offset_min: offset_min_at(now_f) }
+    compute_streaks(instants, now)
+}
+
+/// breathingStreaks del oráculo: la racha (actual y más
+/// larga) de las fechas de las entradas de respiración.
+pub fn breathing_streaks(
+    entries: Vec<Json>,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> (i64, i64) fails { HistoryFault } {
+    module_streaks(entries, now_ms, offset_at, offset_min_at)?
+}
+
+/// hydroStreaks del oráculo: la misma delegación sobre las
+/// entradas de frío.
+pub fn hydro_streaks(
+    entries: Vec<Json>,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> (i64, i64) fails { HistoryFault } {
+    module_streaks(entries, now_ms, offset_at, offset_min_at)?
+}
+
+// ---------------------------------------------------------------------
+// historicalBestRetention.
+// ---------------------------------------------------------------------
+
+/// La mejor retención histórica: el máximo sobre los
+/// retentionTimes del store unificado cargado y los
+/// retentionSeconds (con || 0) del historial de módulo de
+/// respiración, en ese orden y empezando en 0. Ver la
+/// cabecera: el load del store corre entero (con sus
+/// escrituras) antes de mirar el módulo, el NaN solo puede
+/// nacer del lado crudo del módulo, y una entrada null allí
+/// espeja el TypeError del oráculo con HistoryFault.NullEntry.
+pub fn historical_best_retention<B: StorageBackend>(
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> f64 fails { HistoryFault } {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    let best = 0.0
+    // El lado del store: retentionTimes ya saneados (números
+    // finitos acotados); la coerción Number() de Math.max se
+    // aplica igual, por fidelidad con el bucle del oráculo.
+    match json_get(store, "breathingHistory") {
+        .Some(Json.Arr(sessions)) => {
+            for s in sessions {
+                match json_get(s, "retentionTimes") {
+                    .Some(Json.Arr(times)) => {
+                        for t in times {
+                            best = badge_js_max(best, js_number_of_value(t))
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    // El lado del módulo: entradas crudas de L-05. El null
+    // lanza en el oráculo (lectura de .retentionSeconds) y el
+    // porte lo espeja; cualquier otro no-objeto no tiene la
+    // propiedad y su aporte es el 0 del ||.
+    let entries = history_load(new_breathing_history(), mut b)
+    for e in entries {
+        if e is Json.Null { fail .NullEntry }
+        let contribution = match e {
+            Json.Obj(_) => match json_get(e, "retentionSeconds") {
+                .Some(v) => if badge_js_truthy(v) { js_number_of_value(v) } else { 0.0 }
+                .None => 0.0
+            }
+            _ => 0.0
+        }
+        best = badge_js_max(best, contribution)
+    }
+    best
+}

@@ -3,7 +3,7 @@
 /// REAL oracle TS in a child process with TZ=Europe/Madrid, reaching the non-exported
 /// sanitizers through a shim on the transpiled output. The port receives the same
 /// timezone through the injected madrid_offset_at resolver below.
-/// Oracle: marodriguezd/Zen @ 2a371350d4d40fcfa08ad5fbf14f4ecae74635f9.
+/// Oracle: marodriguezd/Zen @ 7dd40d5984e7622cc5eb351ed56dbea2b48dd85b.
 namespace zenblood
 
 /// La igualdad de Option<f64> sin NaN de por medio (los dorados

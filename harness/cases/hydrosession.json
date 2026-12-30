@@ -1,0 +1,872 @@
+{
+  "extra_files": [
+    "src/components/hydro/config.ts",
+    "src/components/hydro/history.ts",
+    "src/platform/historyStore.ts",
+    "src/platform/storage.ts",
+    "src/services/streak.ts",
+    "src/translations.ts",
+    "src/lib/format.ts"
+  ],
+  "fn": "useHydroSession",
+  "mode": "hydrosession",
+  "scenarios": [
+    {
+      "name": "sesión completa por defecto: caliente 120 y frío 60, avisos a 1 s, guardado al final; ticks y finishEarly tras el cierre no mueven nada",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        },
+        {
+          "op": "tick",
+          "perf": 120000
+        },
+        {
+          "op": "tick",
+          "perf": 121000
+        },
+        {
+          "op": "tick",
+          "perf": 122000
+        },
+        {
+          "op": "tick",
+          "perf": 180000
+        },
+        {
+          "now": 1767227400000,
+          "op": "tick",
+          "perf": 181000
+        },
+        {
+          "op": "tick",
+          "perf": 182000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 183000
+        }
+      ]
+    },
+    {
+      "name": "coldshock: frío directo de 180 s con hitos a los 60 y 120 s (el hito no se repite en el mismo segundo) y avisos de 5 a 1",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        },
+        {
+          "op": "tick",
+          "perf": 61000
+        },
+        {
+          "op": "tick",
+          "perf": 61000
+        },
+        {
+          "op": "tick",
+          "perf": 62000
+        },
+        {
+          "op": "tick",
+          "perf": 121000
+        },
+        {
+          "op": "tick",
+          "perf": 176000
+        },
+        {
+          "op": "tick",
+          "perf": 177000
+        },
+        {
+          "op": "tick",
+          "perf": 178000
+        },
+        {
+          "op": "tick",
+          "perf": 179000
+        },
+        {
+          "op": "tick",
+          "perf": 180000
+        },
+        {
+          "op": "tick",
+          "perf": 181000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":180,\"rounds\":1,\"volume\":0.5,\"language\":\"es\",\"theme\":\"dark\",\"preset\":\"coldshock\"}"
+        ]
+      ]
+    },
+    {
+      "name": "dos rondas cortas: caliente 4 y frío 3 por ronda, resultados por ronda y totales del cierre",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 5000
+        },
+        {
+          "op": "tick",
+          "perf": 8000
+        },
+        {
+          "op": "tick",
+          "perf": 12000
+        },
+        {
+          "op": "tick",
+          "perf": 15000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":4,\"coldDuration\":3,\"rounds\":2}"
+        ]
+      ]
+    },
+    {
+      "name": "finishEarly en caliente: registra lo medido (30 de 120) y guarda la parcial sin marca",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 31000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 31500
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "finishEarly en frío: la caliente natural (2) y la fría medida (10 de 60) componen el registro",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 3000
+        },
+        {
+          "op": "tick",
+          "perf": 13000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 13500
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "finishEarly sin tiempo: la duración 0 no se registra y el guardado sale con rounds de la config",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 1100
+        }
+      ]
+    },
+    {
+      "name": "finishEarly desde idle: el callback crudo cierra igual y EE guarda una sesión vacía",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "finishEarly",
+          "perf": 1000
+        }
+      ]
+    },
+    {
+      "name": "skip registra lo medido y no el objetivo (45 de 120), y el skip en frío recién abierto registra 0",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 46000
+        },
+        {
+          "op": "skip",
+          "perf": 46500
+        },
+        {
+          "op": "skip",
+          "perf": 47000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "la pausa pliega el segmento: 55 s de reloj en pausa no cuentan en la fase",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 5000
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 6000
+        },
+        {
+          "op": "tick",
+          "perf": 31000
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 61000
+        },
+        {
+          "op": "tick",
+          "perf": 62000
+        },
+        {
+          "op": "tick",
+          "perf": 66000
+        },
+        {
+          "op": "tick",
+          "perf": 71000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":5,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "el guardia: pausa y reanudación por evento, salida con reset, y reanudar en idle no enciende la reproducción",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 11000
+        },
+        {
+          "op": "guard",
+          "pause": true,
+          "perf": 12000
+        },
+        {
+          "op": "guard",
+          "pause": false,
+          "perf": 21000
+        },
+        {
+          "op": "tick",
+          "perf": 22000
+        },
+        {
+          "exit": true,
+          "op": "guard",
+          "perf": 23000
+        },
+        {
+          "op": "guard",
+          "pause": false,
+          "perf": 24000
+        },
+        {
+          "op": "start",
+          "perf": 25000
+        },
+        {
+          "op": "tick",
+          "perf": 145000
+        },
+        {
+          "op": "tick",
+          "perf": 205000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "stopSession a mitad deja la máquina en idle y limpia; el reinicio corre una sesión completa",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 21000
+        },
+        {
+          "op": "stop",
+          "perf": 22000
+        },
+        {
+          "op": "tick",
+          "perf": 23000
+        },
+        {
+          "op": "start",
+          "perf": 24000
+        },
+        {
+          "op": "tick",
+          "perf": 144000
+        },
+        {
+          "op": "tick",
+          "perf": 204000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "skip desde idle con rondas=3: registra una fría de 0 en la ronda 1 y abre la ronda 2 en caliente sin reproducción (la ronda fantasma)",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "skip",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 6000
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 7000
+        },
+        {
+          "op": "tick",
+          "perf": 37000
+        },
+        {
+          "op": "tick",
+          "perf": 57000
+        },
+        {
+          "op": "tick",
+          "perf": 87000
+        },
+        {
+          "op": "tick",
+          "perf": 107000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":30,\"coldDuration\":20,\"rounds\":3}"
+        ]
+      ]
+    },
+    {
+      "name": "la segunda sesión sin pasar por idle no se guarda; tras hideStats, la tercera sí",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        },
+        {
+          "now": 1767229200000,
+          "op": "tick",
+          "perf": 3000
+        },
+        {
+          "op": "start",
+          "perf": 4000
+        },
+        {
+          "op": "tick",
+          "perf": 5000
+        },
+        {
+          "now": 1767232800000,
+          "op": "tick",
+          "perf": 6000
+        },
+        {
+          "op": "hideStats",
+          "perf": 7000
+        },
+        {
+          "op": "start",
+          "perf": 8000
+        },
+        {
+          "op": "tick",
+          "perf": 9000
+        },
+        {
+          "now": 1767236400000,
+          "op": "tick",
+          "perf": 10000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "duraciones cadena: timeLeft viaja como cadena hasta el primer tick y los totales concatenan con el + de JS (totalTime \"023\")",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        },
+        {
+          "op": "tick",
+          "perf": 3000
+        },
+        {
+          "op": "tick",
+          "perf": 4000
+        },
+        {
+          "op": "tick",
+          "perf": 6000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":\"2\",\"coldDuration\":\"3\",\"rounds\":1,\"volume\":0.5}"
+        ]
+      ]
+    },
+    {
+      "name": "duraciones negativas: la caliente no abre (no es > 0), la fría no cierra hasta que un tick convierte su timeLeft en el número 0 y se registra -5",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":-5,\"coldDuration\":-5,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "frío cero con dos rondas: cada cierre de caliente cascada dentro del settle con el frío natural de 0",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 3000
+        },
+        {
+          "op": "tick",
+          "perf": 5000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":0,\"rounds\":2}"
+        ]
+      ]
+    },
+    {
+      "name": "todo cero: la sesión entera (dos rondas y el guardado) se completa dentro del settle del propio start",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":0,\"rounds\":2}"
+        ]
+      ]
+    },
+    {
+      "name": "pausa en frío largo: el hito de los 60 suena antes de pausar, la pausa no lo repite ni cuenta, y el de los 120 suena al reanudar",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 61000
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 61500
+        },
+        {
+          "op": "tick",
+          "perf": 201000
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 201000
+        },
+        {
+          "op": "tick",
+          "perf": 260500
+        },
+        {
+          "op": "tick",
+          "perf": 320500
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":180,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "showStats a mitad conserva los resultados y el finishEarly desde idle posterior guarda con ellos",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 3000
+        },
+        {
+          "op": "showStats",
+          "perf": 4000
+        },
+        {
+          "op": "tick",
+          "perf": 5000
+        },
+        {
+          "op": "hideStats",
+          "perf": 6000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 7000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "faults": {
+        "set": [
+          "hydrocicleHistory"
+        ]
+      },
+      "name": "fallo de persistencia del historial: el add despacha sync igual, no hay escrituras efectivas y el almacén queda como estaba",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        },
+        {
+          "op": "tick",
+          "perf": 3000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"id\":\"111\",\"date\":\"2025-12-31T00:00:00.000Z\",\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[]}]"
+        ]
+      ]
+    },
+    {
+      "name": "el add antepone la sesión nueva al historial previo y el final lo fija entero",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        },
+        {
+          "op": "tick",
+          "perf": 3000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"id\":\"111\",\"date\":\"2025-12-31T00:00:00.000Z\",\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[]}]"
+        ]
+      ]
+    },
+    {
+      "name": "tick gigante: un solo disparo completa solo la fase en curso y registra el objetivo, no el transcurrido",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 1000000
+        },
+        {
+          "op": "tick",
+          "perf": 1010000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":10,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "avisos con salto: remaining cae de 8 a 3 y solo pita el 3 (el 5 y el 4 nunca suenan)",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 53000
+        },
+        {
+          "op": "tick",
+          "perf": 58000
+        },
+        {
+          "op": "tick",
+          "perf": 59000
+        },
+        {
+          "op": "tick",
+          "perf": 60000
+        },
+        {
+          "op": "tick",
+          "perf": 61000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 61001
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":60,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ]
+    },
+    {
+      "name": "rondas como cadena \"2\": las comparaciones coaccionan con Number() y corren dos rondas; el registro guarda rounds por resultados",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        },
+        {
+          "op": "tick",
+          "perf": 3000
+        },
+        {
+          "op": "tick",
+          "perf": 4000
+        },
+        {
+          "op": "tick",
+          "perf": 5000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":\"2\"}"
+        ]
+      ]
+    },
+    {
+      "name": "volumen cero: las decisiones de señal se registran igual (la renderización es la que calla, no la máquina)",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 1000
+        },
+        {
+          "op": "tick",
+          "perf": 2000
+        },
+        {
+          "op": "tick",
+          "perf": 3000
+        }
+      ],
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1,\"volume\":0}"
+        ]
+      ]
+    },
+    {
+      "name": "la marca cero está muerta: con el segmento abierto en performance.now() === 0 el tick es un no-op hasta que un skip pone una marca viva",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":5,\"rounds\":1}"
+        ]
+      ],
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "tick",
+          "perf": 5000
+        },
+        {
+          "op": "tick",
+          "perf": 9000
+        },
+        {
+          "op": "skip",
+          "perf": 9500
+        },
+        {
+          "op": "tick",
+          "perf": 14500
+        }
+      ]
+    }
+  ],
+  "source": "src/components/hydro/useHydroSession.ts",
+  "tz": "Europe/Madrid"
+}

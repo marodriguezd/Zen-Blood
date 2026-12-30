@@ -1,0 +1,924 @@
+/// Motor de sesión de contraste (pieza S-02): la máquina
+/// de estados de src/components/hydro/useHydroSession.ts
+/// del oráculo como lógica pura, en composición real sobre
+/// la config de L-10 (load_hydro_config) y el historial de
+/// módulo de L-11/L-05 (history_add sobre la ligadura de
+/// hydro). Es el segundo motor del bloque S y NO comparte
+/// el modelo de S-01 más que a medias: la diferencia está
+/// medida abajo y es parte de la pieza.
+///
+/// LA FRONTERA (trazada con el fuente en la mano): dentro
+/// queda la máquina entera — las cinco fases, el
+/// temporizador de intervalo con su acumulador y su
+/// segmento, las acciones (start, stopSession, skipPhase,
+/// finishEarly, togglePlaying, resetSession, showStats,
+/// hideStats) y el listener del guardia 'zen-pause-session'
+/// (pause/exit), que vive en este mismo hook. Fuera queda
+/// la cáscara: React y sus commits (aquí los efectos se
+/// re-ejecutan por dependencias tras cada acción o tick, en
+/// orden de declaración y hasta que nada cambia, que es lo
+/// que el oráculo observa), el intervalo real de 200 ms
+/// (aquí cada op tick es UN disparo del intervalo a la
+/// marca inyectada), la RENDERIZACIÓN del audio y de la
+/// háptica (las DECISIONES de señal sí son de la máquina:
+/// qué suena o vibra, con qué argumentos y cuántas veces
+/// queda registrado en la lista de señales de la sesión, en
+/// el orden exacto — playTransitionCue, playCountdownBeep,
+/// playWaterMilestoneCue, playCompletionFanfare y
+/// triggerHaptic, todos del servicio de audio) y el
+/// despacho de ventana 'zen-session-state' (aquí contado en
+/// los eventos de la sesión; su detalle {active, isPlaying,
+/// app: 'hydro'} es función de la foto). LA COSTURA CON
+/// A-02: el hook no importa tone.ts — playTone solo lo usa
+/// la pantalla de config para su tono de prueba —; las
+/// señales de esta máquina llaman al servicio de audio, y
+/// la síntesis del tono (la receta de tone.ts) queda para
+/// A-02 sin tocar esta pieza.
+///
+/// EL MODELO DE TIEMPO, medido en el fuente y comparado
+/// con S-01: el oráculo NO cuenta ticks tampoco aquí — el
+/// cuerpo del intervalo deriva el transcurrido de marcas
+/// monotónicas (acumulado + (performance.now() − inicio
+/// del segmento)), como manda la regla T1.R2.5 de su
+/// AGENTS —. Pero la ARQUITECTURA difiere de la de
+/// respiración en tres cosas que los dorados fijan:
+/// (1) hay UN solo bucle (un setInterval de 200 ms), no
+/// tres bucles rAF: timeLeft solo se mueve cuando el
+/// intervalo dispara, así que entre disparos la foto es la
+/// del último disparo aunque la marca haya avanzado;
+/// (2) el fin natural de la fase NO lo decide el tick: el
+/// tick se limita a poner timeLeft = max(0, objetivo −
+/// transcurrido) y es un EFECTO aparte, que observa
+/// timeLeft === 0 con isPlaying en fase activa, el que
+/// llama a la transición natural — por eso una duración
+/// cruda que no es el número 0 (la cadena "0", un −5) nunca
+/// cierra la fase hasta que un tick la convierte en el
+/// número 0, y una duración 0 cierra en cascada dentro del
+/// mismo asentamiento sin tick alguno;
+/// (3) no hay subfases ni bucle de recuperación aparte: la
+/// sesión es hot/cold alternas por rondas y nada más.
+/// Hay DOS relojes inyectados por operación: el perf (el
+/// monotónico del bucle) y el now_ms (el Date del add
+/// final del historial), el mismo reparto que el arnés
+/// congela en el oráculo. La pausa PLIEGA el segmento en
+/// el acumulador al desarmarse el efecto del temporizador:
+/// el tiempo en pausa no cuenta en la fase, igual que en
+/// S-01.
+///
+/// LA TABLA DE ESTADOS Y TRANSICIONES (tal cual sale del
+/// fuente; los efectos se citan por su orden de
+/// declaración: EA estado de sesión, EB el guardia, EC el
+/// temporizador, ED el fin natural, EE el guardado):
+/// - idle: estado inicial y destino de resetSession,
+///   stopSession y hideStats. Al verla, EE desarma el flag
+///   saved y limpia savedSessionId.
+/// - start (desde cualquier fase): RECARGA la config del
+///   almacén, aplica resetSession y encima isPlaying=true,
+///   ronda 1, los refs de fase a cero (acumulado, segundos
+///   en fase, último aviso e hito fuera), objetivo = la
+///   duración inicial cruda y fase hot si
+///   Number(hotDuration) > 0 y cold si no, con timeLeft =
+///   esa duración CRUDA (una cadena se ve como cadena en la
+///   foto hasta que el primer tick la pisa con un número).
+///   NO toca el flag saved (ver «la segunda sesión» abajo).
+/// - hot/cold con EC armado: cada tick calcula
+///   elapsedSec = floor((acumulado + (perf − inicio)) /
+///   1000), remaining = max(0, Number(objetivo) −
+///   elapsedSec) — con el max de JS: un objetivo no numérico
+///   da NaN y timeLeft queda NaN (null en la foto) para
+///   siempre, sin cierre natural —, secondsInPhase =
+///   min(Number(objetivo), elapsedSec) y timeLeft =
+///   remaining. En cold, si elapsedSec > 0 es múltiplo
+///   exacto de 60, no es el último hito y remaining > 5:
+///   señal de hito con el segundo y vibración [150,100,250]
+///   (la cadencia de 60 s es la de la QA 1.1.2 del fuente).
+///   Si remaining cae a 5..1 sin repetir el último aviso:
+///   pitido de cuenta atrás con el remaining y vibración
+///   100 — un salto de remaining de 8 a 3 pita solo el 3.
+/// - la transición (natural por ED o skipPhase con
+///   completedNaturally=false): para el temporizador,
+///   registra la duración de la fase — la natural guarda el
+///   OBJETIVO CRUDO tal cual (una duración cadena se guarda
+///   como cadena); la de skip, min(Number(objetivo),
+///   secondsInPhase) —, pliega los refs (acumulado 0,
+///   avisos fuera, inicio = marca, segundos 0) y: si era
+///   hot → señal de transición 'cold', vibración
+///   [300,100,300], fase cold con la duración fría cruda;
+///   si era cold y currentRound < Number(rounds) → señal
+///   'hot', vibración, ronda+1 y fase hot si
+///   Number(hotDuration) > 0 o cold otra vez si no; si era
+///   cold y no quedan rondas → finishSession.
+/// - finishSession (el cierre, también el final de
+///   finishEarly): para el temporizador, isPlaying=false,
+///   inicio fuera, acumulado 0, fanfarria de finalización,
+///   vibración [500,200,500,200,1000] y fase finished. NO
+///   toca objetivo, secondsInPhase ni los avisos.
+/// - finished: EE guarda UNA vez (flag saved): el registro
+///   {rounds: resultados.length || config.rounds (sin
+///   resultados, la ronda sale de la config tal cual,
+///   aunque sea una cadena), hotDuration y coldDuration de
+///   la config crudos, totalColdTime y totalTime sumados
+///   con el `+` de JS empezando en 0 (con un sumando cadena,
+///   CONCATENA: "2" y "3" dan totalTime "023"),
+///   tempUnit: 'C', sensations: []} vía addHydroSession, y
+///   savedSessionId = la id devuelta. El waterTemp del
+///   literal del oráculo es undefined: el paso por JSON lo
+///   deja caer y el registro guardado no lo trae — la
+///   temperatura NO la fija este motor: viene de la
+///   cáscara en el oráculo (la pantalla la inyecta al
+///   editar, no al cerrar) y aquí simplemente no existe.
+/// - stats: showStats lleva a stats desde donde sea (EC
+///   pliega el segmento al salir de la fase activa;
+///   isPlaying NO se toca); hideStats vuelve a idle (con el
+///   desarme de EE y los resultados intactos).
+///
+/// LA COMPOSICIÓN AL CERRAR, corregida contra el fuente:
+/// el registro viaja SOLO al historial de módulo
+/// (hydrocicleHistory, vía L-11/L-05). Este motor NO llama
+/// a recordColdExposure del store de L-07: no escribe la
+/// clave del reto ni toca zen_store, así que una sesión de
+/// contraste cerrada aquí no completa día de reto por esta
+/// vía — quien alimente el reto será otra superficie del
+/// oráculo, no este hook. Los únicos eventos de la pieza
+/// son el 'zen-session-state' de EA y el par
+/// subapp-sync/zen-sync del dispatchSync del add.
+///
+/// LA SESIÓN PARCIAL: finishEarly registra la fase en
+/// curso SOLO si su duración medida es > 0 (la caliente o
+/// la fría, con min(objetivo, secondsInPhase)) y cierra
+/// con finishSession: la parcial SE GUARDA, sin marca
+/// alguna, con las rondas que consten. Y los callbacks
+/// crudos no miran la fase más que donde el fuente lo
+/// hace: finishEarly desde idle no registra nada pero SÍ
+/// ejecuta finishSession entero (fanfarria incluida) y EE
+/// guarda una sesión vacía con rounds = config.rounds;
+/// skipPhase desde idle ejecuta la transición entera desde
+/// la fase que haya — con los refs a cero registra una
+/// fría de 0 en la ronda 1 y, si rondas > 1, sube a la
+/// ronda 2 en hot SIN isPlaying: la ronda fantasma que los
+/// dorados fijan —.
+///
+/// DOS QUIRKS MÁS, fijados por los dorados:
+/// - LA SEGUNDA SESIÓN SIN PASAR POR IDLE NO SE GUARDA:
+///   el flag saved solo se desarma cuando EE ve la fase
+///   idle; un start directo desde finished corre la sesión
+///   entera pero al cerrarla EE ve saved puesto y no hay
+///   segundo add: savedSessionId queda el de la primera.
+///   Tras un hideStats (idle), la siguiente sí guarda.
+/// - stopSession NO resetea lastWarning (sí lastMilestone,
+///   el objetivo, los segundos y el acumulado): el aviso de
+///   cuenta atrás que ya sonó queda como último aviso en
+///   los refs tras parar — invisible en la práctica porque
+///   start sí lo resetea, y declarado aquí porque el
+///   fuente lo deja así —.
+/// - LA MARCA CERO ESTÁ MUERTA: phaseStartRef se lee con
+///   veracidad de JS en sus dos únicos sitios (el tick:
+///   `if (!phaseStartRef.current) return`; el pliegue de
+///   EC: `if (phaseStartRef.current)`), así que un
+///   segmento que abre exactamente en performance.now()
+///   === 0 no avanza ni se pliega: la fase queda congelada
+///   en su timeLeft inicial hasta que algo pone una marca
+///   viva (una transición, una reanudación). En el
+///   navegador real la marca cero es inalcanzable al pulsar
+///   start, pero en el arnés es el arranque natural de cada
+///   escenario y los dorados lo fijan: el porte lo modela
+///   con hs_live_start, sin desviación.
+namespace zenblood
+
+/// Las fases de la sesión (el HydroPhase del oráculo).
+@derive(Copy)
+pub enum HydroPhase {
+    Idle
+    Hot
+    Cold
+    Finished
+    Stats
+}
+
+/// Un resultado de ronda (el HydroRoundResult del
+/// oráculo: {round, hotDuration, coldDuration} en ese
+/// orden). Las duraciones son Json crudos: la transición
+/// natural guarda el objetivo tal cual salió de la config
+/// (una cadena se guarda como cadena).
+pub struct HydroRound {
+    round: i64
+    hot_duration: Json
+    cold_duration: Json
+}
+
+/// Los contadores de la frontera de eventos de la sesión:
+/// session_state cuenta los despachos 'zen-session-state'
+/// del efecto EA; subapp_sync y zen_sync salen del
+/// dispatchSync del add final (el sync_count de la
+/// ligadura, traducido: un dispatchSync es un subapp-sync
+/// y un zen-sync).
+@derive(Copy)
+pub struct HydroEvents {
+    session_state: u64
+    subapp_sync: u64
+    zen_sync: u64
+}
+
+/// Unos contadores a cero.
+pub fn HydroEvents.new() -> HydroEvents {
+    HydroEvents { session_state: 0, subapp_sync: 0, zen_sync: 0 }
+}
+
+/// La máquina de sesión de contraste: el estado del hook
+/// (los campos del return, en su orden), los refs del
+/// temporizador, la ligadura del historial, la frontera de
+/// eventos, la lista de señales desde la última recogida y
+/// las dependencias previas de los efectos (el commit
+/// anterior del doble).
+pub struct HydroSession {
+    config: Json
+    phase: HydroPhase
+    current_round: i64
+    time_left: Json
+    is_playing: bool
+    round_results: Vec<HydroRound>
+    saved_session_id: Option<str>
+    // Los refs del temporizador (EC y su tick).
+    timer_armed: bool
+    phase_start: Option<f64>
+    accumulated_ms: f64
+    target_sec: Json
+    seconds_in_phase: f64
+    last_warning: Option<f64>
+    last_milestone: Option<f64>
+    saved: bool
+    // La ligadura, la frontera y las señales.
+    history: ModuleHistory
+    events: HydroEvents
+    cues: Vec<Json>
+    // Las dependencias del commit anterior, por efecto.
+    fx_started: bool
+    fx_a_phase: i64
+    fx_a_playing: bool
+    fx_c_playing: bool
+    fx_c_phase: i64
+    fx_c_round: i64
+    fx_d_playing: bool
+    fx_d_phase: i64
+    fx_d_time_left: Json
+    fx_d_round: i64
+    fx_e_phase: i64
+    fx_e_results: Vec<HydroRound>
+    fx_e_config: Json
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes
+// ---------------------------------------------------------------------
+
+priv fn hs_phase_code(p: HydroPhase) -> i64 {
+    match p {
+        .Idle => 0
+        .Hot => 1
+        .Cold => 2
+        .Finished => 3
+        .Stats => 4
+    }
+}
+
+priv fn hs_phase_name(p: HydroPhase) -> str {
+    match p {
+        .Idle => "idle"
+        .Hot => "hot"
+        .Cold => "cold"
+        .Finished => "finished"
+        .Stats => "stats"
+    }
+}
+
+priv fn hs_is_active(p: HydroPhase) -> bool {
+    match p {
+        .Hot => true
+        .Cold => true
+        _ => false
+    }
+}
+
+// Un campo crudo de la config (las duraciones, el objetivo
+// y timeLeft viajan tal cual salen del loader, como en el
+// oráculo); el ausente viaja como null, que es lo que el
+// paso por JSON haría de un undefined.
+priv fn hs_field(config: Json, key: str) -> Json {
+    match json_get(config, key) {
+        .Some(v) => v
+        .None => Json.Null
+    }
+}
+
+// Number(campo) para la aritmética de la máquina: la
+// coerción Number() entera de L-06 sobre el valor crudo.
+priv fn hs_num(config: Json, key: str) -> f64 {
+    js_number_of_value(hs_field(config, key))
+}
+
+// El Math.max de JS: si un operando es NaN, el resultado
+// es NaN (el f64::max de Rust devolvería el otro operando
+// y rompería la paridad del timeLeft NaN).
+priv fn hs_js_max(a: f64, b: f64) -> f64 {
+    if a != a || b != b { return 0.0 / 0.0 }
+    if a > b { a } else { b }
+}
+
+// El Math.min de JS: el NaN se propaga igual.
+priv fn hs_js_min(a: f64, b: f64) -> f64 {
+    if a != a || b != b { return 0.0 / 0.0 }
+    if a < b { a } else { b }
+}
+
+// ¿Es el valor el número 0 de JS con igualdad estricta
+// (el timeLeft === 0 del efecto ED)? Solo un Num que vale
+// 0: la cadena "0", un -5 o un NaN no lo son.
+priv fn hs_is_zero(v: Json) -> bool {
+    match v {
+        Json.Num(n) => n == 0.0
+        _ => false
+    }
+}
+
+// El inicio de segmento VIVO: el oráculo lee phaseStartRef
+// con comprobaciones de veracidad de JS — el tick hace
+// `if (!phaseStartRef.current) return` y el pliegue de EC
+// hace `if (phaseStartRef.current)` —, así que una marca
+// de exactamente 0 (el performance.now() del arranque del
+// arnés) cuenta como «sin segmento»: el tick es un no-op y
+// el pliegue no pliega ni limpia la marca. El porte lo
+// modela con este predicado sobre el Option: .None y
+// .Some(0.0) son el mismo «sin segmento vivo».
+priv fn hs_live_start(s: HydroSession) -> Option<f64> {
+    match s.phase_start {
+        .Some(v) => if v != 0.0 { .Some(v) } else { .None }
+        .None => .None
+    }
+}
+
+// Registra una señal: [nombre, ...args] como Json, en el
+// orden en que la máquina la decide.
+priv fn hs_cue(mut s: HydroSession, name: str, move args: Vec<Json>) {
+    let cue: Vec<Json> = Vec.new()
+    cue.push(Json.Str(name.clone()))
+    for a in args {
+        cue.push(a.clone())
+    }
+    s.cues.push(Json.Arr(cue))
+}
+
+// La vibración del oráculo: vibrate(pattern) es
+// triggerHaptic('medium', pattern) del servicio de audio;
+// la decisión (el patrón) es salida de la máquina y se
+// registra como una señal más, tras la señal de audio que
+// la acompaña, que es el orden del fuente.
+priv fn hs_vibrate(mut s: HydroSession, pattern: Json) {
+    hs_cue(mut s, "triggerHaptic", [Json.Str("medium"), pattern.clone()])
+}
+
+priv fn hs_pattern(nums: Vec<f64>) -> Json {
+    let items: Vec<Json> = Vec.new()
+    for n in nums {
+        items.push(Json.Num(n))
+    }
+    Json.Arr(items)
+}
+
+// logPhaseDuration: busca la ronda en los resultados; si
+// consta, le pone el campo de la fase que termina (el otro
+// queda como estaba); si no, añade la entrada con el otro
+// campo a 0. Como el findIndex del oráculo: solo la
+// primera coincidencia.
+priv fn hs_log_phase(mut s: HydroSession, round: i64, is_hot: bool, duration: Json) {
+    let out: Vec<HydroRound> = Vec.new()
+    let found = false
+    for r in s.round_results {
+        if r.round == round && !found {
+            found = true
+            out.push(HydroRound {
+                round: r.round,
+                hot_duration: if is_hot { duration.clone() } else { r.hot_duration.clone() },
+                cold_duration: if is_hot { r.cold_duration.clone() } else { duration.clone() },
+            })
+        } else {
+            out.push(HydroRound {
+                round: r.round,
+                hot_duration: r.hot_duration.clone(),
+                cold_duration: r.cold_duration.clone(),
+            })
+        }
+    }
+    if !found {
+        out.push(HydroRound {
+            round,
+            hot_duration: if is_hot { duration.clone() } else { Json.Num(0.0) },
+            cold_duration: if is_hot { Json.Num(0.0) } else { duration.clone() },
+        })
+    }
+    s.round_results = out
+}
+
+priv fn hs_results_copy(v: Vec<HydroRound>) -> Vec<HydroRound> {
+    let out: Vec<HydroRound> = Vec.new()
+    for r in v {
+        out.push(HydroRound {
+            round: r.round,
+            hot_duration: r.hot_duration.clone(),
+            cold_duration: r.cold_duration.clone(),
+        })
+    }
+    out
+}
+
+priv fn hs_results_eq(a: Vec<HydroRound>, b: Vec<HydroRound>) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i].round != b[i].round { return false }
+        if !json_deep_eq(a[i].hot_duration, b[i].hot_duration) { return false }
+        if !json_deep_eq(a[i].cold_duration, b[i].cold_duration) { return false }
+        i += 1
+    }
+    true
+}
+
+// ---------------------------------------------------------------------
+// Construcción y foto
+// ---------------------------------------------------------------------
+
+/// Crea la máquina: la config inicial sale del loader de
+/// L-10 (el useState(loadHydroConfig) del montaje) y todo
+/// lo demás nace como en el hook — fase idle, ronda 1,
+/// timeLeft 0 y los refs a cero, con el objetivo como el
+/// número 0. Los efectos del montaje corren con la primera
+/// op (hydro_mount o la que sea): hasta entonces la máquina
+/// no ha despachado nada, como el hook antes del primer
+/// commit.
+pub fn hydro_session_new<B: StorageBackend>(b: B) -> HydroSession {
+    HydroSession {
+        config: load_hydro_config(b),
+        phase: .Idle,
+        current_round: 1,
+        time_left: Json.Num(0.0),
+        is_playing: false,
+        round_results: [],
+        saved_session_id: .None,
+        timer_armed: false,
+        phase_start: .None,
+        accumulated_ms: 0.0,
+        target_sec: Json.Num(0.0),
+        seconds_in_phase: 0.0,
+        last_warning: .None,
+        last_milestone: .None,
+        saved: false,
+        history: new_hydro_history(),
+        events: HydroEvents.new(),
+        cues: [],
+        fx_started: false,
+        fx_a_phase: -1,
+        fx_a_playing: false,
+        fx_c_playing: false,
+        fx_c_phase: -1,
+        fx_c_round: -1,
+        fx_d_playing: false,
+        fx_d_phase: -1,
+        fx_d_time_left: Json.Null,
+        fx_d_round: -1,
+        fx_e_phase: -1,
+        fx_e_results: [],
+        fx_e_config: Json.Null,
+    }
+}
+
+/// La foto del estado: los campos del return del hook, en
+/// su orden, con la config y timeLeft tal cual (la forma
+/// plana sale del json_stringify del que compare).
+pub fn hydro_snapshot(s: HydroSession) -> Json {
+    let results: Vec<Json> = Vec.new()
+    for r in s.round_results {
+        let fields: Vec<JsonField> = Vec.new()
+        fields.push(JsonField { key: "round", value: Json.Num(r.round.to_f64()) })
+        fields.push(JsonField { key: "hotDuration", value: r.hot_duration.clone() })
+        fields.push(JsonField { key: "coldDuration", value: r.cold_duration.clone() })
+        results.push(Json.Obj(fields))
+    }
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "config", value: s.config.clone() })
+    fields.push(JsonField { key: "phase", value: Json.Str(hs_phase_name(s.phase)) })
+    fields.push(JsonField { key: "currentRound", value: Json.Num(s.current_round.to_f64()) })
+    fields.push(JsonField { key: "timeLeft", value: s.time_left.clone() })
+    fields.push(JsonField { key: "isPlaying", value: Json.Bool(s.is_playing) })
+    fields.push(JsonField { key: "roundResults", value: Json.Arr(results) })
+    fields.push(JsonField {
+        key: "savedSessionId",
+        value: match s.saved_session_id {
+            .Some(id) => Json.Str(id.clone())
+            .None => Json.Null
+        },
+    })
+    Json.Obj(fields)
+}
+
+/// Recoge las señales decididas desde la última recogida
+/// (la lista queda vacía): es el registro por operación
+/// que los dorados fijan.
+pub fn hydro_take_cues(mut s: HydroSession) -> Vec<Json> {
+    std.mem.take(mut s.cues)
+}
+
+/// Los contadores de la frontera de eventos de la sesión.
+pub fn hydro_events(s: HydroSession) -> HydroEvents {
+    s.events
+}
+
+// ---------------------------------------------------------------------
+// Las piezas compartidas (la transición, el cierre y el
+// reset, que el fuente comparte entre callbacks y efectos).
+// ---------------------------------------------------------------------
+
+// finishSession: el cierre compartido (la transición al
+// agotar las rondas y finishEarly acaban aquí).
+priv fn hs_finish_session(mut s: HydroSession) {
+    s.timer_armed = false
+    s.is_playing = false
+    s.phase_start = .None
+    s.accumulated_ms = 0.0
+    hs_cue(mut s, "playCompletionFanfare", [hs_field(s.config, "volume")])
+    hs_vibrate(mut s, hs_pattern([500.0, 200.0, 500.0, 200.0, 1000.0]))
+    s.phase = .Finished
+}
+
+// transitionToNext: el corazón de la máquina (ED la llama
+// con completedNaturally=true; skipPhase, con false).
+priv fn hs_transition(mut s: HydroSession, perf: f64, natural: bool) {
+    s.timer_armed = false
+    let is_hot = s.phase is .Hot
+    let duration_logged = if natural {
+        s.target_sec.clone()
+    } else {
+        Json.Num(hs_js_min(js_number_of_value(s.target_sec), s.seconds_in_phase))
+    }
+    hs_log_phase(mut s, s.current_round, is_hot, duration_logged)
+    s.accumulated_ms = 0.0
+    s.last_warning = .None
+    s.last_milestone = .None
+    s.phase_start = .Some(perf)
+    s.seconds_in_phase = 0.0
+    if is_hot {
+        hs_cue(mut s, "playTransitionCue", [Json.Str("cold"), hs_field(s.config, "volume")])
+        hs_vibrate(mut s, hs_pattern([300.0, 100.0, 300.0]))
+        let cold = hs_field(s.config, "coldDuration")
+        s.phase = .Cold
+        s.time_left = cold.clone()
+        s.target_sec = cold
+    } else if s.current_round.to_f64() < hs_num(s.config, "rounds") {
+        hs_cue(mut s, "playTransitionCue", [Json.Str("hot"), hs_field(s.config, "volume")])
+        hs_vibrate(mut s, hs_pattern([300.0, 100.0, 300.0]))
+        s.current_round += 1
+        let hot = hs_field(s.config, "hotDuration")
+        if js_number_of_value(hot) > 0.0 {
+            s.phase = .Hot
+            s.time_left = hot.clone()
+            s.target_sec = hot
+        } else {
+            let cold = hs_field(s.config, "coldDuration")
+            s.phase = .Cold
+            s.time_left = cold.clone()
+            s.target_sec = cold
+        }
+    } else {
+        hs_finish_session(mut s)
+    }
+}
+
+// resetSession: la lista exacta de campos del oráculo —
+// los refs NO se tocan aquí (ni el acumulado, ni el
+// objetivo, ni los avisos): de eso se ocupan start y
+// stopSession por su cuenta, y EC pliega el segmento al
+// ver la fase salir de las activas.
+priv fn hs_do_reset(mut s: HydroSession) {
+    s.phase = .Idle
+    s.current_round = 1
+    s.time_left = Json.Num(0.0)
+    s.is_playing = false
+    s.round_results = []
+}
+
+// ---------------------------------------------------------------------
+// Los efectos, en orden de declaración, re-ejecutados por
+// dependencias tras cada acción o tick (el ciclo de commits
+// de la cáscara, reducido a su observable). EB (el registro
+// del listener del guardia) corre solo al montar y no tiene
+// observable: el guardia se conduce por su op.
+// ---------------------------------------------------------------------
+
+priv fn hs_run_effects<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    let force = !s.fx_started
+    s.fx_started = true
+    let pass: u64 = 0
+    let settled = false
+    while !settled {
+        let ran = false
+        let changed = false
+        let forced = force && pass == 0
+
+        // EA [phase, isPlaying]: el despacho
+        // 'zen-session-state'.
+        if forced || s.fx_a_phase != hs_phase_code(s.phase) || s.fx_a_playing != s.is_playing {
+            ran = true
+            s.fx_a_phase = hs_phase_code(s.phase)
+            s.fx_a_playing = s.is_playing
+            s.events.session_state += 1
+        }
+
+        // EC [isPlaying, phase, currentRound]: el
+        // temporizador. La limpieza desarma el intervalo
+        // antes de que el cuerpo decida; el cuerpo, si no
+        // está sonando una fase activa, PLIEGA el segmento
+        // vivo en el acumulador (la pausa).
+        if forced || s.fx_c_playing != s.is_playing || s.fx_c_phase != hs_phase_code(s.phase)
+            || s.fx_c_round != s.current_round {
+            ran = true
+            s.fx_c_playing = s.is_playing
+            s.fx_c_phase = hs_phase_code(s.phase)
+            s.fx_c_round = s.current_round
+            s.timer_armed = false
+            if s.is_playing && hs_is_active(s.phase) {
+                if js_number_of_value(s.target_sec) <= 0.0 {
+                    s.target_sec = hs_field(
+                        s.config,
+                        if s.phase is .Hot { "hotDuration" } else { "coldDuration" },
+                    )
+                }
+                s.phase_start = .Some(perf)
+                s.timer_armed = true
+            } else if hs_live_start(s) is .Some(st) {
+                // El pliegue de la pausa (con su comprobación
+                // de veracidad: una marca 0 no pliega ni se
+                // limpia, queda Some(0.0) como en el oráculo
+                // queda su 0).
+                s.accumulated_ms += perf - st
+                s.phase_start = .None
+            }
+        }
+
+        // ED [isPlaying, phase, timeLeft, transitionToNext]:
+        // el fin natural. La identidad de transitionToNext
+        // depende de currentRound: por eso la ronda va en
+        // las dependencias registradas.
+        if forced || s.fx_d_playing != s.is_playing || s.fx_d_phase != hs_phase_code(s.phase)
+            || !json_deep_eq(s.fx_d_time_left, s.time_left) || s.fx_d_round != s.current_round {
+            ran = true
+            s.fx_d_playing = s.is_playing
+            s.fx_d_phase = hs_phase_code(s.phase)
+            s.fx_d_time_left = s.time_left.clone()
+            s.fx_d_round = s.current_round
+            if s.is_playing && hs_is_active(s.phase) && hs_is_zero(s.time_left) {
+                hs_transition(mut s, perf, true)
+                changed = true
+            }
+        }
+
+        // EE [phase, roundResults, config]: el guardado al
+        // terminar y el desarme al pasar por idle.
+        if forced || s.fx_e_phase != hs_phase_code(s.phase)
+            || !hs_results_eq(s.fx_e_results, s.round_results)
+            || !json_deep_eq(s.fx_e_config, s.config) {
+            ran = true
+            s.fx_e_phase = hs_phase_code(s.phase)
+            s.fx_e_results = hs_results_copy(s.round_results)
+            s.fx_e_config = s.config.clone()
+            if s.phase is .Finished && !s.saved {
+                s.saved = true
+                let total_cold = Json.Num(0.0)
+                let total_time = Json.Num(0.0)
+                for r in s.round_results {
+                    total_cold = cfg_js_add(.Some(total_cold), .Some(r.cold_duration.clone()))
+                    total_time = cfg_js_add(.Some(total_time), .Some(r.hot_duration.clone()))
+                    total_time = cfg_js_add(.Some(total_time), .Some(r.cold_duration.clone()))
+                }
+                let rounds_value = if s.round_results.len() > 0 {
+                    Json.Num(s.round_results.len().to_f64())
+                } else {
+                    hs_field(s.config, "rounds")
+                }
+                let fields: Vec<JsonField> = Vec.new()
+                fields.push(JsonField { key: "rounds", value: rounds_value })
+                fields.push(JsonField { key: "hotDuration", value: hs_field(s.config, "hotDuration") })
+                fields.push(JsonField { key: "coldDuration", value: hs_field(s.config, "coldDuration") })
+                fields.push(JsonField { key: "totalColdTime", value: total_cold })
+                fields.push(JsonField { key: "totalTime", value: total_time })
+                fields.push(JsonField { key: "tempUnit", value: Json.Str("C") })
+                fields.push(JsonField { key: "sensations", value: Json.Arr([]) })
+                let syncs_before = s.history.sync_count
+                let h = std.mem.replace(mut s.history, new_hydro_history())
+                let id = history_add(mut h, mut b, Json.Obj(fields), now_ms)
+                let syncs = h.sync_count - syncs_before
+                s.history = h
+                s.events.subapp_sync += syncs
+                s.events.zen_sync += syncs
+                if s.saved_session_id != .Some(id.clone()) {
+                    s.saved_session_id = .Some(id)
+                    changed = true
+                }
+            }
+            if s.phase is .Idle {
+                s.saved = false
+                if s.saved_session_id is .Some(_) {
+                    s.saved_session_id = .None
+                    changed = true
+                }
+            }
+        }
+
+        if !ran && !changed { settled = true }
+        pass += 1
+        if pass > 100 { settled = true }
+    }
+}
+
+// ---------------------------------------------------------------------
+// El tick (el cuerpo del intervalo; la op lo dispara a la
+// marca inyectada si el temporizador está armado, y el
+// settle posterior hace el resto — incluido el fin natural
+// vía ED, que NO vive aquí).
+// ---------------------------------------------------------------------
+
+priv fn hs_tick_body(mut s: HydroSession, perf: f64) {
+    // El `if (!phaseStartRef.current) return` del oráculo:
+    // sin segmento vivo (o con la marca en 0) el disparo no
+    // mueve nada, ni siquiera secondsInPhase.
+    let start = match hs_live_start(s) {
+        .Some(v) => v
+        .None => return
+    }
+    let current_ms = s.accumulated_ms + (perf - start)
+    let elapsed_sec = (current_ms / 1000.0).floor()
+    let remaining = hs_js_max(0.0, js_number_of_value(s.target_sec) - elapsed_sec)
+    s.seconds_in_phase = hs_js_min(js_number_of_value(s.target_sec), elapsed_sec)
+    s.time_left = Json.Num(remaining)
+    // El hito de frío (la cadencia de 60 s de la QA 1.1.2):
+    // solo en cold, en el segundo exacto del minuto, una
+    // vez por segundo de hito y con remaining > 5.
+    let milestone_due = match s.last_milestone {
+        .None => true
+        .Some(m) => elapsed_sec != m
+    }
+    if s.phase is .Cold && elapsed_sec > 0.0 && elapsed_sec % 60.0 == 0.0 && milestone_due
+        && remaining > 5.0 {
+        s.last_milestone = .Some(elapsed_sec)
+        hs_cue(
+            mut s,
+            "playWaterMilestoneCue",
+            [hs_field(s.config, "volume"), Json.Num(elapsed_sec)],
+        )
+        hs_vibrate(mut s, hs_pattern([150.0, 100.0, 250.0]))
+    }
+    // El aviso de cuenta atrás: remaining 5..1, una vez por
+    // valor (un salto pita solo el valor en que cae).
+    let warning_due = match s.last_warning {
+        .None => true
+        .Some(w) => remaining != w
+    }
+    if remaining <= 5.0 && remaining > 0.0 && warning_due {
+        s.last_warning = .Some(remaining)
+        hs_cue(
+            mut s,
+            "playCountdownBeep",
+            [hs_field(s.config, "volume"), Json.Num(remaining)],
+        )
+        hs_vibrate(mut s, Json.Num(100.0))
+    }
+}
+
+// ---------------------------------------------------------------------
+// Las operaciones (la superficie que la cáscara — y los
+// dorados — conducen: cada una mueve su estado y asienta
+// los efectos a la marca de la op).
+// ---------------------------------------------------------------------
+
+/// El montaje: el primer settle (los efectos corren todos
+/// una vez; el observable es el despacho de EA).
+pub fn hydro_mount<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// start: recarga la config del almacén, aplica
+/// resetSession y encima abre la sesión (isPlaying, ronda
+/// 1, refs de fase a cero y la fase inicial por la duración
+/// caliente cruda; ni el flag saved ni el último aviso de
+/// la sesión anterior sobreviven — el aviso sí se resetea
+/// aquí, a diferencia de stopSession —).
+pub fn hydro_start<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    s.config = load_hydro_config(b)
+    hs_do_reset(mut s)
+    s.is_playing = true
+    s.current_round = 1
+    s.seconds_in_phase = 0.0
+    s.accumulated_ms = 0.0
+    s.last_warning = .None
+    s.last_milestone = .None
+    let hot = hs_field(s.config, "hotDuration")
+    let initial_hot = js_number_of_value(hot) > 0.0
+    let initial = if initial_hot { hot } else { hs_field(s.config, "coldDuration") }
+    s.target_sec = initial.clone()
+    s.phase = if initial_hot { .Hot } else { .Cold }
+    s.time_left = initial
+    s.phase_start = .Some(perf)
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// Un disparo del intervalo a la marca perf: corre el
+/// cuerpo del tick si el temporizador está armado (si no,
+/// la op no mueve nada) y después los efectos asientan.
+pub fn hydro_tick<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    if s.timer_armed {
+        hs_tick_body(mut s, perf)
+    }
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// togglePlaying: voltea la reproducción (la pausa pliega
+/// el segmento en EC; la reanudación abre otro).
+pub fn hydro_toggle_playing<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    s.is_playing = !s.is_playing
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// El guardia con {pause}: fija la reproducción al valor
+/// dado — pausar siempre; reanudar solo en fase activa —.
+pub fn hydro_guard_pause<B: StorageBackend>(
+    mut s: HydroSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    pause: bool,
+) {
+    if pause {
+        s.is_playing = false
+    } else if hs_is_active(s.phase) {
+        s.is_playing = true
+    }
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// El guardia con {exit}: el resetSession entero.
+pub fn hydro_guard_exit<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    hs_do_reset(mut s)
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// resetSession, la acción expuesta.
+pub fn hydro_reset<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    hs_do_reset(mut s)
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// stopSession: para el temporizador, limpia los refs de
+/// fase (el último hito sí; el último aviso NO, como el
+/// fuente) y aplica resetSession.
+pub fn hydro_stop<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    s.timer_armed = false
+    s.is_playing = false
+    s.phase_start = .None
+    s.accumulated_ms = 0.0
+    s.target_sec = Json.Num(0.0)
+    s.seconds_in_phase = 0.0
+    s.last_milestone = .None
+    hs_do_reset(mut s)
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// skipPhase: la transición con completedNaturally=false,
+/// desde la fase que sea (el callback crudo no la mira).
+pub fn hydro_skip<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    hs_transition(mut s, perf, false)
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// finishEarly: registra la fase en curso si su duración
+/// medida es > 0 y cierra con finishSession, desde la fase
+/// que sea (fuera de hot/cold no registra, pero el cierre
+/// corre igual).
+pub fn hydro_finish_early<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    if hs_is_active(s.phase) {
+        let duration_logged = hs_js_min(js_number_of_value(s.target_sec), s.seconds_in_phase)
+        if duration_logged > 0.0 {
+            hs_log_phase(mut s, s.current_round, s.phase is .Hot, Json.Num(duration_logged))
+        }
+    }
+    hs_finish_session(mut s)
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// showStats: fase stats desde donde sea.
+pub fn hydro_show_stats<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    s.phase = .Stats
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}
+
+/// hideStats: vuelta a idle (con el desarme de EE).
+pub fn hydro_hide_stats<B: StorageBackend>(mut s: HydroSession, mut b: B, perf: f64, now_ms: i64) {
+    s.phase = .Idle
+    hs_run_effects(mut s, mut b, perf, now_ms)
+}

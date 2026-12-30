@@ -599,6 +599,52 @@
  * HistoryFault) y portFinal es la foto que el PORTE debe
  * dejar.
  *
+ * Modo "hydrosession" (campo "mode": "hydrosession", pieza
+ * S-02): la pieza es la máquina de estados de
+ * src/components/hydro/useHydroSession.ts en COMPOSICIÓN
+ * REAL sobre config.ts (loadHydroConfig), history.ts
+ * (addHydroSession) y lo que arrastran (historyStore,
+ * storage, streak, translations, lib/format), traídos por
+ * extra_files. La cáscara se reduce como en
+ * breathingsession (el mismo doble de React con slots, el
+ * mismo mock registrable, los dos relojes inyectados por
+ * op), con las diferencias del motor, que son la pieza:
+ * - El temporizador es UN setInterval de 200 ms, no rAF:
+ *   la op "tick" dispara el callback registrado a la marca
+ *   "perf" de la op; el cuerpo deriva el transcurrido de
+ *   marcas (acumulado + (perf − inicio)), nunca cuenta
+ *   disparos, y timeLeft solo se mueve en los disparos.
+ * - El fin natural de la fase NO lo decide el tick: lo
+ *   decide el efecto que observa timeLeft === 0 tras el
+ *   asentamiento, así que la cascada de duraciones cero
+ *   sale de los propios efectos del oráculo al asentar.
+ * - El audio (services/zenAudioService) se intercepta
+ *   igual, pero el stub devuelve una promesa resuelta:
+ *   vibrate() del hook hace triggerHaptic(...).catch(...),
+ *   y las decisiones de háptica (triggerHaptic con su
+ *   patrón) se registran como señales más, en su orden.
+ * - window cuenta 'zen-session-state', 'subapp-sync' y
+ *   'zen-sync' (los demás contadores del formato quedan a
+ *   cero: este motor no toca el store) y captura el
+ *   listener del guardia 'zen-pause-session' para la op
+ *   "guard".
+ * El fichero de casos declara escenarios {name, seed,
+ * faults, deviation, ops}: la primera op registrada es el
+ * montaje y las demás son start / tick / togglePlaying /
+ * guard {pause|exit} / skip / finishEarly / stop / reset /
+ * showStats / hideStats, cada una con su perf y su now. El
+ * dorado guarda, POR OPERACIÓN, la foto del estado (config
+ * en forma plana y los 6 campos restantes en el orden del
+ * return), la lista de señales [nombre, ...args], los
+ * contadores de eventos, el REGISTRO de escrituras
+ * efectivas y, al final, la foto ordenada del almacén. Si
+ * una op LANZA en el oráculo, el resultado registrado es
+ * {threw: <nombre>} con lo producido hasta el lanzamiento
+ * y el escenario termina ahí. DESVIACIONES: el mismo
+ * formato que en breathingsession ({finding, note,
+ * portOps, portFinal} declarado en el caso y copiado al
+ * dorado).
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -3655,6 +3701,384 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`breathingsession: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "hydrosession": la máquina de estados de
+// useHydroSession (ver la cabecera). El mismo andamiaje que
+// breathingsession — doble de React con slots, dos relojes
+// inyectados, audio interceptado, mock registrable, ventana
+// contadora — con el intervalo en el lugar del rAF y el
+// stub de audio devolviendo promesas (triggerHaptic).
+// ---------------------------------------------------------------------
+if (spec.mode === 'hydrosession') {
+  const HS_RUNNER_CJS = `
+const fs = require('node:fs');
+const Module = require('node:module');
+// El mock registrable del modo store, espejado: setItem
+// coacciona con String() y su fallo es QuotaExceededError;
+// fallos por clave en get/set/remove y el de set de un solo
+// intento; el registro anota solo las escrituras EFECTIVAS.
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+// Se instala ANTES de cargar los módulos: el storage.ts del
+// oráculo migra claves al importarse y construye su backend
+// contra el localStorage presente.
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+// --- La frontera de audio: las DECISIONES de señal son
+// salidas de la máquina; su renderización, cáscara. El
+// módulo real se intercepta y cada llamada queda registrada
+// con sus argumentos. El stub devuelve una promesa resuelta
+// porque vibrate() del hook hace triggerHaptic(...).catch():
+// sin promesa, el propio doble rompería el hook.
+let cueLog = [];
+const audioStub = new Proxy({}, {
+  get: (t, prop) => {
+    if (typeof prop !== 'string') return undefined;
+    return (...args) => { cueLog.push([prop, ...args]); return Promise.resolve(); };
+  },
+});
+// --- El doble de React: slots de hook con la semántica que
+// la máquina observa (setters con bail-out Object.is,
+// identidad de useCallback por dependencias, efectos con
+// limpieza y re-ejecución por dependencias). El cuerpo del
+// hook REAL se re-ejecuta en cada render; las acciones que
+// las ops invocan son las del último render, como en la UI.
+let slots = [];
+let hookIndex = 0;
+let latest = null;
+let renderDirty = false;
+const depsEqual = (a, b) =>
+  Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+  a.every((v, i) => Object.is(v, b[i]));
+const fakeReact = {
+  useState: (init) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'state', value: typeof init === 'function' ? init() : init };
+      slots[idx] = slot;
+    }
+    const set = (v) => {
+      const nv = typeof v === 'function' ? v(slot.value) : v;
+      if (!Object.is(nv, slot.value)) {
+        slot.value = nv;
+        renderDirty = true;
+      }
+    };
+    return [slot.value, set];
+  },
+  useRef: (init) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'ref', current: init };
+      slots[idx] = slot;
+    }
+    return slot;
+  },
+  useCallback: (fn, deps) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot || !depsEqual(slot.deps, deps)) {
+      slot = { kind: 'callback', deps, fn };
+      slots[idx] = slot;
+    }
+    return slot.fn;
+  },
+  useEffect: (fn, deps) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'effect', deps: undefined, cleanup: null, nextFn: null, nextDeps: undefined };
+      slots[idx] = slot;
+    }
+    slot.nextFn = fn;
+    slot.nextDeps = deps;
+  },
+};
+const origLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === 'react') return fakeReact;
+  if (request.endsWith('zenAudioService')) return audioStub;
+  return origLoad.call(this, request, parent, isMain);
+};
+const mod = require(process.argv[2]);
+const storageMod = require(process.argv[3]);
+const spec = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+if (typeof mod.useHydroSession !== 'function') {
+  console.error('falta useHydroSession (¿cambió el oráculo?)');
+  process.exit(1);
+}
+// Los dos relojes: Date congelado (el "now" de la op) y
+// performance.now() (el "perf" de la op, el monotónico del
+// que el bucle deriva todo por marcas).
+const RealDate = Date;
+let frozenMs = 0;
+class FrozenDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [frozenMs])); }
+  static now() { return frozenMs; }
+}
+globalThis.Date = FrozenDate;
+let perfNow = 0;
+globalThis.performance = { now: () => perfNow };
+// El intervalo controlado: el hook arma UNO vía
+// window.setInterval y lo desarma con el clearInterval
+// global; la op "tick" dispara el callback registrado, una
+// vez, a la marca de la op — el cuerpo deriva de marcas,
+// así que la cadencia real de 200 ms no es observable —.
+let intervalCb = null;
+const fakeSetInterval = (cb, _ms) => { intervalCb = cb; return 1; };
+const fakeClearInterval = (_id) => { intervalCb = null; };
+globalThis.setInterval = fakeSetInterval;
+globalThis.clearInterval = fakeClearInterval;
+// La ventana: despachos contados por nombre, el intervalo y
+// el listener del guardia capturado para la op "guard".
+let eventCounts = {};
+let listeners = {};
+globalThis.CustomEvent = class {
+  constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; }
+};
+globalThis.window = {
+  dispatchEvent: (e) => {
+    if (e && e.type) eventCounts[e.type] = (eventCounts[e.type] || 0) + 1;
+    return true;
+  },
+  addEventListener: (type, fn) => { listeners[type] = fn; },
+  removeEventListener: (type) => { delete listeners[type]; },
+  setInterval: fakeSetInterval,
+  clearInterval: fakeClearInterval,
+};
+function render() {
+  hookIndex = 0;
+  latest = mod.useHydroSession();
+}
+function flushEffects() {
+  for (const slot of slots) {
+    if (!slot || slot.kind !== 'effect') continue;
+    if (slot.deps === undefined || !depsEqual(slot.deps, slot.nextDeps)) {
+      if (slot.cleanup) {
+        const c = slot.cleanup;
+        slot.cleanup = null;
+        c();
+      }
+      slot.deps = slot.nextDeps;
+      const cl = slot.nextFn();
+      slot.cleanup = typeof cl === 'function' ? cl : null;
+    }
+  }
+}
+// Asentar: render + efectos hasta que ningún setter mueva
+// nada, como el ciclo de commits de React.
+function settle() {
+  let guard = 0;
+  do {
+    renderDirty = false;
+    render();
+    flushEffects();
+    guard += 1;
+    if (guard > 100) {
+      console.error('el settle no converge');
+      process.exit(1);
+    }
+  } while (renderDirty);
+}
+function resetHook() {
+  slots = [];
+  latest = null;
+  renderDirty = false;
+  intervalCb = null;
+  listeners = {};
+}
+// La foto del estado devuelto: los campos del return del
+// hook, en su orden, con la config en forma plana (el paso
+// por JSON deja caer los undefined, como el stringify que
+// la UI acabaría viendo; un timeLeft NaN sale null).
+function snapshot() {
+  const r = latest;
+  return JSON.parse(JSON.stringify({
+    config: r.config,
+    phase: r.phase,
+    currentRound: r.currentRound,
+    timeLeft: r.timeLeft,
+    isPlaying: r.isPlaying,
+    roundResults: r.roundResults,
+    savedSessionId: r.savedSessionId,
+  }));
+}
+function runOp(op) {
+  if (op.now !== undefined) frozenMs = op.now;
+  if (op.perf !== undefined) perfNow = op.perf;
+  currentMock.log = [];
+  eventCounts = {};
+  cueLog = [];
+  let threw = null;
+  try {
+    switch (op.op) {
+      case 'mount':
+        break;
+      case 'start':
+        latest.start();
+        break;
+      case 'tick': {
+        const cb = intervalCb;
+        if (cb) cb();
+        break;
+      }
+      case 'togglePlaying':
+        latest.togglePlaying();
+        break;
+      case 'guard': {
+        const fn = listeners['zen-pause-session'];
+        if (!fn) {
+          console.error('la op guard llegó sin listener del guardia registrado');
+          process.exit(1);
+        }
+        fn(new CustomEvent('zen-pause-session', {
+          detail: op.exit ? { exit: true } : { pause: !!op.pause },
+        }));
+        break;
+      }
+      case 'skip':
+        latest.skipPhase();
+        break;
+      case 'finishEarly':
+        latest.finishEarly();
+        break;
+      case 'stop':
+        latest.stopSession();
+        break;
+      case 'reset':
+        latest.resetSession();
+        break;
+      case 'showStats':
+        latest.showStats();
+        break;
+      case 'hideStats':
+        latest.hideStats();
+        break;
+      default:
+        console.error('op desconocida: ' + op.op);
+        process.exit(1);
+    }
+    settle();
+  } catch (e) {
+    threw = (e && e.name) || 'Error';
+    // Tras el lanzamiento la cáscara real quedaría rota; el
+    // dorado registra la foto de los slots tal cual quedó
+    // (un render más, sin efectos) y el escenario termina.
+    try { render(); } catch { /* ni el render sale: queda el último */ }
+  }
+  const events = {
+    'zen-session-state': eventCounts['zen-session-state'] || 0,
+    'subapp-sync': eventCounts['subapp-sync'] || 0,
+    'zen-sync': eventCounts['zen-sync'] || 0,
+    'zen-badge-unlocked': eventCounts['zen-badge-unlocked'] || 0,
+    'zen-store-update': eventCounts['zen-store-update'] || 0,
+  };
+  return {
+    ...op,
+    result: threw !== null ? { threw } : snapshot(),
+    cues: cueLog.map((c) => [...c]),
+    events,
+    writes: currentMock.log.map((w) => [...w]),
+  };
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  // Calentamiento: absorbe la sonda '__zen_probe__' de la
+  // fachada, como en el modo store, y limpia el registro.
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  resetHook();
+  const mountOp = { op: 'mount', perf: sc.perf || 0, now: sc.now !== undefined ? sc.now : 0 };
+  const ops = [mountOp, ...(sc.ops || [])].map((op) => runOp(op));
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    // El bloque de desviación declarado en el caso viaja
+    // copiado al dorado, como en modulehistory.
+    ...(sc.deviation ? { deviation: sc.deviation } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: [...mock.map.entries()],
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedSession = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const storageEmitted = path.join(
+    path.dirname(emittedSession),
+    '..',
+    '..',
+    'platform',
+    'storage.js',
+  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-hs-'));
+  const runnerPath = path.join(dir, 'hs-runner.cjs');
+  fs.writeFileSync(runnerPath, HS_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedSession, storageEmitted, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'hydrosession',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo hydrosession: TS real del oráculo en composición — useHydroSession sobre config/history/historyStore/storage/streak/translations — en proceso hijo con TZ fijada; la cáscara reducida a un doble de React con slots y efectos por dependencias, dos relojes inyectados por op — performance.now() para el bucle por marcas y Date congelado —, el intervalo reducido a disparos de la op tick, el audio interceptado como registrador de señales con promesas y la ventana como contadora de eventos con el listener del guardia capturado; mock registrable con inyección de fallos)',
+    tz,
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`hydrosession: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

@@ -223,6 +223,44 @@
  * generador de tests afirma contra él, marcado como desviación
  * declarada, en vez de contra el "out" del oráculo.
  *
+ * Modo "badges" (campo "mode": "badges", pieza L-08): la pieza
+ * es computeStoreStreak, evaluateBadges y
+ * evaluateAndPersistBadges de src/services/zenStore.ts, sobre el
+ * store Json ya saneado por L-06. La evaluación corre en un
+ * proceso hijo con TZ fijada a la del fichero de casos (la del
+ * porte: Europe/Madrid), como en los modos streak y sanitize:
+ * computeStoreStreak agrupa por día civil LOCAL vía el Date
+ * real. El reloj se congela con la subclase FrozenDate del modo
+ * history (Date.now() y new Date() sin argumentos devuelven el
+ * "now" del escenario): es el instante que el oráculo lee para
+ * unlockedAt y para anclar la racha. La frontera del evento
+ * 'zen-badge-unlocked' se cuenta con stubs de window y
+ * CustomEvent, como la de history cuenta 'subapp-sync'. El
+ * store entra como TEXTO ("storeText") analizado con el
+ * JSON.parse real en el hijo (un 1e999 del caso es el Infinity
+ * real) y sale como JSON.stringify del store mutado: la FORMA
+ * PLANA, que fija también el orden de campos — al desbloquear,
+ * unlockedAt se añade al final del objeto insignia si no
+ * estaba, o se sustituye en su posición si estaba —. Tres
+ * clases de escenario: "evaluate" {streak, now} -> {changed,
+ * storeText}; "streak" {now} -> {streak}; "persist" {streak?
+ * (ausente = la calcula el oráculo), now, seed?, faults?:
+ * claves cuyo setItem lanza QuotaExceededError} -> {changed,
+ * storeText, final (los pares del mock en orden), events}. En
+ * "persist" cada escenario instala un mock nuevo y llama a
+ * __resetStorageBackend() del storage real, como en history.
+ *
+ * DESVIACIONES: un escenario puede traer el bloque
+ * "deviation" {finding, note, portOut} — declarado a mano en
+ * el fichero de casos, que es donde la desviación se decide y
+ * se revisa — y viaja copiado al dorado. portOut es el
+ * resultado que el PORTE debe dar: el generador de tests
+ * afirma contra él, marcado como desviación declarada, en vez
+ * de contra el "out" del oráculo, que queda registrado en el
+ * dorado como la otra mitad de la divergencia (el patrón de
+ * L-05/L-06; en esta pieza solo los escenarios "streak" lo
+ * usan).
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -1215,6 +1253,130 @@ process.stdout.write(JSON.stringify(groups));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const total = Object.values(goldens.groups).reduce((n, g) => n + g.length, 0);
   console.log(`sanitize: ${total} casos (TZ=${tz}) -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "badges": insignias y racha del store (L-08). Ver la
+// cabecera: evaluación en proceso hijo con TZ fijada y reloj
+// congelado; el store viaja como texto y sale como forma plana.
+// ---------------------------------------------------------------------
+if (spec.mode === 'badges') {
+  const BADGES_RUNNER_CJS = `
+const fs = require('node:fs');
+// El módulo de storage del oráculo migra claves al importarse:
+// se instala un mock como localStorage global antes de cargar
+// nada (como en los modos history y sanitize). El mock inyecta
+// fallos de set por clave (QuotaExceededError), los que pide el
+// escenario de persistencia con backend que falla.
+class BadgesMock {
+  constructor(failSet) {
+    this.map = new Map();
+    this.failSet = new Set(failSet || []);
+  }
+  getItem(k) { return this.map.has(k) ? this.map.get(k) : null; }
+  setItem(k, v) {
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+  }
+  removeItem(k) { this.map.delete(k); }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+globalThis.localStorage = new BadgesMock([]);
+const mod = require(process.argv[2]);
+const storageMod = require(process.argv[3]);
+const spec = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+for (const n of ['computeStoreStreak', 'evaluateBadges', 'evaluateAndPersistBadges']) {
+  if (typeof mod[n] !== 'function') { console.error('falta ' + n + ' (¿cambió el oráculo?)'); process.exit(1); }
+}
+// Reloj congelado: la subclase del modo history. Date.now() es
+// el unlockedAt de evaluateBadges y new Date() sin argumentos
+// ancla la racha de computeStreaks; ambos leen el "now" del
+// escenario.
+const RealDate = Date;
+let frozenMs = 0;
+class FrozenDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [frozenMs])); }
+  static now() { return frozenMs; }
+}
+globalThis.Date = FrozenDate;
+// Frontera de eventos: se cuentan los despachos de
+// 'zen-badge-unlocked' (evaluateAndPersistBadges despacha uno
+// por llamada con cambio, con el array de insignias en el
+// detalle; el detalle es dato del store y no se graba).
+let badgeEvents = 0;
+globalThis.CustomEvent = class {
+  constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; }
+};
+globalThis.window = {
+  dispatchEvent: (e) => { if (e && e.type === 'zen-badge-unlocked') badgeEvents += 1; return true; },
+};
+const out = spec.scenarios.map((sc) => {
+  frozenMs = sc.now;
+  const store = JSON.parse(sc.storeText);
+  if (sc.kind === 'evaluate') {
+    const changed = mod.evaluateBadges(store, sc.streak);
+    return { name: sc.name, kind: sc.kind, storeText: sc.storeText, streak: sc.streak, now: sc.now,
+      ...(sc.deviation ? { deviation: sc.deviation } : {}),
+      out: { changed, storeText: JSON.stringify(store) } };
+  }
+  if (sc.kind === 'streak') {
+    return { name: sc.name, kind: sc.kind, storeText: sc.storeText, now: sc.now,
+      ...(sc.deviation ? { deviation: sc.deviation } : {}),
+      out: { streak: mod.computeStoreStreak(store) } };
+  }
+  if (sc.kind === 'persist') {
+    const mock = new BadgesMock(sc.faults || []);
+    for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+    globalThis.localStorage = mock;
+    storageMod.__resetStorageBackend();
+    badgeEvents = 0;
+    const changed = 'streak' in sc
+      ? mod.evaluateAndPersistBadges(store, sc.streak)
+      : mod.evaluateAndPersistBadges(store);
+    return { name: sc.name, kind: sc.kind, storeText: sc.storeText, now: sc.now,
+      ...('streak' in sc ? { streak: sc.streak } : {}),
+      ...(sc.seed ? { seed: sc.seed } : {}),
+      ...(sc.faults ? { faults: sc.faults } : {}),
+      ...(sc.deviation ? { deviation: sc.deviation } : {}),
+      out: { changed, storeText: JSON.stringify(store), final: [...mock.map.entries()], events: badgeEvents } };
+  }
+  console.error('clase de escenario badges desconocida: ' + sc.kind);
+  process.exit(1);
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedBadges = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const storageEmitted = path.join(path.dirname(emittedBadges), '..', 'platform', 'storage.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-badges-'));
+  const runnerPath = path.join(dir, 'badges-runner.cjs');
+  fs.writeFileSync(runnerPath, BADGES_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedBadges, storageEmitted, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'badges',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo badges: TS real del oráculo en proceso hijo con TZ fijada y reloj congelado; persistencia contra mock con inyección de fallos y frontera de eventos contada)',
+    tz,
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  console.log(`badges: ${goldens.scenarios.length} escenarios (TZ=${tz}) -> ${outPath}`);
   process.exit(0);
 }
 

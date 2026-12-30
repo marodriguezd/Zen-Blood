@@ -3,7 +3,7 @@
   "mode": "streak",
   "source": "src/services/streak.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "ad22e55afbc225a7141f4ee077364b7a29f4c592",
+  "oracle_sha": "87a5efff2645fe2e7cfbb4907188141ac06b0197",
   "generated_by": "harness/gen-goldens.mjs (modo streak: TS real del oráculo en proceso hijo con TZ fijada)",
   "tz": "Europe/Madrid",
   "cases": [

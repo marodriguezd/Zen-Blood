@@ -14,7 +14,7 @@ El orden es **lógica primero**: motor de sesión y funciones puras, pieza a pie
 
 ## Oráculo
 
-- Zen publicado: `marodriguezd/Zen`, fijado para los dorados en el commit `ad22e55afbc225a7141f4ee077364b7a29f4c592`. El generador de dorados verifica este pin contra el HEAD real del oráculo y se niega a generar si no coincide (ver «PIN DEL ORÁCULO» en `harness/gen-goldens.mjs`).
+- Zen publicado: `marodriguezd/Zen`, fijado para los dorados en el commit `1212aae2e69f69e7f6aa92bfec65bab6e2e9a8e7`. El generador de dorados verifica este pin contra el HEAD real del oráculo y se niega a generar si no coincide (ver «PIN DEL ORÁCULO» en `harness/gen-goldens.mjs`).
 - Si el oráculo avanza, los dorados se regeneran y el cambio se registra.
 
 ## Toolchain

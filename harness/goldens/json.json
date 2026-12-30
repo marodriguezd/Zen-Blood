@@ -2,7 +2,7 @@
   "fn": "json",
   "mode": "json",
   "oracle": "marodriguezd/Zen (runtime: Node/V8, JSON.parse/JSON.stringify reales)",
-  "oracle_sha": "ad22e55afbc225a7141f4ee077364b7a29f4c592",
+  "oracle_sha": "87a5efff2645fe2e7cfbb4907188141ac06b0197",
   "generated_by": "harness/gen-goldens.mjs (modo json: JSON real de Node)",
   "canonical_form": "objetos con claves ordenadas (UTF-16), sin espacios; números como JSON.stringify",
   "roundtrip": [

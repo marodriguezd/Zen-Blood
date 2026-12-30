@@ -126,6 +126,58 @@
  * resultado de un getJson se guarda por su forma canónica (la
  * definición de la casa, arriba).
  *
+ * Modo "history" (campo "mode": "history", pieza L-05): la pieza
+ * es la factoría createModuleHistory de src/platform/
+ * historyStore.ts, ejecutada en COMPOSICIÓN REAL sobre el
+ * storage.ts del oráculo (extra_files lo trae; la fachada
+ * platformStorage es la de L-04, que aplana los fallos del
+ * backend a bool/null y nunca lanza). Es una pieza CON ESTADO y
+ * CON RELOJ: el fichero de casos declara escenarios {name, key,
+ * app, seed, seedSeries, faults, ops}. La evaluación instala un
+ * MockStorage con inyección de fallos por clave (get/set/remove;
+ * "setOnce" falla solo el primer intento de set de la clave) como
+ * localStorage global, un Date congelado (subclase cuyo now() y
+ * cuyo constructor sin argumentos devuelven el ms fijado por la
+ * operación) y una frontera de eventos mínima (window.
+ * dispatchEvent cuenta las llamadas a dispatchSync por su evento
+ * 'subapp-sync', uno por llamada; CustomEvent es un portador de
+ * type/detail). Entre escenarios se instala un mock nuevo y se
+ * llama a __resetStorageBackend() del módulo de storage real.
+ * Las ops son load / add {sessionText, now} / update {id,
+ * updatesText} / remove {id} / clear / dispatch; el dorado guarda
+ * por op su resultado (la id de add; la forma canónica del array
+ * en load; null en el resto) y el nº de dispatchSync que la op
+ * disparó, más el estado final ordenado del almacén. Si una op
+ * LANZA en el oráculo (el TypeError de update/remove al leer
+ * `s.id` de una entrada null), el resultado registrado es
+ * {threw: <nombre del error>} con los despachos que la op llegó
+ * a hacer (ninguno: el lanzamiento precede a save). Las
+ * sesiones y los updates viajan como TEXTO JSON (sessionText /
+ * updatesText) analizado con el JSON.parse real, como en el modo
+ * storage. "seedSeries": {count} siembra la clave del escenario
+ * con un array de `count` entradas {"id":"s<i>","date":<ISO
+ * fijo>,"n":<i>} generado por el propio arnés (la serie expandida
+ * es lo que el dorado guarda como seed): es la siembra de los
+ * escenarios del tope de 500, que escrita a mano sería ilegible.
+ * "seedDeep": {depth, before, after} siembra la clave con el
+ * array [...before, deep, ...after], donde deep es la entrada
+ * {"id":"deep","date":<ISO fijo>,"v":<1 anidado en `depth`
+ * arrays>} construida por el propio arnés: es la siembra de los
+ * escenarios de anidamiento profundo (la ventana del MAX_DEPTH
+ * de L-01 y la degradación vía JSON.stringify), que escrita a
+ * mano sería imposible.
+ * DESVIACIONES (campo "deviation" del escenario, con
+ * {finding, note, portOps, portFinal}): el dorado registra el
+ * comportamiento del ORÁCULO como siempre (ops y final), y el
+ * bloque de desviación — declarado a mano en el fichero de
+ * casos, que es donde la desviación se decide y se revisa —
+ * viaja copiado al dorado con las referencias "@seed" de
+ * portFinal resueltas al raw exacto sembrado en la clave del
+ * escenario. portOps es paralelo a ops (mismo formato de
+ * resultado y de despachos) y portFinal es la foto de estado
+ * que el PORTE debe dejar: el generador de tests afirma contra
+ * ellos, marcados como desviación, en vez de contra el oráculo.
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -667,6 +719,268 @@ if (spec.mode === 'storage') {
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`storage: ${scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "history": la factoría de historiales por módulo (L-05)
+// en composición real sobre storage.ts. Ver la cabecera: estado,
+// reloj congelado y frontera de eventos contada.
+// ---------------------------------------------------------------------
+if (spec.mode === 'history') {
+  // La forma canónica de la casa (la misma definición que los
+  // modos json/storage aplican dentro de sus bloques).
+  function canonicalJson(v) {
+    if (v === null) return 'null';
+    if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+    switch (typeof v) {
+      case 'number':
+      case 'boolean':
+        return JSON.stringify(v);
+      case 'string':
+        return JSON.stringify(v);
+      case 'object': {
+        const keys = Object.keys(v).sort();
+        return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
+      }
+      default:
+        throw new Error(`valor no JSON: ${typeof v}`);
+    }
+  }
+
+  // Reloj congelado: una subclase de Date cuyo now() y cuyo
+  // constructor sin argumentos devuelven el ms fijado; con
+  // argumentos se comporta como el Date real. historyStore solo
+  // usa Date.now() y new Date().toISOString(), así que esto
+  // fija ambos sin tocar el fuente.
+  const RealDate = Date;
+  let frozenMs = 0;
+  class FrozenDate extends RealDate {
+    constructor(...args) {
+      super(...(args.length ? args : [frozenMs]));
+    }
+    static now() {
+      return frozenMs;
+    }
+  }
+  globalThis.Date = FrozenDate;
+
+  // Frontera de eventos: dispatchSync emite dos eventos por
+  // llamada ('subapp-sync' con el detalle y 'zen-sync'); se
+  // cuentan las llamadas por su 'subapp-sync', una por llamada.
+  let syncCalls = 0;
+  globalThis.CustomEvent = class {
+    constructor(type, opts) {
+      this.type = type;
+      this.detail = opts && opts.detail;
+    }
+  };
+  globalThis.window = {
+    dispatchEvent: (e) => {
+      if (e && e.type === 'subapp-sync') syncCalls += 1;
+      return true;
+    },
+  };
+
+  // El MockStorage de la composición: el de la Tier 5 (setItem
+  // coacciona con String() y su fallo es QuotaExceededError),
+  // extendido con fallos por clave en get/remove y con el fallo
+  // de set de un solo intento (setOnce) que pide el escenario de
+  // «falla solo la primera vez».
+  class HistoryMock {
+    constructor(faults) {
+      this.map = new Map();
+      this.failGet = new Set(faults.get || []);
+      this.failSet = new Set(faults.set || []);
+      this.failRemove = new Set(faults.remove || []);
+      this.failSetOnce = new Set(faults.setOnce || []);
+    }
+    getItem(k) {
+      if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+      return this.map.has(k) ? this.map.get(k) : null;
+    }
+    setItem(k, v) {
+      if (this.failSetOnce.has(k)) {
+        this.failSetOnce.delete(k);
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      if (this.failSet.has(k)) {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      this.map.set(String(k), String(v));
+    }
+    removeItem(k) {
+      if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+      this.map.delete(k);
+    }
+    clear() {
+      this.map.clear();
+    }
+    key(i) {
+      return [...this.map.keys()][i] ?? null;
+    }
+    get length() {
+      return this.map.size;
+    }
+  }
+
+  const emittedHistory = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const storageMod = require(path.join(path.dirname(emittedHistory), 'storage.js'));
+  const historyMod = require(emittedHistory);
+  if (typeof historyMod.createModuleHistory !== 'function') {
+    console.error('el oráculo no exporta createModuleHistory desde historyStore.ts');
+    process.exit(1);
+  }
+
+  function expandSeed(sc) {
+    const seed = [];
+    if (sc.seedSeries) {
+      const entries = [];
+      for (let i = 0; i < sc.seedSeries.count; i++) {
+        entries.push({ id: `s${i}`, date: '2024-01-01T00:00:00.000Z', n: i });
+      }
+      seed.push([sc.key, JSON.stringify(entries)]);
+    }
+    if (sc.seedDeep) {
+      // El raw se construye como TEXTO, no con JSON.stringify de
+      // un objeto anidado: a estas profundidades el propio
+      // stringify lanzaría RangeError al sembrar (es justo el
+      // fenómeno que el escenario mide dentro de persist).
+      const deepText =
+        `{"id":"deep","date":"2024-01-01T00:00:00.000Z","v":` +
+        '['.repeat(sc.seedDeep.depth) +
+        '1' +
+        ']'.repeat(sc.seedDeep.depth) +
+        '}';
+      const parts = [
+        ...(sc.seedDeep.before || []).map((e) => JSON.stringify(e)),
+        deepText,
+        ...(sc.seedDeep.after || []).map((e) => JSON.stringify(e)),
+      ];
+      seed.push([sc.key, `[${parts.join(',')}]`]);
+    }
+    for (const pair of sc.seed || []) seed.push(pair);
+    return seed;
+  }
+
+  function runScenario(sc) {
+    const faults = sc.faults || {};
+    const mock = new HistoryMock(faults);
+    const seed = expandSeed(sc);
+    for (const [k, v] of seed) mock.map.set(k, v);
+    globalThis.localStorage = mock;
+    storageMod.__resetStorageBackend();
+    const hist = historyMod.createModuleHistory(sc.key, sc.app);
+    const ops = (sc.ops || []).map((op) => {
+      const before = syncCalls;
+      const rec = { op: op.op };
+      if (op.op === 'add') {
+        rec.sessionText = op.sessionText;
+        rec.now = op.now;
+      }
+      if (op.op === 'update') {
+        rec.id = op.id;
+        rec.updatesText = op.updatesText;
+      }
+      if (op.op === 'remove') rec.id = op.id;
+      try {
+        switch (op.op) {
+          case 'load': {
+            const v = hist.load();
+            rec.result = { canon: canonicalJson(v) };
+            break;
+          }
+          case 'add': {
+            frozenMs = op.now;
+            rec.result = hist.add(JSON.parse(op.sessionText));
+            break;
+          }
+          case 'update': {
+            hist.update(op.id, JSON.parse(op.updatesText));
+            rec.result = null;
+            break;
+          }
+          case 'remove': {
+            hist.remove(op.id);
+            rec.result = null;
+            break;
+          }
+          case 'clear': {
+            hist.clear();
+            rec.result = null;
+            break;
+          }
+          case 'dispatch': {
+            hist.dispatchSync();
+            rec.result = null;
+            break;
+          }
+          default:
+            throw new Error(`op de history desconocida: ${op.op}`);
+        }
+      } catch (e) {
+        // El lanzamiento ES el resultado de la op (el TypeError
+        // de update/remove sobre una entrada null): se registra
+        // con el nombre del error y los despachos hechos hasta
+        // él, y el escenario sigue con el estado que quedó.
+        rec.result = { threw: (e && e.name) || 'Error' };
+      }
+      rec.dispatches = syncCalls - before;
+      return rec;
+    });
+    const bloodFaults = {
+      get: faults.get || [],
+      set: faults.set || [],
+      remove: faults.remove || [],
+      setOnce: faults.setOnce || [],
+    };
+    const hasFaults =
+      bloodFaults.get.length + bloodFaults.set.length + bloodFaults.remove.length + bloodFaults.setOnce.length > 0;
+    // El bloque de desviación declarado en el caso viaja al
+    // dorado con las referencias "@seed" de portFinal resueltas
+    // al raw exacto sembrado en la clave del escenario, para que
+    // el dorado sea autocontenido.
+    let deviation;
+    if (sc.deviation) {
+      const seedRaw = (seed.find(([k]) => k === sc.key) || [])[1];
+      deviation = {
+        finding: sc.deviation.finding,
+        note: sc.deviation.note,
+        portOps: sc.deviation.portOps,
+        portFinal: (sc.deviation.portFinal || []).map(([k, v]) => [k, v === '@seed' ? seedRaw : v]),
+      };
+    }
+    return {
+      name: sc.name,
+      key: sc.key,
+      app: sc.app,
+      ...(hasFaults ? { faults: bloodFaults } : {}),
+      ...(deviation ? { deviation } : {}),
+      seed,
+      ops,
+      final: [...mock.map.entries()],
+    };
+  }
+
+  const scenarios = spec.scenarios.map(runScenario);
+  const goldens = {
+    fn: spec.fn,
+    mode: 'history',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo history: TS real del oráculo en composición — historyStore sobre storage.ts — contra MockStorage con inyección de fallos, reloj congelado y frontera de eventos contada)',
+    scenarios,
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`history: ${scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

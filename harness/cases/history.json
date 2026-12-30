@@ -1,0 +1,864 @@
+{
+  "fn": "history",
+  "mode": "history",
+  "source": "src/platform/historyStore.ts",
+  "extra_files": [
+    "src/platform/storage.ts"
+  ],
+  "scenarios": [
+    {
+      "name": "add sobre vacío: orden de campos, id y date del reloj inyectado",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "ops": [
+        {
+          "op": "load"
+        },
+        {
+          "op": "add",
+          "sessionText": "{\"tag\":\"primera\",\"n\":1}",
+          "now": 1700000000000
+        },
+        {
+          "op": "add",
+          "sessionText": "{\"n\":2}",
+          "now": 1700000001000
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "add sobre historial existente: lo nuevo va primero",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"a\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1},{\"id\":\"b\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":2}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"n\":3}",
+          "now": 1700000002000
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "tope 500: con 500 sembradas el add deja 500 y cae la última",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seedSeries": {
+        "count": 500
+      },
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"n\":9999}",
+          "now": 1700000003000
+        }
+      ]
+    },
+    {
+      "name": "tope 500: con 499 sembradas el add deja las 500",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seedSeries": {
+        "count": 499
+      },
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"n\":9999}",
+          "now": 1700000003000
+        }
+      ]
+    },
+    {
+      "name": "tope 500: con 501 sembradas el add recorta a 500",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seedSeries": {
+        "count": 501
+      },
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"n\":9999}",
+          "now": 1700000003000
+        }
+      ]
+    },
+    {
+      "name": "update: merge con orden de claves, e id ausente que persiste y despacha igual",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"u1\",\"date\":\"2024-03-01T00:00:00.000Z\",\"a\":1,\"b\":2},{\"id\":\"u2\",\"date\":\"2024-03-02T00:00:00.000Z\",\"a\":9}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "update",
+          "id": "u1",
+          "updatesText": "{\"b\":20,\"c\":30}"
+        },
+        {
+          "op": "update",
+          "id": "ausente",
+          "updatesText": "{\"x\":1}"
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "remove existente y ausente, y clear",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"r1\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1},{\"id\":\"r2\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":2},{\"id\":\"r3\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":3}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "remove",
+          "id": "r2"
+        },
+        {
+          "op": "remove",
+          "id": "ausente"
+        },
+        {
+          "op": "load"
+        },
+        {
+          "op": "clear"
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "load corrupto: cuarentena con el raw exacto y add que recupera",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "{roto"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        },
+        {
+          "op": "load"
+        },
+        {
+          "op": "add",
+          "sessionText": "{\"n\":1}",
+          "now": 1700000004000
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "load no-array: un objeto va a cuarentena",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "{\"a\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "load no-array: un número va a cuarentena",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "42"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "load no-array: el raw null va a cuarentena",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "null"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "load con raw vacío: [] y sin cuarentena",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          ""
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "load: un array con basura pasa tal cual, sin cuarentena",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"x\",\"date\":\"d\"},42,\"s\",[1],{\"sin_id\":true}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        },
+        {
+          "op": "update",
+          "id": "x",
+          "updatesText": "{\"ok\":true}"
+        },
+        {
+          "op": "remove",
+          "id": "x"
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "load: un array con un null pasa tal cual en load",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[null,{\"id\":\"a\",\"date\":\"d\"}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "cuarentena ocupada: no se sobrescribe",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "{roto"
+        ],
+        [
+          "zen_breathing_history_quarantine",
+          "previo"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "cuarentena con cadena vacía: se sobrescribe",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "{roto"
+        ],
+        [
+          "zen_breathing_history_quarantine",
+          ""
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "ids duplicados por reloj congelado: update toca ambas y remove borra ambas",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"tag\":\"uno\"}",
+          "now": 1700000005000
+        },
+        {
+          "op": "add",
+          "sessionText": "{\"tag\":\"dos\"}",
+          "now": 1700000005000
+        },
+        {
+          "op": "update",
+          "id": "1700000005000",
+          "updatesText": "{\"flag\":true}"
+        },
+        {
+          "op": "load"
+        },
+        {
+          "op": "remove",
+          "id": "1700000005000"
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "persistencia: el backend falla siempre en set y no se escribe nada (la degradación no existe en la composición)",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "faults": {
+        "set": [
+          "zen_breathing_history"
+        ]
+      },
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"p1\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1},{\"id\":\"p2\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":2},{\"id\":\"p3\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":3}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"n\":99}",
+          "now": 1700000006000
+        },
+        {
+          "op": "update",
+          "id": "p1",
+          "updatesText": "{\"n\":5}"
+        },
+        {
+          "op": "remove",
+          "id": "p2"
+        },
+        {
+          "op": "clear"
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "persistencia: falla solo la primera vez y lo no persistido se pierde",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "faults": {
+        "setOnce": [
+          "zen_breathing_history"
+        ]
+      },
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"f1\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1},{\"id\":\"f2\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":2}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"tag\":\"A\"}",
+          "now": 1700000007000
+        },
+        {
+          "op": "add",
+          "sessionText": "{\"tag\":\"B\"}",
+          "now": 1700000008000
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "persistencia: el set de la cuarentena falla y load sigue devolviendo []",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "faults": {
+        "set": [
+          "zen_breathing_history_quarantine"
+        ]
+      },
+      "seed": [
+        [
+          "zen_breathing_history",
+          "{roto"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        },
+        {
+          "op": "load"
+        },
+        {
+          "op": "add",
+          "sessionText": "{\"n\":1}",
+          "now": 1700000009000
+        }
+      ]
+    },
+    {
+      "name": "load con get que falla: [] sin cuarentena, y el add trata el historial como vacío",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "faults": {
+        "get": [
+          "zen_breathing_history"
+        ]
+      },
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"g1\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        },
+        {
+          "op": "add",
+          "sessionText": "{\"n\":7}",
+          "now": 1700000010000
+        }
+      ]
+    },
+    {
+      "name": "la lectura de la cuarentena falla: la cuarentena se sobrescribe",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "faults": {
+        "get": [
+          "zen_breathing_history_quarantine"
+        ]
+      },
+      "seed": [
+        [
+          "zen_breathing_history",
+          "{roto"
+        ],
+        [
+          "zen_breathing_history_quarantine",
+          "previo"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "dispatch explícito despacha y load no despacha",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "ops": [
+        {
+          "op": "dispatch"
+        },
+        {
+          "op": "load"
+        },
+        {
+          "op": "dispatch"
+        }
+      ]
+    },
+    {
+      "name": "date ISO en bordes: época, negativos, fin de día y años expandidos",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{}",
+          "now": 0
+        },
+        {
+          "op": "add",
+          "sessionText": "{}",
+          "now": -1
+        },
+        {
+          "op": "add",
+          "sessionText": "{}",
+          "now": -86400000
+        },
+        {
+          "op": "add",
+          "sessionText": "{}",
+          "now": 86399999
+        },
+        {
+          "op": "add",
+          "sessionText": "{}",
+          "now": 1700000000123
+        },
+        {
+          "op": "add",
+          "sessionText": "{}",
+          "now": 253402300800000
+        },
+        {
+          "op": "add",
+          "sessionText": "{}",
+          "now": -62167219200000
+        },
+        {
+          "op": "add",
+          "sessionText": "{}",
+          "now": -62198755200000
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "la factoría es por clave: otra clave y otra app quedan aisladas",
+      "key": "zen_hydro_history",
+      "app": "hydro",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"vecina\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"n\":1}",
+          "now": 1700000011000
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "null en el historial: update y remove lanzan TypeError y no persiste ni despacha",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[null,{\"id\":\"a\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "update",
+          "id": "a",
+          "updatesText": "{\"n\":2}"
+        },
+        {
+          "op": "remove",
+          "id": "a"
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "null tras la coincidencia: update y remove lanzan igual al llegar al null",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"a\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1},null]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "update",
+          "id": "a",
+          "updatesText": "{\"n\":2}"
+        },
+        {
+          "op": "remove",
+          "id": "a"
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "null en el historial: add no lee ids y persiste con el null dentro",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[null,{\"id\":\"a\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"n\":7}",
+          "now": 1700000012000
+        },
+        {
+          "op": "load"
+        }
+      ]
+    },
+    {
+      "name": "desviación F1: anidamiento 5000 en la mitad descartada — el oráculo degrada y persiste la mitad; el porte cuarentena",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seedDeep": {
+        "depth": 5000,
+        "before": [
+          {
+            "id": "x",
+            "date": "2024-01-01T00:00:00.000Z",
+            "n": 1
+          }
+        ],
+        "after": [
+          {
+            "id": "y",
+            "date": "2024-01-01T00:00:00.000Z",
+            "n": 2
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"tag\":\"nueva\"}",
+          "now": 1700000012000
+        },
+        {
+          "op": "load"
+        }
+      ],
+      "deviation": {
+        "finding": "F1",
+        "note": "El oráculo carga el raw (JSON.parse acepta 5000 niveles), el stringify de persist lanza RangeError y la degradación persiste la mitad más reciente [nueva, x]. El porte no carga el raw (MAX_DEPTH 512 de L-01): lo cuarentena, add persiste solo la entrada nueva y load la devuelve.",
+        "portOps": [
+          {
+            "result": "1700000012000",
+            "dispatches": 1
+          },
+          {
+            "result": {
+              "canon": "[{\"date\":\"2023-11-14T22:13:32.000Z\",\"id\":\"1700000012000\",\"tag\":\"nueva\"}]"
+            },
+            "dispatches": 0
+          }
+        ],
+        "portFinal": [
+          [
+            "zen_breathing_history",
+            "[{\"tag\":\"nueva\",\"id\":\"1700000012000\",\"date\":\"2023-11-14T22:13:32.000Z\"}]"
+          ],
+          [
+            "zen_breathing_history_quarantine",
+            "@seed"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "desviación F1: anidamiento 5000 en la mitad retenida — el oráculo no escribe nada; el porte cuarentena y persiste la entrada",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seedDeep": {
+        "depth": 5000,
+        "before": [],
+        "after": [
+          {
+            "id": "x",
+            "date": "2024-01-01T00:00:00.000Z",
+            "n": 1
+          },
+          {
+            "id": "y",
+            "date": "2024-01-01T00:00:00.000Z",
+            "n": 2
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "add",
+          "sessionText": "{\"tag\":\"nueva\"}",
+          "now": 1700000014000
+        }
+      ],
+      "deviation": {
+        "finding": "F1",
+        "note": "El oráculo carga el raw, el stringify de persist lanza y el de la mitad retenida [nueva, deep] también: no escribe nada y el estado queda intacto (despacha igual). El porte cuarentena el raw y add persiste solo la entrada nueva.",
+        "portOps": [
+          {
+            "result": "1700000014000",
+            "dispatches": 1
+          }
+        ],
+        "portFinal": [
+          [
+            "zen_breathing_history",
+            "[{\"tag\":\"nueva\",\"id\":\"1700000014000\",\"date\":\"2023-11-14T22:13:34.000Z\"}]"
+          ],
+          [
+            "zen_breathing_history_quarantine",
+            "@seed"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "desviación F5: anidamiento 600 en load — el oráculo carga tal cual; el porte cuarentena",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seedDeep": {
+        "depth": 600,
+        "before": [],
+        "after": []
+      },
+      "ops": [
+        {
+          "op": "load"
+        }
+      ],
+      "deviation": {
+        "finding": "F5",
+        "note": "La ventana 513…4456 del MAX_DEPTH de L-01: el oráculo carga el raw de 600 niveles tal cual y no escribe nada; el porte lo trata como corrupto: cuarentena con el raw exacto y load devuelve [].",
+        "portOps": [
+          {
+            "result": {
+              "canon": "[]"
+            },
+            "dispatches": 0
+          }
+        ],
+        "portFinal": [
+          [
+            "zen_breathing_history",
+            "@seed"
+          ],
+          [
+            "zen_breathing_history_quarantine",
+            "@seed"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "desviación F3: spread de índices con updates y sesión cadena — el oráculo crea claves de índice; el porte los trata como sin campos",
+      "key": "zen_breathing_history",
+      "app": "breathing",
+      "seed": [
+        [
+          "zen_breathing_history",
+          "[{\"id\":\"a\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "update",
+          "id": "a",
+          "updatesText": "\"xy\""
+        },
+        {
+          "op": "add",
+          "sessionText": "\"ab\"",
+          "now": 1700000013000
+        },
+        {
+          "op": "load"
+        }
+      ],
+      "deviation": {
+        "finding": "F3",
+        "note": "El spread de JS sobre la cadena \"xy\" produce las claves de índice {\"0\":\"x\",\"1\":\"y\"} en update, y el de \"ab\" las suyas en la entrada de add. El porte trata las sesiones/updates no-objeto como sin campos: update no toca la entrada y la entrada de add lleva solo id y date.",
+        "portOps": [
+          {
+            "result": null,
+            "dispatches": 1
+          },
+          {
+            "result": "1700000013000",
+            "dispatches": 1
+          },
+          {
+            "result": {
+              "canon": "[{\"date\":\"2023-11-14T22:13:33.000Z\",\"id\":\"1700000013000\"},{\"date\":\"2024-01-01T00:00:00.000Z\",\"id\":\"a\",\"n\":1}]"
+            },
+            "dispatches": 0
+          }
+        ],
+        "portFinal": [
+          [
+            "zen_breathing_history",
+            "[{\"id\":\"1700000013000\",\"date\":\"2023-11-14T22:13:33.000Z\"},{\"id\":\"a\",\"date\":\"2024-01-01T00:00:00.000Z\",\"n\":1}]"
+          ]
+        ]
+      }
+    }
+  ]
+}

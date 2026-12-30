@@ -53,6 +53,37 @@
  * (pares {a, b}), strip[] e invalid[]; los dorados guardan, por
  * caso, la forma canónica y la forma plana definidas abajo.
  *
+ * Modo "streak" (campo "mode": "streak", pieza L-03): la pieza es
+ * el algoritmo de racha de días civiles de src/services/streak.ts
+ * (computeStreaks + civilDayNumber), cuya salida depende de la
+ * zona horaria local. El fichero de casos declara "tz" (la del
+ * porte: Europe/Madrid), "civil_export" y casos con {note, dates,
+ * now}: cada fecha es una cadena ISO local sin sufijo (se analiza
+ * como hora local bajo esa TZ, como en la Tier 6 del oráculo) o
+ * un objeto {"ms": n} para instantes que una cadena no puede
+ * expresar (la segunda 02:30 del día de otoño, p. ej.). TODA la
+ * evaluación corre en un proceso hijo de Node con TZ fijada a la
+ * declarada — el proceso padre no toca un solo Date — y el dorado
+ * guarda por cada fecha (y por el «ahora») el registro
+ * {ms, off, day}: el instante en ms, su offset local en minutos
+ * en ese instante (-getTimezoneOffset(), con el signo de
+ * «local = UTC + off») y el civilDayNumber del oráculo; una fecha
+ * inválida (Invalid Date) se guarda con los tres campos a null.
+ * Dos matices con ms crudo {"ms": n} (crítica de L-03): si el ms
+ * es finito pero cae fuera del rango de Date, el registro
+ * conserva el ms declarado con off 0 y day null — el lado Blood
+ * debe filtrarlo por la cota de rango, no por NaN —; y si el ms
+ * es fraccionario, el registro lo lleva tal cual, con el día y
+ * el offset del Date real (que ya aplicó TimeClip): el lado
+ * Blood reproduce el truncado hacia cero. Un tercer registro con
+ * day null y el offset real es el Date válido cuyo día local
+ * re-codificado cae fuera del rango (el mínimo en zonas de
+ * offset negativo): civilDayNumber da NaN y el registro lo trae
+ * tal cual, con su ms y su offset de verdad.
+ * El lado Blood consume {ms, off} tal cual: nunca re-deriva la
+ * zona, porque Blood no tiene base TZ — la cáscara futura aporta
+ * el offset por instante, igual que aporta el reloj.
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -80,7 +111,7 @@ const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspa
 // Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
 // declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
 // real del árbol, verificado abajo con git; si no, no se genera.
-const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '18d921f74225dd1e3f795ee952ca303a2d7a42d2';
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || 'ad22e55afbc225a7141f4ee077364b7a29f4c592';
 let oracleHead = null;
 try {
   oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
@@ -294,6 +325,86 @@ if (spec.mode === 'json') {
     `json: ${goldens.roundtrip.length} roundtrip, ${goldens.deep_eq.length} deep_eq, ` +
       `${goldens.strip.length} strip, ${goldens.invalid.length} invalid -> ${outPath}`,
   );
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "streak": racha de días civiles (L-03). La evaluación entera
+// corre en un proceso hijo con TZ fijada (ver la cabecera): el
+// padre solo transpila el TS real y recoge los registros.
+// ---------------------------------------------------------------------
+if (spec.mode === 'streak') {
+  const STREAK_RUNNER_CJS = `
+const fs = require('node:fs');
+const mod = require(process.argv[2]);
+const spec = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const compute = mod[spec.export];
+const civil = mod[spec.civil_export];
+if (typeof compute !== 'function' || typeof civil !== 'function') {
+  console.error('el oráculo no exporta ' + spec.export + ' / ' + spec.civil_export);
+  process.exit(1);
+}
+const toDate = (d) => (typeof d === 'string' ? new Date(d) : new Date(d.ms));
+// El ms crudo declarado en un caso {"ms": n}, si lo hay (ver rec).
+const rawMs = (d) =>
+  d !== null && typeof d === 'object' && typeof d.ms === 'number' ? d.ms : null;
+const rec = (orig, d) => {
+  const t = d.getTime();
+  const raw = rawMs(orig);
+  if (!Number.isFinite(t)) {
+    // Invalid Date del oráculo. Si la entrada era un ms crudo
+    // finito (fuera del rango de Date), el registro conserva el
+    // ms declarado con off 0 y day null: el lado Blood debe
+    // filtrarlo por la cota de rango, no por NaN (F1 de la
+    // crítica de L-03). Si no, los tres campos van a null y el
+    // test lo pasa como instante NaN.
+    if (raw !== null && Number.isFinite(raw)) return { ms: raw, off: 0, day: null };
+    return { ms: null, off: null, day: null };
+  }
+  // Con ms crudo declarado, el registro lleva el ms TAL CUAL:
+  // conserva la fracción que TimeClip truncó al construir el
+  // Date, y el día y el offset son los del Date real — el lado
+  // Blood reproduce el truncado (F2 de la crítica). Sin ms
+  // crudo, el registro lleva el getTime() del Date.
+  return { ms: raw !== null ? raw : t, off: -d.getTimezoneOffset(), day: civil(d) };
+};
+const out = spec.cases.map((c) => {
+  const rawDates = c.dates || [];
+  const dates = rawDates.map(toDate);
+  const now = toDate(c.now);
+  const r = compute(dates, now);
+  return {
+    note: c.note || null,
+    dates: dates.map((d, i) => rec(rawDates[i], d)),
+    now: rec(c.now, now),
+    out: { current: r.currentStreak, longest: r.longestStreak },
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedStreak = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-streak-'));
+  const runnerPath = path.join(dir, 'streak-runner.cjs');
+  fs.writeFileSync(runnerPath, STREAK_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedStreak, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'streak',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo streak: TS real del oráculo en proceso hijo con TZ fijada)',
+    tz,
+    cases: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  console.log(`streak: ${goldens.cases.length} casos (TZ=${tz}) -> ${outPath}`);
   process.exit(0);
 }
 

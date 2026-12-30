@@ -3,7 +3,7 @@
   "mode": "history",
   "source": "src/platform/historyStore.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "87a5efff2645fe2e7cfbb4907188141ac06b0197",
+  "oracle_sha": "360d9613584fa6d575ef74fef45bf673361a8008",
   "generated_by": "harness/gen-goldens.mjs (modo history: TS real del oráculo en composición — historyStore sobre storage.ts — contra MockStorage con inyección de fallos, reloj congelado y frontera de eventos contada)",
   "scenarios": [
     {

@@ -1,0 +1,1114 @@
+/// Persistencia del store unificado (pieza L-07): la región de
+/// persistencia de src/services/zenStore.ts del oráculo — el
+/// acceso crudo con cuarentena (quarantineRaw / readRawJson /
+/// readRawArray), la persistencia atómica con rollback
+/// (captureRawValues / restoreRawValues / persistAtomically),
+/// la carga con migración y reconciliación desde las claves
+/// legacy (loadWimHofStore), los record/update de los tres
+/// historiales, los días de reto y el reset. Es la pieza de
+/// COMPOSICIÓN del loop: enhebra la fachada de L-04, el saneado
+/// de L-06 y las insignias de L-08 sobre el backend inyectado.
+///
+/// REPRESENTACIÓN Y ENHEBRADO (F3 de la crítica de L-08): el
+/// store es el Json de L-01/L-06 y los valores de Blood son
+/// propios — no hay aliasing como en JS —, así que cada
+/// función recibe el store y DEVUELVE el store resultante, y
+/// cada record/update enhebra el que devuelve
+/// evaluate_and_persist_badges antes de seguir: en el oráculo
+/// la escritura del store dentro de evaluateAndPersistBadges
+/// persiste el MISMO objeto que el record acaba de mutar, y
+/// aquí la secuencia de escrituras y su contenido salen de los
+/// dorados, no de la intuición.
+///
+/// EL RELOJ Y LA ZONA SE INYECTAN: `now_ms` es el instante que
+/// el oráculo lee con Date.now() (el completedAt de
+/// updateChallengeDay y, vía L-08, el unlockedAt y el ancla de
+/// la racha); `offset_at` (segundos, el de L-06) alimenta el
+/// parseDateMs del saneado al cargar; `offset_min_at`
+/// (minutos, el de L-03/L-08) alimenta la racha de las
+/// insignias. La cáscara futura aporta reloj y zona, como en
+/// las piezas anteriores.
+///
+/// LOS EVENTOS SON FRONTERA (StoreEvents): el oráculo despacha
+/// 'zen-badge-unlocked' desde evaluateAndPersistBadges y el
+/// par 'zen-sync' + 'zen-store-update' desde
+/// broadcastStoreUpdate. Aquí se cuentan por nombre en un
+/// struct que viaja por parámetro, el patrón de L-05/L-08; la
+/// cáscara futura conectará los contadores a su bus.
+///
+/// EL try/catch DE loadWimHofStore: en el oráculo envuelve
+/// TODA la carga y devuelve emptyStore() ante cualquier
+/// excepción, sin persistir nada más. Qué caminos de ese catch
+/// quedan en el porte:
+/// - El JSON.parse corrupto NO llega al catch: readRawJson lo
+///   captura él mismo y cuarentena (modelado tal cual).
+/// - Las lecturas/escrituras del backend nunca lanzan a través
+///   de la fachada de L-04 (aplanan a null/false/silencio),
+///   igual que en el oráculo.
+/// - Sobre datos ya analizados, normalize y el saneado son
+///   totales en ambos lados: ninguna forma de dato produce un
+///   lanzamiento en el porte, y en el oráculo los únicos
+///   lanzamientos alcanzables dentro de la carga son los
+///   límites del motor ante anidamiento patológico — el
+///   JSON.parse que acepta lo que el JSON.stringify de la
+///   comparación de reparación rechaza (RangeError medido
+///   desde 4457 niveles en la crítica de L-05) —. En el porte
+///   ese raw ni siquiera analiza: el parser de L-01 tiene
+///   MAX_DEPTH 512 y read_raw_json lo manda a cuarentena y a
+///   la vía legacy. Es la MISMA desviación declarada de
+///   L-01/L-05, aquí fijada a nivel de store con su escenario
+///   de desviación (un campo extra anidado a 600 niveles: el
+///   oráculo repara y devuelve el store normalizado; el porte
+///   cuarentena el raw y construye desde legacy).
+/// - evaluateBadges del oráculo SÍ lanza TypeError ante
+///   entradas null/no-objeto dentro de badges, challengeDays
+///   o los historiales (F2 de L-08), pero a esa altura de la
+///   carga el store ya es el normalizado de L-06 — registros
+///   siempre objetos —, así que ese camino no es alcanzable
+///   desde load; las lecturas defensivas de L-08 cubren el
+///   resto. Conclusión: ningún camino del catch necesita
+///   modelarse como «catch» en el porte; el único observable
+///   divergente es el del anidamiento, declarado arriba.
+///
+/// LAS SESIONES DE record* NO SE SANEAN: recordBreathingSession
+/// y sus hermanas hacen unshift de la sesión TAL CUAL llega
+/// (el saneado ocurre en la siguiente carga, que normaliza lo
+/// persistido); los dorados lo fijan con una sesión cruda con
+/// campos extra y tipos imposibles que entra verbatim en la
+/// escritura y sale saneada tras un load. Las sesiones son
+/// objetos por el contrato tipado del oráculo; una sesión que
+/// no sea objeto queda fuera de contrato (el oráculo lanzaría
+/// dentro de evaluateBadges/computeStoreStreak tras haber
+/// escrito el store; el porte lee defensivamente, como L-08).
+///
+/// persistAtomically Y LAS PRIMITIVAS DE ROLLBACK: el grafo de
+/// llamadas real del oráculo (verificado en el fuente) dice
+/// que persistAtomically lo llama SOLO restorePreviousStore
+/// (pieza L-09, backup) y que captureRawValues/restoreRawValues
+/// los usa además el import a mano. Las tres primitivas se
+/// portan AQUÍ, con sus dorados, porque son persistencia pura
+/// y L-09 las compondrá; restorePreviousStore y el import
+/// quedan enteros para L-09, y con ellos toLegacyBubbleRecord/
+/// toLegacyHydroRecord, que solo import y restore usan (ni
+/// load ni record* los tocan: verificado en el fuente).
+namespace zenblood
+
+// Las claves del store unificado (STORAGE_KEYS del oráculo;
+// zen_wimhof_store y zen_badges ya tienen constante en
+// badges.blood para su escritura, aquí van todas las de la
+// pieza con prefijo propio).
+priv const LS_STORE_KEY: str = "zen_wimhof_store"
+priv const LS_BUBBLE_KEY: str = "bubbleBreathingHistory"
+priv const LS_HYDRO_KEY: str = "hydrocicleHistory"
+priv const LS_PUSHUP_KEY: str = "zen_pushup_history"
+priv const LS_CHALLENGE_KEY: str = "zen_challenge_days"
+priv const LS_BADGES_KEY: str = "zen_badges"
+
+// ---------------------------------------------------------------------
+// La frontera de eventos del store
+// ---------------------------------------------------------------------
+
+/// Los contadores de la frontera de eventos de esta pieza:
+/// badge_unlocked cuenta los 'zen-badge-unlocked' que despacha
+/// evaluate_and_persist_badges (vía el BadgeEvents de L-08);
+/// sync y store_update cuentan el par que broadcastStoreUpdate
+/// despacha cuando una operación termina en ok.
+@derive(Copy)
+pub struct StoreEvents {
+    badge_unlocked: u64
+    sync: u64
+    store_update: u64
+}
+
+/// Unos contadores a cero.
+pub fn StoreEvents.new() -> StoreEvents {
+    StoreEvents { badge_unlocked: 0, sync: 0, store_update: 0 }
+}
+
+/// El broadcastStoreUpdate del oráculo: despacha 'zen-sync' y
+/// 'zen-store-update', en ese orden; aquí sube ambos
+/// contadores. Solo se llama cuando la operación acabó en ok.
+priv fn broadcast_store_update(mut events: StoreEvents) {
+    events.sync += 1
+    events.store_update += 1
+}
+
+// ---------------------------------------------------------------------
+// LogStore: el doble registrable. Envuelve un MemStore, anota
+// cada escritura EFECTIVA (clave y valor; el borrado como
+// .None) en un registro en orden, y falla a demanda por clave
+// y operación — con el fallo de set de UN SOLO intento
+// (setOnce) que el FailStore de L-04 no tiene y que los
+// escenarios de «falla la primera escritura y entra la
+// segunda» necesitan. Un intento fallido no se anota: no es
+// una escritura, como en el mock del arnés. Es el espejo del
+// MockStorage con inyección de fallos de la Tier 5 del
+// oráculo, extendido con el registro que los dorados de esta
+// pieza afirman.
+// ---------------------------------------------------------------------
+
+/// Backend registrable con inyección de fallos (ver arriba).
+pub struct LogStore {
+    inner: MemStore
+    log: Vec<(str, Option<str>)>
+    fail_get: Vec<str>
+    fail_set: Vec<str>
+    fail_remove: Vec<str>
+    fail_set_once: Vec<str>
+}
+
+/// Envuelve `inner` con las listas de claves que deben fallar
+/// en get, set y remove, y las que fallan solo en el primer
+/// intento de set.
+pub fn LogStore.new(
+    move inner: MemStore,
+    move fail_get: Vec<str>,
+    move fail_set: Vec<str>,
+    move fail_remove: Vec<str>,
+    move fail_set_once: Vec<str>,
+) -> LogStore {
+    LogStore {
+        inner: inner,
+        log: [],
+        fail_get: fail_get,
+        fail_set: fail_set,
+        fail_remove: fail_remove,
+        fail_set_once: fail_set_once,
+    }
+}
+
+/// Los pares del backend envuelto, en orden de inserción.
+pub fn LogStore.entries(s: LogStore) -> Vec<(str, str)> {
+    s.inner.entries()
+}
+
+/// El registro de escrituras efectivas, en orden: (clave,
+/// .Some(valor)) por cada set y (clave, .None) por cada
+/// remove.
+pub fn LogStore.log_entries(s: LogStore) -> Vec<(str, Option<str>)> {
+    s.log.clone()
+}
+
+/// Vacía el registro (la siembra y el calentamiento del arnés
+/// no son escrituras de la operación bajo medida).
+pub fn LogStore.clear_log(mut s: LogStore) {
+    s.log.clear()
+}
+
+impl StorageBackend for LogStore {
+    fn get_item(b: LogStore, key: str) -> Option<str> fails { StorageFault } {
+        if b.fail_get.contains(key) { fail .Failed }
+        b.inner.get_item(key)?
+    }
+    fn set_item(mut b: LogStore, key: str, value: str) -> () fails { StorageFault } {
+        if b.fail_set.contains(key) { fail .Failed }
+        if b.fail_set_once.contains(key) {
+            let rest: Vec<str> = []
+            let skipped = false
+            for k in b.fail_set_once {
+                if !skipped && k == key {
+                    skipped = true
+                } else {
+                    rest.push(k.clone())
+                }
+            }
+            b.fail_set_once = rest
+            fail .Failed
+        }
+        b.inner.set_item(key, value)?
+        b.log.push((key.clone(), .Some(value.clone())))
+    }
+    fn remove_item(mut b: LogStore, key: str) -> () fails { StorageFault } {
+        if b.fail_remove.contains(key) { fail .Failed }
+        b.inner.remove_item(key)?
+        b.log.push((key.clone(), .None))
+    }
+    fn clear(mut b: LogStore) -> () fails { StorageFault } {
+        b.inner.clear()?
+    }
+    fn key_at(b: LogStore, index: u64) -> Option<str> {
+        b.inner.key_at(index)
+    }
+    fn length(b: LogStore) -> u64 {
+        b.inner.length()
+    }
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes sobre la representación Json del store
+// ---------------------------------------------------------------------
+
+/// Pone un campo de un objeto Json con la semántica de
+/// asignación de JS (badge_obj_set de L-08: en su posición si
+/// la clave ya está; al final si nace aquí).
+priv fn store_obj_set(store: Json, key: str, value: Json) -> Json {
+    match store {
+        Json.Obj(fields) => Json.Obj(badge_obj_set(fields, key, value))
+        _ => store.clone()
+    }
+}
+
+/// El orden LATENTE de claves de los literales del saneador
+/// del oráculo: el literal construye el objeto con TODAS sus
+/// claves en este orden, también las que valen undefined
+/// (waterTemp, challengeDay y notes en frío; completedAt y
+/// actualSec en los días), y JSON.stringify simplemente las
+/// omite. Un Object.assign posterior fija esa clave EN SU
+/// POSICIÓN latente, no al final: la escritura del escenario
+/// 29 lo fija (waterTemp entre rounds y tempUnit). El Json
+/// del porte no puede guardar la clave ausente, así que la
+/// asignación ordenada la inserta donde el literal la dejó:
+/// antes del primer campo presente con índice mayor en la
+/// tabla, o al final si no hay ninguno. Las claves que no
+/// son del literal se añaden al final, como en JS.
+priv fn store_record_order(key: str) -> Vec<str> {
+    if key == "coldHistory" {
+        ["id", "date", "type", "totalColdTime", "totalWarmTime", "rounds", "waterTemp", "tempUnit", "challengeDay", "notes", "sensations"]
+    } else if key == "pushUpHistory" {
+        ["id", "date", "pushUps", "retentionSeconds"]
+    } else {
+        ["id", "date", "rounds", "retentionTimes", "totalRetentionTime", "breathsPerRound", "pace", "sensations"]
+    }
+}
+
+/// El orden latente del literal de día del reto de
+/// sanitizeChallengeDays: day, targetSec, completed,
+/// completedAt, actualSec.
+priv fn store_day_order() -> Vec<str> {
+    ["day", "targetSec", "completed", "completedAt", "actualSec"]
+}
+
+/// badge_obj_set con orden latente: la clave existente se
+/// sustituye en su posición; una clave del literal que aún
+/// no está presente se inserta en su posición latente; una
+/// clave ajena al literal se añade al final.
+priv fn store_fields_set_ordered(fields: Vec<JsonField>, key: str, value: Json, order: Vec<str>) -> Vec<JsonField> {
+    let out: Vec<JsonField> = []
+    let done = false
+    for f in fields {
+        if !done && f.key == key {
+            out.push(JsonField { key: key.clone(), value: value.clone() })
+            done = true
+        } else {
+            out.push(f.clone())
+        }
+    }
+    if done {
+        return out
+    }
+    let my_idx: i64 = -1
+    let i: u64 = 0
+    while i < order.len() {
+        if order[i] == key {
+            my_idx = i.to_i64()
+        }
+        i += 1
+    }
+    if my_idx < 0 {
+        out.push(JsonField { key: key.clone(), value: value.clone() })
+        return out
+    }
+    let res: Vec<JsonField> = []
+    let inserted = false
+    for f in out {
+        if !inserted {
+            let f_idx: i64 = -1
+            let j: u64 = 0
+            while j < order.len() {
+                if order[j] == f.key {
+                    f_idx = j.to_i64()
+                }
+                j += 1
+            }
+            if f_idx > my_idx || f_idx < 0 {
+                res.push(JsonField { key: key.clone(), value: value.clone() })
+                inserted = true
+            }
+        }
+        res.push(f.clone())
+    }
+    if !inserted {
+        res.push(JsonField { key: key.clone(), value: value.clone() })
+    }
+    res
+}
+
+/// store_obj_set con el orden latente de una tabla.
+priv fn store_obj_set_ordered(store: Json, key: str, value: Json, order: Vec<str>) -> Json {
+    match store {
+        Json.Obj(fields) => Json.Obj(store_fields_set_ordered(fields, key, value, order))
+        _ => store.clone()
+    }
+}
+
+/// Quita TODAS las apariciones de una clave de un objeto: el
+/// espejo observable de asignarle undefined en JS, que
+/// JSON.stringify deja fuera. (Un objeto del oráculo no repite
+/// claves tras JSON.parse; el Json de L-01 puede conservarlas
+/// de un raw, y quitarlas todas es lo que el stringify del
+/// oráculo acabaría mostrando.)
+priv fn store_obj_remove_key(store: Json, key: str) -> Json {
+    match store {
+        Json.Obj(fields) => {
+            let out: Vec<JsonField> = []
+            for f in fields {
+                if f.key != key {
+                    out.push(f.clone())
+                }
+            }
+            Json.Obj(out)
+        }
+        _ => store.clone()
+    }
+}
+
+/// Asigna un campo que en JS puede valer undefined: con valor,
+/// store_obj_set; sin valor (la clave ausente en el objeto
+/// origen), la clave desaparece del destino, como haría el
+/// JSON.stringify del oráculo con ese undefined.
+priv fn store_obj_set_or_remove(store: Json, key: str, value: Option<Json>) -> Json {
+    match value {
+        .Some(v) => store_obj_set(store, key, v)
+        .None => store_obj_remove_key(store, key)
+    }
+}
+
+/// store_obj_set_or_remove con el orden latente de una
+/// tabla: con valor, la clave entra en su posición latente;
+/// sin valor, desaparece.
+priv fn store_obj_set_or_remove_ordered(store: Json, key: str, value: Option<Json>, order: Vec<str>) -> Json {
+    match value {
+        .Some(v) => store_obj_set_ordered(store, key, v, order)
+        .None => store_obj_remove_key(store, key)
+    }
+}
+
+/// Construye el objeto store con el orden de campos del
+/// literal del oráculo: version, breathingHistory,
+/// coldHistory, pushUpHistory, challengeDays, badges.
+priv fn store_make(breathing: Json, cold: Json, pushups: Json, challenge: Json, badges: Json) -> Json {
+    let fields: Vec<JsonField> = []
+    fields.push(JsonField { key: "version", value: Json.Num(STORE_VERSION) })
+    fields.push(JsonField { key: "breathingHistory", value: breathing.clone() })
+    fields.push(JsonField { key: "coldHistory", value: cold.clone() })
+    fields.push(JsonField { key: "pushUpHistory", value: pushups.clone() })
+    fields.push(JsonField { key: "challengeDays", value: challenge.clone() })
+    fields.push(JsonField { key: "badges", value: badges.clone() })
+    Json.Obj(fields)
+}
+
+/// La fecha de un registro para el orden descendente de la
+/// reconciliación; los registros saneados siempre traen un ms
+/// numérico (la lectura defensiva pone 0 a lo demás).
+priv fn store_date_of(rec: Json) -> f64 {
+    match json_get(rec, "date") {
+        .Some(Json.Num(n)) => n
+        _ => 0.0
+    }
+}
+
+/// Ordena por fecha descendente con el comparador del oráculo
+/// (b.date - a.date) y de forma ESTABLE, como el sort de JS:
+/// merge sort propio, porque la estabilidad es parte del
+/// observable cuando dos sesiones comparten fecha.
+priv fn store_sort_by_date_desc(items: Vec<Json>) -> Vec<Json> {
+    if items.len() <= 1 {
+        return items.clone()
+    }
+    let mid = items.len() / 2
+    let left = store_sort_by_date_desc(items.slice(0, mid))
+    let right = store_sort_by_date_desc(items.slice(mid, items.len()))
+    let out: Vec<Json> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < left.len() && j < right.len() {
+        // cmp(a, b) = b.date - a.date <= 0 -> a va primero; el
+        // empate toma de la izquierda: estable.
+        if store_date_of(right[j].clone()) - store_date_of(left[i].clone()) <= 0.0 {
+            out.push(left[i].clone())
+            i += 1
+        } else {
+            out.push(right[j].clone())
+            j += 1
+        }
+    }
+    while i < left.len() {
+        out.push(left[i].clone())
+        i += 1
+    }
+    while j < right.len() {
+        out.push(right[j].clone())
+        j += 1
+    }
+    out
+}
+
+/// rotateStoreHistories del oráculo: recorta cada historial
+/// del store a MAX_STORE_SESSIONS_PER_TYPE conservando la
+/// cabeza (las listas van de más nuevo a más viejo) y dice si
+/// algo cayó. La rotación NO cuenta en ningún reporte.
+priv fn rotate_store_histories(store: Json) -> (Json, bool) {
+    let out = store.clone()
+    let changed = false
+    let keys: Vec<str> = ["breathingHistory", "coldHistory", "pushUpHistory"]
+    for key in keys {
+        let items = badge_arr(out, key)
+        if items.len() > MAX_STORE_SESSIONS_PER_TYPE {
+            let head: Vec<Json> = []
+            let i: u64 = 0
+            for item in items {
+                if i >= MAX_STORE_SESSIONS_PER_TYPE {
+                    break
+                }
+                head.push(item.clone())
+                i += 1
+            }
+            out = store_obj_set(out, key, Json.Arr(head))
+            changed = true
+        }
+    }
+    (out, changed)
+}
+
+/// Añade `session` al principio de un historial del store (el
+/// unshift de los record*): la sesión entra TAL CUAL, sin
+/// sanear.
+priv fn store_unshift(store: Json, key: str, session: Json) -> Json {
+    let items: Vec<Json> = [session.clone()]
+    for rec in badge_arr(store, key) {
+        items.push(rec.clone())
+    }
+    store_obj_set(store, key, Json.Arr(items))
+}
+
+/// El Object.assign de los update*: busca el primer registro
+/// cuyo id sea === al buscado (igualdad estricta sobre el id
+/// cadena: un id no cadena nunca coincide) y le asigna los
+/// campos de `updates` en orden: los existentes en su
+/// posición y los nuevos en su POSICIÓN LATENTE del literal
+/// del saneador (store_record_order), no al final — el
+/// registro asignado siempre viene de la carga, ya saneado,
+/// y en el oráculo su objeto trae las claves del literal
+/// aunque valgan undefined —. Una clave AJENA al literal sí
+/// va al final, y una latente asignada después de ella en la
+/// misma llamada se inserta igualmente en su posición
+/// latente, ANTES de la ajena: en JS el bloque del literal
+/// precede a todo lo añadido (F1 de la crítica de L-07). Un
+/// `updates` que no sea objeto
+/// no asigna nada, como Object.assign con una fuente sin
+/// propiedades propias enumerables de cadena; las fuentes
+/// cadena/array del JS copiarían índices, fuera del dominio
+/// tipado — declarado como en L-05 —. Devuelve el store y
+/// si se encontró.
+priv fn store_assign_to_record(store: Json, key: str, id: str, updates: Json) -> (Json, bool) {
+    let items = badge_arr(store, key)
+    let order = store_record_order(key)
+    let out: Vec<Json> = []
+    let done = false
+    for rec in items {
+        if !done && str_field(rec, "id") == .Some(id.clone()) {
+            done = true
+            out.push(store_assign_fields(rec, updates, order))
+        } else {
+            out.push(rec.clone())
+        }
+    }
+    if !done {
+        return (store.clone(), false)
+    }
+    (store_obj_set(store, key, Json.Arr(out)), true)
+}
+
+/// Aplica los campos de un Object.assign a un registro con
+/// el orden latente de su literal (store_fields_set_ordered).
+/// Unas updates que no sean objeto no asignan nada, y un
+/// registro que no sea objeto se devuelve tal cual (no
+/// ocurre tras el saneado de la carga).
+priv fn store_assign_fields(target: Json, updates: Json, order: Vec<str>) -> Json {
+    let ufields: Vec<JsonField> = match updates {
+        Json.Obj(fs) => fs.clone()
+        _ => []
+    }
+    match target.clone() {
+        Json.Obj(rfields) => {
+            let fields = rfields
+            for uf in ufields {
+                fields = store_fields_set_ordered(fields, uf.key, uf.value, order)
+            }
+            Json.Obj(fields)
+        }
+        _ => target.clone()
+    }
+}
+
+// ---------------------------------------------------------------------
+// Acceso crudo con cuarentena
+// ---------------------------------------------------------------------
+
+/// El resultado de readRawJson: ausente, analizado (con el raw
+/// que lo trajo) o corrupto (con el raw, ya cuarentenado).
+pub enum RawJsonResult {
+    Absent
+    Value(Json, str)
+    Corrupt(str)
+}
+
+/// quarantineRaw del oráculo: aparta un payload roto bajo
+/// `<key>_quarantine` conservando la PRIMERA copia (si la
+/// clave de cuarentena ya existe no se sobrescribe) y borra
+/// la clave original. Un fallo de lectura de la cuarentena se
+/// aplana a «no existe» por la fachada, como allí.
+priv fn quarantine_raw<B: StorageBackend>(mut b: B, key: str, raw: str) {
+    let qkey = ""
+    qkey.push(key)
+    qkey.push("_quarantine")
+    if storage_get_item(b, qkey.clone()) is .None {
+        let _written = storage_set_item(mut b, qkey, raw.clone())
+    }
+    storage_remove_item(mut b, key)
+}
+
+/// readRawJson del oráculo: ausente si la clave no está;
+/// corrupto (ya cuarentenado) si el texto no analiza con el
+/// JSON.parse de la casa (L-01, con su MAX_DEPTH declarado);
+/// el valor y su raw si analiza.
+priv fn read_raw_json<B: StorageBackend>(mut b: B, key: str) -> RawJsonResult {
+    match storage_get_item(b, key) {
+        .None => RawJsonResult.Absent
+        .Some(raw) => {
+            match json_parse(raw) {
+                .Some(v) => RawJsonResult.Value(v, raw)
+                .None => {
+                    quarantine_raw(mut b, key, raw.clone())
+                    RawJsonResult.Corrupt(raw)
+                }
+            }
+        }
+    }
+}
+
+/// readRawArray del oráculo: la clave debe guardar un array;
+/// cualquier otra cosa (ausente, corrupta o de otro tipo) da
+/// [], y lo presente pero no-array se cuarentena como
+/// corrupto.
+priv fn read_raw_array<B: StorageBackend>(mut b: B, key: str) -> Json {
+    match read_raw_json(mut b, key) {
+        RawJsonResult.Value(v, raw) => {
+            match v {
+                Json.Arr(_) => v
+                _ => {
+                    quarantine_raw(mut b, key, raw)
+                    Json.Arr([])
+                }
+            }
+        }
+        _ => Json.Arr([])
+    }
+}
+
+// ---------------------------------------------------------------------
+// Persistencia atómica con rollback
+// ---------------------------------------------------------------------
+
+/// captureRawValues del oráculo: la foto cruda (valor o
+/// ausente) de unas claves, en el orden dado.
+pub fn capture_raw_values<B: StorageBackend>(b: B, keys: Vec<str>) -> Vec<(str, Option<str>)> {
+    let out: Vec<(str, Option<str>)> = []
+    for k in keys {
+        out.push((k.clone(), storage_get_item(b, k)))
+    }
+    out
+}
+
+/// restoreRawValues del oráculo: devuelve cada clave a su
+/// valor de la foto; la que estaba ausente se BORRA. Los
+/// resultados de las escrituras se ignoran, como allí (la
+/// fachada ya aplana los fallos).
+pub fn restore_raw_values<B: StorageBackend>(mut b: B, snapshot: Vec<(str, Option<str>)>) {
+    for entry in snapshot {
+        match entry.1 {
+            .Some(v) => {
+                let _written = storage_set_item(mut b, entry.0.clone(), v)
+            }
+            .None => storage_remove_item(mut b, entry.0.clone())
+        }
+    }
+}
+
+/// persistAtomically del oráculo: escribe un conjunto de
+/// valores JSON como una sola operación lógica — foto previa
+/// de todas las claves, escritura en orden y, si alguna
+/// falla, restauración completa de la foto y false —. En el
+/// oráculo lo llama solo restorePreviousStore (L-09); aquí es
+/// la primitiva que aquella compondrá.
+pub fn persist_atomically<B: StorageBackend>(mut b: B, entries: Vec<(str, Json)>) -> bool {
+    let keys: Vec<str> = []
+    for e in entries {
+        keys.push(e.0.clone())
+    }
+    let snapshot = capture_raw_values(b, keys)
+    for e in entries {
+        if !storage_set_json(mut b, e.0.clone(), e.1.clone()) {
+            restore_raw_values(mut b, snapshot)
+            return false
+        }
+    }
+    true
+}
+
+// ---------------------------------------------------------------------
+// La carga: loadWimHofStore
+// ---------------------------------------------------------------------
+
+/// emptyStore del oráculo: el store vacío válido (plantillas
+/// de días y de insignias, historiales vacíos).
+pub fn empty_store(offset_at: (i64) -> i64) -> Json {
+    store_make(
+        Json.Arr([]),
+        Json.Arr([]),
+        Json.Arr([]),
+        sanitize_challenge_days(Json.Null, offset_at),
+        sanitize_badges(Json.Null, offset_at),
+    )
+}
+
+/// La construcción desde las claves legacy de la carga: los
+/// tres historiales por readRawArray + saneado, y días e
+/// insignias SOLO desde su clave si el array legacy no está
+/// vacío — si está vacío (o ausente, o cuarentenado) se pasa
+/// el equivalente al undefined del oráculo (Json.Null) y
+/// salen las plantillas —. El oráculo lee CHALLENGE y BADGES
+/// DOS VECES cada una (la longitud y el valor): la segunda
+/// lectura es la que se sanea, y una cuarentena de la primera
+/// ya dejó la clave ausente para la segunda. Se espeja tal
+/// cual porque el registro de escrituras lo observa.
+priv fn store_build_from_legacy<B: StorageBackend>(mut b: B, offset_at: (i64) -> i64) -> Json {
+    let (breathing, _d1) = sanitize_history(read_raw_array(mut b, LS_BUBBLE_KEY), sanitize_breathing_record, offset_at)
+    let (cold, _d2) = sanitize_history(read_raw_array(mut b, LS_HYDRO_KEY), sanitize_cold_record, offset_at)
+    let (pushups, _d3) = sanitize_history(read_raw_array(mut b, LS_PUSHUP_KEY), sanitize_pushup_record, offset_at)
+    let challenge_first = read_raw_array(mut b, LS_CHALLENGE_KEY)
+    let challenge = if json_arr_len(challenge_first) > 0 {
+        sanitize_challenge_days(read_raw_array(mut b, LS_CHALLENGE_KEY), offset_at)
+    } else {
+        sanitize_challenge_days(Json.Null, offset_at)
+    }
+    let badges_first = read_raw_array(mut b, LS_BADGES_KEY)
+    let badges = if json_arr_len(badges_first) > 0 {
+        sanitize_badges(read_raw_array(mut b, LS_BADGES_KEY), offset_at)
+    } else {
+        sanitize_badges(Json.Null, offset_at)
+    }
+    store_make(breathing, cold, pushups, challenge, badges)
+}
+
+/// La longitud de un Json.Arr (0 si no es un array): la
+/// lectura `.length` de readRawArray en el oráculo, que
+/// siempre devuelve un array.
+priv fn json_arr_len(v: Json) -> u64 {
+    match v {
+        Json.Arr(items) => items.len()
+        _ => 0
+    }
+}
+
+/// La reconciliación de una sub-app: fusiona en el historial
+/// del store los registros legacy ya saneados que el store no
+/// tenga, comparando por id (los ids saneados son siempre
+/// cadena: el String(id) del oráculo es la identidad aquí) y
+/// añadiendo los nuevos AL FINAL. Devuelve el store y si algo
+/// entró.
+priv fn store_reconcile(store: Json, key: str, legacy: Json) -> (Json, bool) {
+    let legacy_items = match legacy {
+        Json.Arr(items) => items
+        _ => []
+    }
+    if legacy_items.len() == 0 {
+        return (store.clone(), false)
+    }
+    let merged = badge_arr(store, key)
+    let ids: Vec<str> = []
+    for rec in merged {
+        match str_field(rec, "id") {
+            .Some(id) => ids.push(id)
+            .None => {}
+        }
+    }
+    let changed = false
+    for rec in legacy_items {
+        let rid = str_field(rec, "id")
+        let present = match rid {
+            .Some(id) => ids.contains(id)
+            .None => false
+        }
+        if !present {
+            merged.push(rec.clone())
+            match rid {
+                .Some(id) => ids.push(id)
+                .None => {}
+            }
+            changed = true
+        }
+    }
+    if !changed {
+        return (store.clone(), false)
+    }
+    (store_obj_set(store, key, Json.Arr(merged)), true)
+}
+
+/// loadWimHofStore del oráculo (con su internal): defensivo
+/// por construcción — cualquier sección malformada se
+/// reconstruye, los payloads corruptos se cuarentenan y el
+/// llamante siempre recibe un store válido —. La secuencia:
+/// (1) si el store guardado analiza y es objeto, se normaliza
+/// y la reparación se detecta comparando el JSON.stringify
+/// del normalizado con el del analizado (cadenas, con el orden
+/// de claves del parseo: un store con las secciones en otro
+/// orden «repara» aunque sea semánticamente idéntico); si
+/// difiere, el reparado se persiste ANTES de reconciliar.
+/// (2) Si está ausente, corrupto (ya cuarentenado por
+/// read_raw_json) o analizado pero no objeto (se cuarentena
+/// aquí), se construye desde las claves legacy y la vía marca
+/// reparación siempre. (3) La reconciliación absorbe las
+/// sesiones que las sub-apps grabaron directo en sus claves:
+/// burbuja e hydro se releen, se sanean y se fusionan por id;
+/// si algo cambió, AMBOS historiales se ordenan por fecha
+/// descendente (también el que no recibió nada). (4) La
+/// rotación es la última palabra antes de persistir: se
+/// escribe si cambió la reconciliación o rotó algo. (5)
+/// evaluateAndPersistBadges corre SIEMPRE, con su retorno
+/// ignorado — pero su store devuelto es el que sale, porque
+/// en JS es el mismo objeto —.
+pub fn load_wim_hof_store<B: StorageBackend>(
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> Json {
+    let status: u64 = 0
+    let parsed = Json.Null
+    let raw_text = ""
+    match read_raw_json(mut b, LS_STORE_KEY) {
+        RawJsonResult.Absent => {}
+        RawJsonResult.Value(v, r) => {
+            status = 1
+            parsed = v
+            raw_text = r
+        }
+        RawJsonResult.Corrupt(r) => {
+            status = 2
+            raw_text = r
+        }
+    }
+
+    let store = Json.Null
+    let repaired = false
+    if status == 1 && is_plain_object(parsed) {
+        let (normalized, _report) = normalize_store_data(parsed, offset_at)
+        repaired = json_stringify(normalized) != json_stringify(parsed)
+        store = normalized
+    } else {
+        if status == 1 {
+            quarantine_raw(mut b, LS_STORE_KEY, raw_text.clone())
+        }
+        store = store_build_from_legacy(mut b, offset_at)
+        repaired = true
+    }
+
+    if repaired {
+        let _written = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    }
+
+    let (legacy_bubble, _db) = sanitize_history(read_raw_array(mut b, LS_BUBBLE_KEY), sanitize_breathing_record, offset_at)
+    let (s2, ch_bubble) = store_reconcile(store, "breathingHistory", legacy_bubble)
+    store = s2
+    let (legacy_hydro, _dh) = sanitize_history(read_raw_array(mut b, LS_HYDRO_KEY), sanitize_cold_record, offset_at)
+    let (s3, ch_hydro) = store_reconcile(store, "coldHistory", legacy_hydro)
+    store = s3
+    let changed = ch_bubble || ch_hydro
+    if changed {
+        let breathing_sorted = store_sort_by_date_desc(badge_arr(store, "breathingHistory"))
+        store = store_obj_set(store, "breathingHistory", Json.Arr(breathing_sorted))
+        let cold_sorted = store_sort_by_date_desc(badge_arr(store, "coldHistory"))
+        store = store_obj_set(store, "coldHistory", Json.Arr(cold_sorted))
+    }
+    let (s4, rotated) = rotate_store_histories(store)
+    store = s4
+    if changed || rotated {
+        let _written = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    }
+
+    let badge_events = BadgeEvents.new()
+    let (s5, _badges_changed) = evaluate_and_persist_badges(store, mut b, .None, now_ms, offset_min_at, mut badge_events)
+    events.badge_unlocked += badge_events.count
+    s5
+}
+
+// ---------------------------------------------------------------------
+// record / update
+// ---------------------------------------------------------------------
+
+/// El cierre común de los record/update que evalúan
+/// insignias: evaluateAndPersistBadges sobre el store ya
+/// persistido por la operación (su escritura del store, si
+/// desbloquea algo, lleva el store ENHEBRADO con el cambio de
+/// la operación y las insignias nuevas) y el broadcast solo si
+/// la operación quedó en ok.
+priv fn store_finish_with_badges<B: StorageBackend>(
+    store: Json,
+    mut b: B,
+    ok: bool,
+    now_ms: i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let badge_events = BadgeEvents.new()
+    let (_s, _changed) = evaluate_and_persist_badges(store, mut b, .None, now_ms, offset_min_at, mut badge_events)
+    events.badge_unlocked += badge_events.count
+    if ok {
+        broadcast_store_update(mut events)
+    }
+    ok
+}
+
+/// recordBreathingSession del oráculo: carga completa primero
+/// (con TODOS sus efectos: sobre un backend corrupto primero
+/// repara y reconcilia), unshift de la sesión tal cual, rota,
+/// escribe el store, evalúa insignias y emite broadcast solo
+/// si la escritura quedó en ok. Devuelve false si alguna
+/// escritura de la operación falló (las de la carga no
+/// cuentan: sus bool se ignoran allí como aquí).
+pub fn record_breathing_session<B: StorageBackend>(
+    mut b: B,
+    session: Json,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    store = store_unshift(store, "breathingHistory", session)
+    let (s2, _rotated) = rotate_store_histories(store)
+    store = s2
+    let ok = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    store_finish_with_badges(store, mut b, ok, now_ms, offset_min_at, mut events)
+}
+
+/// updateBreathingSession del oráculo: busca por id estricto;
+/// si no está, false SIN escribir nada por su parte (la carga
+/// ya pudo escribir por reparación: el false no significa cero
+/// escrituras, lo fija un dorado). Si está, Object.assign,
+/// escritura, insignias y broadcast en ok.
+pub fn update_breathing_session<B: StorageBackend>(
+    mut b: B,
+    id: str,
+    updates: Json,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    let (s2, found) = store_assign_to_record(store, "breathingHistory", id, updates)
+    if !found {
+        return false
+    }
+    store = s2
+    let ok = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    store_finish_with_badges(store, mut b, ok, now_ms, offset_min_at, mut events)
+}
+
+/// recordColdSession del oráculo: como el de respiración y,
+/// ANTES de escribir el store, el día del reto si la sesión
+/// trae challengeDay: la guarda es la del oráculo —
+/// `session.challengeDay && 1 <= cd && cd <= 20`, truthiness
+/// y coerción numérica de JS — pero el find del día es
+/// ESTRICTO (d.day === challengeDay): un "3" cadena pasa la
+/// guarda y no encuentra día, y un 3.5 está en rango y tampoco
+/// lo encuentra; ambos quedan fijados por dorados. El día
+/// encontrado se completa con completedAt = session.date y
+/// actualSec = session.totalColdTime — los valores CRUDOS de
+/// la sesión: si la sesión no trae date, completedAt
+/// desaparece del JSON persistido, como el undefined del
+/// oráculo — y la clave CHALLENGE se persiste por separado.
+pub fn record_cold_session<B: StorageBackend>(
+    mut b: B,
+    session: Json,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    store = store_unshift(store, "coldHistory", session)
+    let (s2, _rotated) = rotate_store_histories(store)
+    store = s2
+    let ok = true
+    let cd = get_or_null(session, "challengeDay")
+    if badge_js_truthy(cd) {
+        let n = js_number_of_value(cd)
+        if n >= 1.0 && n <= 20.0 {
+            let days = badge_arr(store, "challengeDays")
+            let out: Vec<Json> = []
+            let found = false
+            for d in days {
+                let day_matches = match json_get(d, "day") {
+                    .Some(v) => json_deep_eq(v, cd)
+                    .None => false
+                }
+                if !found && day_matches {
+                    found = true
+                    let nd = store_obj_set_ordered(d, "completed", Json.Bool(true), store_day_order())
+                    nd = store_obj_set_or_remove_ordered(nd, "completedAt", json_get(session, "date"), store_day_order())
+                    nd = store_obj_set_or_remove_ordered(nd, "actualSec", json_get(session, "totalColdTime"), store_day_order())
+                    out.push(nd)
+                } else {
+                    out.push(d.clone())
+                }
+            }
+            if found {
+                store = store_obj_set(store, "challengeDays", Json.Arr(out.clone()))
+                let w = storage_set_json(mut b, LS_CHALLENGE_KEY, Json.Arr(out))
+                ok = w && ok
+            }
+        }
+    }
+    let w_store = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    ok = w_store && ok
+    store_finish_with_badges(store, mut b, ok, now_ms, offset_min_at, mut events)
+}
+
+/// updateColdSession del oráculo: el espejo de
+/// updateBreathingSession sobre coldHistory.
+pub fn update_cold_session<B: StorageBackend>(
+    mut b: B,
+    id: str,
+    updates: Json,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    let (s2, found) = store_assign_to_record(store, "coldHistory", id, updates)
+    if !found {
+        return false
+    }
+    store = s2
+    let ok = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    store_finish_with_badges(store, mut b, ok, now_ms, offset_min_at, mut events)
+}
+
+/// recordPushUpSession del oráculo: dos escrituras en orden
+/// fijado — primero la clave propia zen_pushup_history con el
+/// array del store, después el store entero — y el ok es la
+/// conjunción de ambas (cada escritura se intenta siempre: el
+/// `ok = f() && ok` del oráculo evalúa f() antes de mirar ok).
+pub fn record_pushup_session<B: StorageBackend>(
+    mut b: B,
+    record: Json,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    store = store_unshift(store, "pushUpHistory", record)
+    let (s2, _rotated) = rotate_store_histories(store)
+    store = s2
+    let ok = true
+    let w1 = storage_set_json(mut b, LS_PUSHUP_KEY, Json.Arr(badge_arr(store, "pushUpHistory")))
+    ok = w1 && ok
+    let w2 = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    ok = w2 && ok
+    store_finish_with_badges(store, mut b, ok, now_ms, offset_min_at, mut events)
+}
+
+/// updateChallengeDay del oráculo: busca el día por igualdad
+/// numérica estricta; si no está, false sin escribir. Si
+/// está: completed = el dado; completedAt = Date.now() (el
+/// now inyectado) si completed, y DESAPARECE del objeto si no
+/// (el undefined que JSON.stringify omite); actualSec solo se
+/// toca si viene dado. Escribe CHALLENGE y después STORE,
+/// evalúa insignias (completar el quinto día desbloquea
+/// challenge_week1 en la misma operación: lo fijan los
+/// dorados) y emite broadcast en ok.
+pub fn update_challenge_day<B: StorageBackend>(
+    mut b: B,
+    day_number: f64,
+    completed: bool,
+    actual_sec: Option<f64>,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    let days = badge_arr(store, "challengeDays")
+    let out: Vec<Json> = []
+    let found = false
+    for d in days {
+        let is_day = match json_get(d, "day") {
+            .Some(Json.Num(n)) => n == day_number
+            _ => false
+        }
+        if !found && is_day {
+            found = true
+            let nd = store_obj_set_ordered(d, "completed", Json.Bool(completed), store_day_order())
+            nd = store_obj_set_or_remove_ordered(
+                nd,
+                "completedAt",
+                if completed { .Some(Json.Num(now_ms.to_f64())) } else { .None },
+                store_day_order(),
+            )
+            match actual_sec {
+                .Some(a) => {
+                    nd = store_obj_set_ordered(nd, "actualSec", Json.Num(a), store_day_order())
+                }
+                .None => {}
+            }
+            out.push(nd)
+        } else {
+            out.push(d.clone())
+        }
+    }
+    if !found {
+        return false
+    }
+    store = store_obj_set(store, "challengeDays", Json.Arr(out.clone()))
+    let ok = true
+    let w1 = storage_set_json(mut b, LS_CHALLENGE_KEY, Json.Arr(out))
+    ok = w1 && ok
+    let w2 = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    ok = w2 && ok
+    store_finish_with_badges(store, mut b, ok, now_ms, offset_min_at, mut events)
+}
+
+/// resetChallenge del oráculo: los días vuelven a la plantilla
+/// (una copia de INITIAL_CHALLENGE_DAYS: aquí, la salida de
+/// sanitize_challenge_days sobre la ausencia, que es ese
+/// mismo literal), se escriben CHALLENGE y STORE, y NO se
+/// evalúan insignias — el fuente no llama a
+/// evaluateAndPersistBadges: un reset no desbloquea ni
+/// re-escribe insignias aunque deje el reto a cero —.
+/// Broadcast en ok.
+pub fn reset_challenge<B: StorageBackend>(
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    let days = sanitize_challenge_days(Json.Null, offset_at)
+    store = store_obj_set(store, "challengeDays", days)
+    let ok = true
+    let w1 = storage_set_json(mut b, LS_CHALLENGE_KEY, days)
+    ok = w1 && ok
+    let w2 = storage_set_json(mut b, LS_STORE_KEY, store.clone())
+    ok = w2 && ok
+    if ok {
+        broadcast_store_update(mut events)
+    }
+    ok
+}

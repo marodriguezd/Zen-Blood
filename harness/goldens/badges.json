@@ -3,7 +3,7 @@
   "mode": "badges",
   "source": "src/services/zenStore.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "1212aae2e69f69e7f6aa92bfec65bab6e2e9a8e7",
+  "oracle_sha": "360d9613584fa6d575ef74fef45bf673361a8008",
   "generated_by": "harness/gen-goldens.mjs (modo badges: TS real del oráculo en proceso hijo con TZ fijada y reloj congelado; persistencia contra mock con inyección de fallos y frontera de eventos contada)",
   "tz": "Europe/Madrid",
   "scenarios": [

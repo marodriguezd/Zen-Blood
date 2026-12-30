@@ -261,6 +261,61 @@
  * L-05/L-06; en esta pieza solo los escenarios "streak" lo
  * usan).
  *
+ * Modo "store" (campo "mode": "store", pieza L-07): la pieza
+ * es la región de persistencia de src/services/zenStore.ts
+ * (acceso crudo con cuarentena, persistencia atómica, la
+ * carga con migración/reconciliación, record/update, días de
+ * reto y reset) en COMPOSICIÓN REAL sobre el storage.ts y el
+ * streak.ts del oráculo (extra_files los trae). Es una pieza
+ * CON ESTADO, CON RELOJ y CON SECUENCIA: el fichero de casos
+ * declara escenarios {name, seed, seedGen, faults, summary,
+ * deviation, ops} y el dorado guarda, POR OPERACIÓN, su
+ * resultado (el store devuelto por load como forma plana; el
+ * bool en el resto), el REGISTRO DE ESCRITURAS efectivas de
+ * la operación (["set", clave, valor] / ["remove", clave] en
+ * orden: un setItem que lanza no es una escritura y no se
+ * anota) y los eventos despachados por nombre
+ * ('zen-badge-unlocked', 'zen-sync', 'zen-store-update'),
+ * más el estado final ordenado del almacén. La evaluación
+ * corre en un proceso hijo con TZ fijada a la declarada (la
+ * del porte: Europe/Madrid) y el reloj congelado por
+ * operación (el "now" de la op: Date.now() y el new Date()
+ * de la racha). El mock registrable inyecta fallos por clave
+ * en get/set/remove y el fallo de set de un solo intento
+ * ("setOnce", el de history). Entre escenarios se instala un
+ * mock nuevo y se llama a __resetStorageBackend(); tras el
+ * reset se fuerza una lectura de calentamiento que absorbe
+ * la sonda '__zen_probe__' con la que la fachada construye
+ * su backend síncrono, y el registro se limpia: el log de
+ * cada op es solo de la operación. persistAtomically NO está
+ * exportado por el módulo: el arnés lo alcanza con un shim
+ * sobre la salida transpilada, el patrón de L-04/L-06.
+ * "seedGen" construye siembras programáticas: "storeSeries"
+ * {count, startMs, stepMs} (un store normalizado con `count`
+ * registros breathing g<i> de fecha descendente y
+ * first_breath desbloqueada), "bubbleSeries" (la clave
+ * legacy de burbuja con `count` registros crudos mínimos) y
+ * "deepStore" {depth} (un store con un campo extra anidado a
+ * `depth` arrays, construido como TEXTO). Los escenarios
+ * "summary" (las rotaciones de 5000) guardan por escritura
+ * {op, key, len} en vez del valor, el resultado de load como
+ * resumen {version, por historial len/head/tail en forma
+ * canónica, challengeCanon, badgesCanon} y el final como
+ * pares [clave, longitud]: la rotación queda fijada sin un
+ * dorado de megabytes. La LONGITUD es siempre el `.length`
+ * de JS (unidades de código UTF-16), la métrica nativa del
+ * oráculo; el lado Blood la reproduce con su helper
+ * `utf16_len` (el `len()` de Blood cuenta bytes UTF-8).
+ * DESVIACIONES (campo "deviation" del escenario, con
+ * {finding, note, portOps, portFinal}): como en history, el
+ * dorado registra el comportamiento del ORÁCULO en ops y
+ * final, y el bloque declarado viaja copiado con las
+ * referencias "@seed" de portOps/portFinal resueltas al raw
+ * exacto sembrado en la clave del store (el único escenario
+ * de desviación de la pieza cuarentena ese raw). portOps es
+ * paralelo a ops (mismo formato de resultado, escrituras y
+ * eventos) y portFinal es la foto que el PORTE debe dejar.
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -288,7 +343,7 @@ const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspa
 // Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
 // declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
 // real del árbol, verificado abajo con git; si no, no se genera.
-const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '1212aae2e69f69e7f6aa92bfec65bab6e2e9a8e7';
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '360d9613584fa6d575ef74fef45bf673361a8008';
 let oracleHead = null;
 try {
   oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
@@ -1377,6 +1432,329 @@ process.stdout.write(JSON.stringify(out));
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   console.log(`badges: ${goldens.scenarios.length} escenarios (TZ=${tz}) -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "store": la persistencia del store unificado (L-07) en
+// composición real sobre storage.ts. Ver la cabecera: estado,
+// secuencia de escrituras registrada, reloj congelado por op
+// y frontera de eventos contada por nombre.
+// ---------------------------------------------------------------------
+if (spec.mode === 'store') {
+  const STORE_RUNNER_CJS = `
+const fs = require('node:fs');
+// El mock registrable: espejo del de la Tier 5 (setItem
+// coacciona con String() y su fallo es QuotaExceededError),
+// extendido con fallos por clave en get/remove, el fallo de
+// set de un solo intento (setOnce) y el REGISTRO de
+// escrituras efectivas: un setItem/removeItem que lanza no
+// anota nada, porque no escribió nada.
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+// Se instala ANTES de cargar los módulos: el storage.ts del
+// oráculo migra claves al importarse y construye su backend
+// contra el localStorage presente.
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+const mod = require(process.argv[2]);
+const storageMod = require(process.argv[3]);
+const spec = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+for (const n of ['loadWimHofStore', 'recordBreathingSession', 'updateBreathingSession',
+  'recordColdSession', 'updateColdSession', 'recordPushUpSession', 'updateChallengeDay',
+  'resetChallenge', '__persistAtomically']) {
+  if (typeof mod[n] !== 'function') { console.error('falta ' + n + ' (¿cambió el oráculo?)'); process.exit(1); }
+}
+// Reloj congelado: la subclase de los modos history/badges.
+const RealDate = Date;
+let frozenMs = 0;
+class FrozenDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [frozenMs])); }
+  static now() { return frozenMs; }
+}
+globalThis.Date = FrozenDate;
+// Frontera de eventos: se cuentan los despachos por nombre
+// ('zen-badge-unlocked', 'zen-sync', 'zen-store-update').
+let eventCounts = {};
+globalThis.CustomEvent = class {
+  constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; }
+};
+globalThis.window = {
+  dispatchEvent: (e) => {
+    if (e && e.type) eventCounts[e.type] = (eventCounts[e.type] || 0) + 1;
+    return true;
+  },
+};
+// La forma canónica de la casa (para los resúmenes).
+function canonical(v) {
+  if (v === undefined) return 'null';
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  switch (typeof v) {
+    case 'number':
+    case 'boolean':
+    case 'string':
+      return JSON.stringify(v);
+    case 'object': {
+      const keys = Object.keys(v).filter((k) => v[k] !== undefined).sort();
+      return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}';
+    }
+    default:
+      throw new Error('valor no JSON: ' + typeof v);
+  }
+}
+// Las plantillas del oráculo como texto: los días del reto y
+// las insignias en su forma normalizada, para las siembras
+// programáticas (el dorado verifica la cadena entera a
+// través de las escrituras y el estado final).
+function daysArray(completedDays) {
+  const days = [];
+  for (let d = 1; d <= 20; d++) {
+    const t = d <= 5 ? 15 : d <= 10 ? 30 : d <= 15 ? 45 : 60;
+    const o = { day: d, targetSec: t, completed: false };
+    const c = (completedDays || {})[d];
+    if (c) {
+      o.completed = true;
+      if (c.completedAt !== undefined) o.completedAt = c.completedAt;
+      if (c.actualSec !== undefined) o.actualSec = c.actualSec;
+    }
+    days.push(o);
+  }
+  return days;
+}
+const BADGE_DEFS = [
+  ['first_breath', 'badgeFirstBreath', 'badgeFirstBreathDesc', '\\u{1FAD1}', 'breathing'],
+  ['first_ice', 'badgeFirstIce', 'badgeFirstIceDesc', '\\u{2744}\\u{FE0F}', 'cold'],
+  ['retention_2m', 'badgeRetention2m', 'badgeRetention2mDesc', '\\u{23F1}\\u{FE0F}', 'breathing'],
+  ['retention_3m', 'badgeRetention3m', 'badgeRetention3mDesc', '\\u{1F31F}', 'breathing'],
+  ['pushup_apnea', 'badgePushUp', 'badgePushUpDesc', '\\u{1F4AA}', 'breathing'],
+  ['ice_plunge', 'badgeIcePlunge', 'badgeIcePlungeDesc', '\\u{1F9CA}', 'cold'],
+  ['streak_7', 'badgeStreak7', 'badgeStreak7Desc', '\\u{1F525}', 'streak'],
+  ['streak_21', 'badgeStreak21', 'badgeStreak21Desc', '\\u{1F3C6}', 'streak'],
+  ['challenge_week1', 'badgeChallengeW1', 'badgeChallengeW1Desc', '\\u{1F6E1}\\u{FE0F}', 'challenge'],
+  ['challenge_completed', 'badgeChallengeDone', 'badgeChallengeDoneDesc', '\\u{1F451}', 'challenge'],
+];
+function badgesArray(unlocked) {
+  return BADGE_DEFS.map(([id, tk, dk, icon, cat]) => {
+    const o = { id, titleKey: tk, descKey: dk, icon, category: cat, unlocked: false };
+    if (unlocked && id in unlocked) { o.unlocked = true; o.unlockedAt = unlocked[id]; }
+    return o;
+  });
+}
+const STORE_KEY = 'zen_wimhof_store';
+const BUBBLE_KEY = 'bubbleBreathingHistory';
+function expandSeed(sc) {
+  const seed = [];
+  for (const g of sc.seedGen || []) {
+    if (g.kind === 'storeSeries') {
+      const recs = [];
+      for (let i = 0; i < g.count; i++) {
+        recs.push({ id: 'g' + i, date: g.startMs + i * g.stepMs, rounds: 1, retentionTimes: [60], totalRetentionTime: 60, breathsPerRound: 30, pace: 'standard' });
+      }
+      const store = { version: 1, breathingHistory: recs, coldHistory: [], pushUpHistory: [], challengeDays: daysArray({}), badges: badgesArray({ first_breath: 1767225600000 }) };
+      seed.push([g.key || STORE_KEY, JSON.stringify(store)]);
+    } else if (g.kind === 'bubbleSeries') {
+      const recs = [];
+      for (let i = 0; i < g.count; i++) {
+        recs.push({ id: 'g' + i, date: g.startMs + i * g.stepMs, retentionSeconds: 10 });
+      }
+      seed.push([g.key || BUBBLE_KEY, JSON.stringify(recs)]);
+    } else if (g.kind === 'deepStore') {
+      const text = '{"version":1,"breathingHistory":[],"coldHistory":[],"pushUpHistory":[],"challengeDays":[],"badges":[],"extra":'
+        + '['.repeat(g.depth) + '1' + ']'.repeat(g.depth) + '}';
+      seed.push([g.key || STORE_KEY, text]);
+    } else {
+      console.error('seedGen desconocido: ' + g.kind);
+      process.exit(1);
+    }
+  }
+  for (const pair of sc.seed || []) seed.push(pair);
+  return seed;
+}
+function summarizeStore(store) {
+  const hist = (arr) => ({
+    len: arr.length,
+    head: arr.length ? canonical(arr[0]) : null,
+    tail: arr.length ? canonical(arr[arr.length - 1]) : null,
+  });
+  return {
+    version: store.version,
+    breathing: hist(store.breathingHistory),
+    cold: hist(store.coldHistory),
+    pushup: hist(store.pushUpHistory),
+    challengeCanon: canonical(store.challengeDays),
+    badgesCanon: canonical(store.badges),
+  };
+}
+function runOp(sc, op) {
+  frozenMs = op.now !== undefined ? op.now : 0;
+  currentMock.log = [];
+  eventCounts = {};
+  let result;
+  switch (op.op) {
+    case 'load':
+      result = { storeText: JSON.stringify(mod.loadWimHofStore()) };
+      break;
+    case 'recordBreathing':
+      result = mod.recordBreathingSession(JSON.parse(op.sessionText));
+      break;
+    case 'updateBreathing':
+      result = mod.updateBreathingSession(op.id, JSON.parse(op.updatesText));
+      break;
+    case 'recordCold':
+      result = mod.recordColdSession(JSON.parse(op.sessionText));
+      break;
+    case 'updateCold':
+      result = mod.updateColdSession(op.id, JSON.parse(op.updatesText));
+      break;
+    case 'recordPushUp':
+      result = mod.recordPushUpSession(JSON.parse(op.recordText));
+      break;
+    case 'updateChallengeDay':
+      result = 'actualSec' in op
+        ? mod.updateChallengeDay(op.day, op.completed, op.actualSec)
+        : mod.updateChallengeDay(op.day, op.completed);
+      break;
+    case 'resetChallenge':
+      result = mod.resetChallenge();
+      break;
+    case 'persistAtomically':
+      result = mod.__persistAtomically(op.entries.map((e) => ({ key: e.key, value: JSON.parse(e.valueText) })));
+      break;
+    default:
+      console.error('op de store desconocida: ' + op.op);
+      process.exit(1);
+  }
+  const events = {
+    'zen-badge-unlocked': eventCounts['zen-badge-unlocked'] || 0,
+    'zen-sync': eventCounts['zen-sync'] || 0,
+    'zen-store-update': eventCounts['zen-store-update'] || 0,
+  };
+  const rec = { ...op };
+  if (sc.summary) {
+    rec.result = op.op === 'load' ? { summary: summarizeStore(JSON.parse(result.storeText)) } : result;
+    rec.writes = currentMock.log.map((w) =>
+      w[0] === 'set' ? { op: 'set', key: w[1], len: w[2].length } : { op: 'remove', key: w[1] });
+  } else {
+    rec.result = result;
+    rec.writes = currentMock.log.map((w) => [...w]);
+  }
+  rec.events = events;
+  return rec;
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  const seed = expandSeed(sc);
+  for (const [k, v] of seed) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  // Calentamiento: la primera llamada a la fachada construye
+  // el backend síncrono y sondea el localStorage con
+  // '__zen_probe__' (set+remove). Se fuerza aquí y se limpia
+  // el registro: esa sonda es de la capa frontera (L-04), no
+  // de la operación bajo medida.
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  const ops = (sc.ops || []).map((op) => runOp(sc, op));
+  let deviation;
+  if (sc.deviation) {
+    const byKey = new Map(seed);
+    const resolveSeed = (v) => (v === '@seed' ? byKey.get('zen_wimhof_store') : v);
+    deviation = {
+      finding: sc.deviation.finding,
+      note: sc.deviation.note,
+      portOps: (sc.deviation.portOps || []).map((po) => ({
+        ...po,
+        writes: (po.writes || []).map((w) => (w[0] === 'set' ? ['set', w[1], resolveSeed(w[2])] : w)),
+      })),
+      portFinal: (sc.deviation.portFinal || []).map(([k, v]) => [k, resolveSeed(v)]),
+    };
+  }
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    ...(sc.seedGen ? { seedGen: sc.seedGen } : {}),
+    ...(sc.summary ? { summary: true } : {}),
+    ...(deviation ? { deviation } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: sc.summary
+      ? [...mock.map.entries()].map(([k, v]) => [k, v.length])
+      : [...mock.map.entries()],
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedStore = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  fs.writeFileSync(
+    emittedStore,
+    fs.readFileSync(emittedStore, 'utf8') +
+      '\n// Shim del arnés: expone persistAtomically, no exportado\n' +
+      '// por el módulo, sobre la salida transpilada (patrón de\n' +
+      '// L-04/L-06). El fuente del oráculo no se toca.\n' +
+      'module.exports.__persistAtomically = persistAtomically;\n',
+  );
+  const storageEmitted = path.join(path.dirname(emittedStore), '..', 'platform', 'storage.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-store-'));
+  const runnerPath = path.join(dir, 'store-runner.cjs');
+  fs.writeFileSync(runnerPath, STORE_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedStore, storageEmitted, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'store',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo store: TS real del oráculo en composición — zenStore sobre storage.ts — en proceso hijo con TZ fijada y reloj congelado por op; mock registrable con inyección de fallos y frontera de eventos contada por nombre)',
+    tz,
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`store: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

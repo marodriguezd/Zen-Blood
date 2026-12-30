@@ -3,7 +3,7 @@
   "mode": "store",
   "source": "src/services/zenStore.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "360d9613584fa6d575ef74fef45bf673361a8008",
+  "oracle_sha": "2a371350d4d40fcfa08ad5fbf14f4ecae74635f9",
   "generated_by": "harness/gen-goldens.mjs (modo store: TS real del oráculo en composición — zenStore sobre storage.ts — en proceso hijo con TZ fijada y reloj congelado por op; mock registrable con inyección de fallos y frontera de eventos contada por nombre)",
   "tz": "Europe/Madrid",
   "scenarios": [

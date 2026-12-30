@@ -353,6 +353,57 @@
  * la importa; el porte la rechaza como JSON no válido sin
  * tocar el backend).
  *
+ * Modo "configs" (campo "mode": "configs", pieza L-10): la
+ * pieza son las configs de los dos módulos
+ * (src/components/breathing/config.ts y
+ * src/components/hydro/config.ts: defaults, load/save contra
+ * la fachada, SPEED_SETTINGS/HYDRO_PRESETS, getConfigTimings,
+ * las estimaciones) en COMPOSICIÓN REAL sobre el storage.ts
+ * del oráculo, con translations.ts (normalizeLanguage) y
+ * lib/format.ts (formatEstimatedDuration) traídos por
+ * extra_files. Es una pieza CON ESTADO pero SIN RELOJ ni
+ * eventos: el fichero de casos declara escenarios {name,
+ * seed, faults, deviation, ops} y el dorado guarda, POR
+ * OPERACIÓN, su resultado y el REGISTRO DE ESCRITURAS
+ * efectivas (el mock registrable de los modos store/backup,
+ * espejado), más el estado final ordenado del almacén. Las
+ * ops: "defaults" (las cuatro tablas — DEFAULT_*,
+ * SPEED_SETTINGS, HYDRO_PRESETS — en forma plana), "loadBreathing"/
+ * "loadHydro" (el objeto devuelto en forma plana; si el
+ * oráculo LANZA — el texto guardado «null» hace que la
+ * lectura de raw.language tire un TypeError — el resultado
+ * registrado es {threw: <nombre>}), "saveBreathing"/
+ * "saveHydro" {configText} (resultado null: la función es
+ * void; el observable es la escritura), "timings"
+ * {configText} (el par {inhale, exhale} extraído con null
+ * donde el valor no es un número finito: un undefined — la
+ * velocidad que golpea el prototipo de Object — y un
+ * Infinity/NaN de un customTime corrupto se registran igual,
+ * como null; la distinción vuelve a ser observable en la
+ * estimación, que es cadena), "estimateBreathing"/
+ * "estimateHydro" {configText} (la cadena exacta),
+ * "normalize" {valueText} (normalizeLanguage del oráculo
+ * sobre el valor analizado), "ackReadBreathing"/
+ * "ackReadHydro" (el bool de `storageGetItem(SAFETY_ACK_KEY)
+ * === 'true'` con la constante REAL exportada por cada
+ * config.ts y la fachada real: la lectura del acuse vive en
+ * las pantallas, no en config.ts, y el arnés fija su
+ * semántica exacta) , "ackWriteBreathing"/"ackWriteHydro"
+ * (el setItem de 'true' de las pantallas; resultado null) y
+ * "migrate" (la llamada de arranque migrateLegacyStorageKeys
+ * de L-04, para fijar que load NO migra: la migración corre
+ * al importar storage.ts, contra el mock inicial vacío, y
+ * después solo cuando la cáscara la invoca). Entre
+ * escenarios se instala un mock nuevo y se llama a
+ * __resetStorageBackend(), con el calentamiento que absorbe
+ * la sonda '__zen_probe__' de la fachada, como en store.
+ * DESVIACIONES (campo "deviation" del escenario, con
+ * {finding, note, portOps, portFinal}): como en store, el
+ * dorado registra el comportamiento del ORÁCULO en ops y
+ * final, y el bloque declarado viaja copiado; portOps es
+ * paralelo a ops con {result, writes} y portFinal es la
+ * foto que el PORTE debe dejar.
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -380,7 +431,7 @@ const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspa
 // Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
 // declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
 // real del árbol, verificado abajo con git; si no, no se genera.
-const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '360d9613584fa6d575ef74fef45bf673361a8008';
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '2a371350d4d40fcfa08ad5fbf14f4ecae74635f9';
 let oracleHead = null;
 try {
   oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
@@ -2082,6 +2133,216 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`backup: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "configs": las configs de respiración y frío (L-10) en
+// composición real sobre storage.ts, con translations.ts y
+// lib/format.ts. Ver la cabecera: el mismo mock registrable
+// de store/backup, sin reloj ni eventos; ops de carga y
+// guardado, funciones puras (tiempos, estimaciones,
+// normalizeLanguage), los acuses de seguridad con la
+// constante real de cada módulo y la migración como llamada
+// explícita.
+// ---------------------------------------------------------------------
+if (spec.mode === 'configs') {
+  const CONFIGS_RUNNER_CJS = `
+const fs = require('node:fs');
+// El mock registrable de los modos store/backup, espejado:
+// setItem coacciona con String() y su fallo es
+// QuotaExceededError; fallos por clave en get/set/remove y
+// el de set de un solo intento; el registro anota solo las
+// escrituras EFECTIVAS.
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+// Se instala ANTES de cargar los módulos: el storage.ts del
+// oráculo migra claves al importarse y construye su backend
+// contra el localStorage presente.
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+const breathingMod = require(process.argv[2]);
+const hydroMod = require(process.argv[3]);
+const storageMod = require(process.argv[4]);
+const translationsMod = require(process.argv[5]);
+const spec = JSON.parse(fs.readFileSync(process.argv[6], 'utf8'));
+for (const n of ['loadBreathingConfig', 'saveBreathingConfig', 'getConfigTimings', 'estimateSessionTime']) {
+  if (typeof breathingMod[n] !== 'function') { console.error('falta breathing.' + n + ' (¿cambió el oráculo?)'); process.exit(1); }
+}
+for (const n of ['loadHydroConfig', 'saveHydroConfig', 'estimateHydroTime']) {
+  if (typeof hydroMod[n] !== 'function') { console.error('falta hydro.' + n + ' (¿cambió el oráculo?)'); process.exit(1); }
+}
+if (typeof translationsMod.normalizeLanguage !== 'function') {
+  console.error('falta translations.normalizeLanguage (¿cambió el oráculo?)');
+  process.exit(1);
+}
+function runOp(sc, op) {
+  currentMock.log = [];
+  let result;
+  switch (op.op) {
+    case 'defaults':
+      result = {
+        breathing: breathingMod.DEFAULT_BREATHING_CONFIG,
+        hydro: hydroMod.DEFAULT_HYDRO_CONFIG,
+        speedSettings: breathingMod.SPEED_SETTINGS,
+        hydroPresets: hydroMod.HYDRO_PRESETS,
+      };
+      break;
+    case 'loadBreathing':
+      try {
+        result = breathingMod.loadBreathingConfig();
+      } catch (e) {
+        result = { threw: (e && e.name) || 'Error' };
+      }
+      break;
+    case 'loadHydro':
+      try {
+        result = hydroMod.loadHydroConfig();
+      } catch (e) {
+        result = { threw: (e && e.name) || 'Error' };
+      }
+      break;
+    case 'saveBreathing':
+      breathingMod.saveBreathingConfig(JSON.parse(op.configText));
+      result = null;
+      break;
+    case 'saveHydro':
+      hydroMod.saveHydroConfig(JSON.parse(op.configText));
+      result = null;
+      break;
+    case 'timings': {
+      const r = breathingMod.getConfigTimings(JSON.parse(op.configText));
+      // El par extraído: null donde el valor no es un número
+      // (el undefined de la velocidad que golpea el
+      // prototipo); el transporte JSON además aplana
+      // Infinity y NaN a null.
+      result = {
+        inhale: r && typeof r.inhale === 'number' ? r.inhale : null,
+        exhale: r && typeof r.exhale === 'number' ? r.exhale : null,
+      };
+      break;
+    }
+    case 'estimateBreathing':
+      result = breathingMod.estimateSessionTime(JSON.parse(op.configText));
+      break;
+    case 'estimateHydro':
+      result = hydroMod.estimateHydroTime(JSON.parse(op.configText));
+      break;
+    case 'normalize':
+      result = translationsMod.normalizeLanguage(JSON.parse(op.valueText));
+      break;
+    case 'ackReadBreathing':
+      result = storageMod.storageGetItem(breathingMod.SAFETY_ACK_KEY) === 'true';
+      break;
+    case 'ackWriteBreathing':
+      storageMod.storageSetItem(breathingMod.SAFETY_ACK_KEY, 'true');
+      result = null;
+      break;
+    case 'ackReadHydro':
+      result = storageMod.storageGetItem(hydroMod.SAFETY_ACK_KEY) === 'true';
+      break;
+    case 'ackWriteHydro':
+      storageMod.storageSetItem(hydroMod.SAFETY_ACK_KEY, 'true');
+      result = null;
+      break;
+    case 'migrate':
+      storageMod.migrateLegacyStorageKeys();
+      result = null;
+      break;
+    default:
+      console.error('op de configs desconocida: ' + op.op);
+      process.exit(1);
+  }
+  const rec = { ...op };
+  rec.result = result;
+  rec.writes = currentMock.log.map((w) => [...w]);
+  return rec;
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  // Calentamiento: absorbe la sonda '__zen_probe__' con la
+  // que la fachada construye su backend síncrono, como en
+  // los modos store/backup.
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  const ops = (sc.ops || []).map((op) => runOp(sc, op));
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    ...(sc.deviation ? { deviation: sc.deviation } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: [...mock.map.entries()],
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedBreathing = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const emittedDir = path.dirname(emittedBreathing);
+  const hydroEmitted = path.join(emittedDir, '..', 'hydro', 'config.js');
+  const storageEmitted = path.join(emittedDir, '..', '..', 'platform', 'storage.js');
+  const translationsEmitted = path.join(emittedDir, '..', '..', 'translations.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-configs-'));
+  const runnerPath = path.join(dir, 'configs-runner.cjs');
+  fs.writeFileSync(runnerPath, CONFIGS_RUNNER_CJS);
+  const stdout = execFileSync(
+    process.execPath,
+    [runnerPath, emittedBreathing, hydroEmitted, storageEmitted, translationsEmitted, casesPath],
+    { stdio: 'pipe', maxBuffer: 256 * 1024 * 1024 },
+  );
+  const goldens = {
+    fn: spec.fn,
+    mode: 'configs',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo configs: TS real del oráculo en composición — breathing/config.ts e hydro/config.ts sobre storage.ts, con translations.ts y lib/format.ts — en proceso hijo; mock registrable con inyección de fallos)',
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`configs: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

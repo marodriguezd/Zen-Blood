@@ -1,0 +1,301 @@
+/// Almacenamiento lógico (pieza L-04): la capa síncrona de
+/// src/platform/storage.ts del oráculo — el backend en memoria,
+/// la fachada sobre un backend inyectado, la migración de claves
+/// legacy omega_* -> zen_* y los ayudantes JSON.
+///
+/// FRONTERA QUE NO SE PORTA: la capa asíncrona de Preferences
+/// (initStorage, la hidratación, la cola de escritura serializada
+/// y la migración localStorage -> Preferences) es plataforma
+/// pura; aquí solo vive la lógica síncrona que cuelga de ella.
+/// Cuando la cáscara futura conecte el backend físico, la fachada
+/// trabajará sobre el Map hidratado de esa capa, igual que el
+/// oráculo trabaja sobre su caché.
+///
+/// LA INYECCIÓN DEL BACKEND: el oráculo tipa su backend con la
+/// interfaz estructural StorageBackend de TS. Blood 0.0.26 no
+/// tiene trait objects (la referencia del lenguaje manda: «use
+/// enum, <T: Trait>, or service + layer»), así que la fachada es
+/// genérica sobre el trait StorageBackend de abajo: cada backend
+/// es un tipo con su impl y la fachada se especializa por tipo,
+/// sin coste ni indirección. MemStore es el backend en memoria
+/// de referencia (el MemoryBackend del oráculo); FailStore es el
+/// doble de tests que falla a demanda por clave, el espejo del
+/// MockStorage con inyección de fallos de la Tier 5 del oráculo.
+///
+/// ERRORES: en JS cualquier operación del backend puede lanzar
+/// (cuota, modo privado, lo que sea) y la fachada lo traduce:
+/// get -> null, set -> false, remove -> silencio. El
+/// QuotaExceededError del oráculo solo cambia el aviso por
+/// consola, no el resultado, así que el porte tiene un único tipo
+/// de fallo, StorageFault, y la fachada lo aplana igual. Las
+/// operaciones que tocan el almacén (get/set/remove/clear) son
+/// falibles; key_at y length leen la contabilidad de claves que
+/// todo backend de este porte mantiene en memoria (la caché del
+/// oráculo es un Map: enumerarla no puede lanzar) y son totales.
+/// Un backend físico cuya enumeración pueda lanzar (un localStorage
+/// real) debe aplanar ese error él mismo — .None/0 — o mantener su
+/// índice de claves en memoria: el trait declara key_at/length
+/// totales y la fachada no tiene dónde poner ese fallo.
+///
+/// COERCIÓN String(): el MemoryBackend del oráculo coacciona
+/// claves y valores con String() en setItem y la clave en
+/// removeItem — pero NO en getItem, donde una clave no cadena
+/// simplemente no encuentra nada. En Blood las claves y los
+/// valores ya son str en la frontera de la API: la coerción es un
+/// artefacto del tipado laxo de JS y queda fijada por los dorados
+/// en el estado resultante (la batería siembra y escribe con los
+/// valores ya coaccionados por el String() real del oráculo y
+/// compara el estado); el caso «get con clave no cadena» no es
+/// expresable en el porte y queda fuera de contrato, declarado
+/// aquí en vez de fingido en un test.
+///
+/// LA MIGRACIÓN COMO LLAMADA EXPLÍCITA: en el oráculo,
+/// migrateLegacyStorageKeys corre como efecto de módulo al
+/// importar storage.ts; en Blood no hay efectos de módulo en el
+/// porte, así que es una función que el arranque de la cáscara
+/// llamará antes de la primera lectura (decisión del censo).
+/// Su semántica es la del oráculo, sin «mejoras»: copia solo si
+/// la clave nueva no existe; si ya existe, la legacy SE QUEDA
+/// (el continue no la borra); la legacy se borra solo si el set
+/// devolvió true; un fallo en una clave no detiene a las demás
+/// (la fachada ya aplana los errores, así que el try/catch por
+/// clave del oráculo es aquí estructural).
+namespace zenblood
+
+/// El fallo de un backend: cualquier causa (cuota, plataforma,
+/// doble de tests) colapsa en este único valor, porque la fachada
+/// del oráculo trata todas las causas igual.
+@derive(Copy)
+pub enum StorageFault {
+    Failed
+}
+
+/// Un backend de almacenamiento clave-valor síncrono: el
+/// StorageBackend del oráculo (Pick<Storage, ...>), con los
+/// errores que en JS son excepciones aquí en el canal `fails`.
+pub trait StorageBackend {
+    fn get_item(b: Self, key: str) -> Option<str> fails { StorageFault }
+    fn set_item(mut b: Self, key: str, value: str) -> () fails { StorageFault }
+    fn remove_item(mut b: Self, key: str) -> () fails { StorageFault }
+    fn clear(mut b: Self) -> () fails { StorageFault }
+    fn key_at(b: Self, index: u64) -> Option<str>
+    fn length(b: Self) -> u64
+}
+
+// ---------------------------------------------------------------------
+// MemStore: el backend en memoria de referencia (el MemoryBackend
+// del oráculo). std.OrderedMap da la semántica del Map de JS:
+// orden de inserción, sobrescribir no mueve la clave, borrar la
+// retira y reinsertarla la manda al final.
+// ---------------------------------------------------------------------
+
+/// Backend en memoria: pares clave-valor en orden de inserción.
+pub struct MemStore {
+    map: std.OrderedMap<str, str>
+}
+
+/// Un MemStore vacío.
+pub fn MemStore.new() -> MemStore {
+    MemStore { map: std.OrderedMap.new() }
+}
+
+/// Los pares (clave, valor) en orden de inserción: la foto del
+/// estado que comparan las baterías y la que una cáscara puede
+/// volcar para depurar.
+pub fn MemStore.entries(s: MemStore) -> Vec<(str, str)> {
+    s.map.entries()
+}
+
+impl StorageBackend for MemStore {
+    fn get_item(b: MemStore, key: str) -> Option<str> fails { StorageFault } {
+        b.map.get_cloned(key)
+    }
+    fn set_item(mut b: MemStore, key: str, value: str) -> () fails { StorageFault } {
+        b.map.insert(key.clone(), value.clone())
+    }
+    fn remove_item(mut b: MemStore, key: str) -> () fails { StorageFault } {
+        let _gone = b.map.remove(key)
+    }
+    fn clear(mut b: MemStore) -> () fails { StorageFault } {
+        b.map.clear()
+    }
+    fn key_at(b: MemStore, index: u64) -> Option<str> {
+        match try b.map.key_at(index) {
+            .Ok(k) => .Some(k)
+            .Err(_) => .None
+        }
+    }
+    fn length(b: MemStore) -> u64 {
+        b.map.len()
+    }
+}
+
+// ---------------------------------------------------------------------
+// FailStore: el doble de tests. Envuelve un MemStore y falla a
+// demanda en las claves nombradas, por operación — el espejo del
+// MockStorage con inyección de fallos de la Tier 5 del oráculo
+// (allí el fallo de set es un QuotaExceededError; aquí todo es
+// StorageFault, porque la fachada no distingue causas).
+// ---------------------------------------------------------------------
+
+/// Backend que falla a demanda: get/set/remove lanzan
+/// StorageFault cuando la clave está en su lista de esa
+/// operación. clear, key_at y length delegan sin fallo.
+pub struct FailStore {
+    inner: MemStore
+    fail_get: Vec<str>
+    fail_set: Vec<str>
+    fail_remove: Vec<str>
+}
+
+/// Envuelve `inner` con las listas de claves que deben fallar
+/// en get, set y remove respectivamente.
+pub fn FailStore.new(move inner: MemStore, move fail_get: Vec<str>, move fail_set: Vec<str>, move fail_remove: Vec<str>) -> FailStore {
+    FailStore { inner: inner, fail_get: fail_get, fail_set: fail_set, fail_remove: fail_remove }
+}
+
+/// Los pares del backend envuelto, en orden de inserción.
+pub fn FailStore.entries(s: FailStore) -> Vec<(str, str)> {
+    s.inner.entries()
+}
+
+impl StorageBackend for FailStore {
+    fn get_item(b: FailStore, key: str) -> Option<str> fails { StorageFault } {
+        if b.fail_get.contains(key) { fail .Failed }
+        b.inner.get_item(key)?
+    }
+    fn set_item(mut b: FailStore, key: str, value: str) -> () fails { StorageFault } {
+        if b.fail_set.contains(key) { fail .Failed }
+        b.inner.set_item(key, value)?
+    }
+    fn remove_item(mut b: FailStore, key: str) -> () fails { StorageFault } {
+        if b.fail_remove.contains(key) { fail .Failed }
+        b.inner.remove_item(key)?
+    }
+    fn clear(mut b: FailStore) -> () fails { StorageFault } {
+        b.inner.clear()?
+    }
+    fn key_at(b: FailStore, index: u64) -> Option<str> {
+        b.inner.key_at(index)
+    }
+    fn length(b: FailStore) -> u64 {
+        b.inner.length()
+    }
+}
+
+// ---------------------------------------------------------------------
+// La fachada síncrona sobre el backend inyectado: las firmas del
+// oráculo (storageGetItem / storageSetItem / storageRemoveItem)
+// con los errores aplanados como allí.
+// ---------------------------------------------------------------------
+
+/// Lee una clave; null (.None) si falta o si el backend falla,
+/// como el storageGetItem del oráculo.
+pub fn storage_get_item<B: StorageBackend>(b: B, key: str) -> Option<str> {
+    match try b.get_item(key) {
+        .Ok(v) => v
+        .Err(_) => .None
+    }
+}
+
+/// Escribe una clave; true si el backend aceptó, false si lanzó
+/// (cuota incluida: en el oráculo solo cambia el aviso).
+pub fn storage_set_item<B: StorageBackend>(mut b: B, key: str, value: str) -> bool {
+    match try b.set_item(key, value) {
+        .Ok(_) => true
+        .Err(_) => false
+    }
+}
+
+/// Borra una clave; un fallo del backend se traga en silencio,
+/// como el storageRemoveItem del oráculo.
+pub fn storage_remove_item<B: StorageBackend>(mut b: B, key: str) {
+    match try b.remove_item(key) {
+        .Ok(_) => {}
+        .Err(_) => {}
+    }
+}
+
+// ---------------------------------------------------------------------
+// Migración de claves legacy (el renombre limpio Omega -> Zen):
+// la tabla EXACTA del oráculo y su semántica, como llamada
+// explícita de arranque (ver la cabecera del módulo).
+// ---------------------------------------------------------------------
+
+/// Los diez pares (legacy, nueva) del renombre omega_* -> zen_*,
+/// en el orden del oráculo (ese orden es el orden en que las
+/// claves nuevas aparecen en el almacén al migrar).
+priv fn legacy_key_migrations() -> Vec<(str, str)> {
+    [
+        ("omega_wimhof_store", "zen_wimhof_store"),
+        ("omega_wimhof_store_prev", "zen_wimhof_store_prev"),
+        ("omega_wimhof_store_quarantine", "zen_wimhof_store_quarantine"),
+        ("omega_pushup_history", "zen_pushup_history"),
+        ("omega_challenge_days", "zen_challenge_days"),
+        ("omega_badges", "zen_badges"),
+        ("omega_language", "zen_language"),
+        ("omega_theme", "zen_theme"),
+        ("omega_zoom", "zen_zoom"),
+        ("omega_cold_pacing", "zen_cold_pacing")
+    ]
+}
+
+/// Copia cada valor legacy a su clave zen_* si la nueva aún no
+/// existe, y borra la legacy solo cuando la copia tuvo éxito.
+/// Si la nueva ya existe, la legacy se queda donde está. Un
+/// segundo arranque tras una migración completa no cambia nada.
+pub fn migrate_legacy_storage_keys<B: StorageBackend>(mut b: B) {
+    for pair in legacy_key_migrations() {
+        let legacy_value = storage_get_item(b, pair.0)
+        if legacy_value is .Some(v) {
+            if storage_get_item(b, pair.1) is .None {
+                if storage_set_item(mut b, pair.1, v) {
+                    storage_remove_item(mut b, pair.0)
+                }
+            }
+        }
+    }
+}
+
+/// ¿Es una clave propia de la app? Prefijos zen_/omega_ más las
+/// cuatro claves de las sub-apps vendidas que preceden al
+/// renombre. En el oráculo la usa la migración a Preferences (la
+/// frontera no portada); se porta porque es lógica pura de
+/// clasificación y la cáscara la necesitará igual.
+pub fn is_app_storage_key(key: str) -> bool {
+    if key.starts_with("zen_") || key.starts_with("omega_") { return true }
+    key == "bubbleBreathingConfig" || key == "bubbleBreathingHistory" ||
+        key == "hydrocicleConfig" || key == "hydrocicleHistory"
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes JSON sobre la fachada, con el Json de L-01.
+// ---------------------------------------------------------------------
+
+/// Lee y analiza una clave JSON. Devuelve el fallback si la
+/// clave falta, si el texto es la cadena vacía (el `if (!raw)`
+/// del oráculo: ojo, un texto "0" o "false" SÍ se analiza) o si
+/// el análisis falla — el storageGetJson del oráculo, con el
+/// fallback como valor en vez de como genérico.
+pub fn storage_get_json<B: StorageBackend>(b: B, key: str, move fallback: Json) -> Json {
+    let raw = storage_get_item(b, key)
+    if raw is .Some(text) {
+        if text.is_empty() { return fallback }
+        match json_parse(text) {
+            .Some(v) => v
+            .None => fallback
+        }
+    } else {
+        fallback
+    }
+}
+
+/// Serializa y escribe un valor JSON; devuelve el bool del set.
+/// En el oráculo el false también sale de un JSON.stringify que
+/// lanza (valores circulares o no serializables): con el Json de
+/// L-01 la serialización es total — un árbol propio no puede ser
+/// circular ni undefined — y ese camino queda estructuralmente
+/// cerrado, declarado aquí; el false posible es el del backend.
+pub fn storage_set_json<B: StorageBackend>(mut b: B, key: str, value: Json) -> bool {
+    storage_set_item(mut b, key, json_stringify(value))
+}

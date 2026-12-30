@@ -1,0 +1,1384 @@
+{
+  "fn": "storage",
+  "mode": "storage",
+  "source": "src/platform/storage.ts",
+  "oracle": "marodriguezd/Zen",
+  "oracle_sha": "ad22e55afbc225a7141f4ee077364b7a29f4c592",
+  "generated_by": "harness/gen-goldens.mjs (modo storage: TS real del oráculo; fachada contra MockStorage con inyección de fallos, MemoryBackend vía shim sobre la salida transpilada)",
+  "scenarios": [
+    {
+      "name": "facade basica: get/set/remove y la cadena vacia como valor",
+      "kind": "facade",
+      "seed": [],
+      "ops": [
+        {
+          "op": "get",
+          "key": "ausente",
+          "result": null
+        },
+        {
+          "op": "set",
+          "key": "a",
+          "value": "1",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "a",
+          "result": "1"
+        },
+        {
+          "op": "set",
+          "key": "a",
+          "value": "2",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "a",
+          "result": "2"
+        },
+        {
+          "op": "set",
+          "key": "vacio",
+          "value": "",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "vacio",
+          "result": ""
+        },
+        {
+          "op": "remove",
+          "key": "a",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "a",
+          "result": null
+        },
+        {
+          "op": "remove",
+          "key": "a",
+          "result": null
+        },
+        {
+          "op": "set",
+          "key": "b",
+          "value": "x",
+          "result": true
+        }
+      ],
+      "final": [
+        [
+          "vacio",
+          ""
+        ],
+        [
+          "b",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "getJson: la tabla de raws y el fallback",
+      "kind": "facade",
+      "seed": [
+        [
+          "j_num",
+          "42"
+        ],
+        [
+          "j_cero",
+          "0"
+        ],
+        [
+          "j_false",
+          "false"
+        ],
+        [
+          "j_null",
+          "null"
+        ],
+        [
+          "j_str",
+          "\"hola\""
+        ],
+        [
+          "j_arr",
+          "[1, 2]"
+        ],
+        [
+          "j_obj",
+          "{\"a\": 1}"
+        ],
+        [
+          "j_vacio",
+          ""
+        ],
+        [
+          "j_invalido",
+          "{"
+        ],
+        [
+          "j_undef",
+          "undefined"
+        ],
+        [
+          "j_espacios",
+          "  7  "
+        ],
+        [
+          "j_comillas",
+          "'x'"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "getJson",
+          "key": "j_num",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "42"
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_cero",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "0"
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_false",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "false"
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_null",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "null"
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_str",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "\"hola\""
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_arr",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "[1,2]"
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_obj",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "{\"a\":1}"
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_vacio",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "\"FB\""
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_invalido",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "\"FB\""
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_undef",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "\"FB\""
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_espacios",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "7"
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "j_comillas",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "\"FB\""
+          }
+        },
+        {
+          "op": "getJson",
+          "key": "ausente",
+          "fallbackText": "{\"fb\": true}",
+          "result": {
+            "canon": "{\"fb\":true}"
+          }
+        }
+      ],
+      "final": [
+        [
+          "j_num",
+          "42"
+        ],
+        [
+          "j_cero",
+          "0"
+        ],
+        [
+          "j_false",
+          "false"
+        ],
+        [
+          "j_null",
+          "null"
+        ],
+        [
+          "j_str",
+          "\"hola\""
+        ],
+        [
+          "j_arr",
+          "[1, 2]"
+        ],
+        [
+          "j_obj",
+          "{\"a\": 1}"
+        ],
+        [
+          "j_vacio",
+          ""
+        ],
+        [
+          "j_invalido",
+          "{"
+        ],
+        [
+          "j_undef",
+          "undefined"
+        ],
+        [
+          "j_espacios",
+          "  7  "
+        ],
+        [
+          "j_comillas",
+          "'x'"
+        ]
+      ]
+    },
+    {
+      "name": "setJson: cada tipo JSON y su raw exacto",
+      "kind": "facade",
+      "seed": [],
+      "ops": [
+        {
+          "op": "setJson",
+          "key": "n",
+          "valueText": "null",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "n",
+          "result": "null"
+        },
+        {
+          "op": "setJson",
+          "key": "t",
+          "valueText": "true",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "t",
+          "result": "true"
+        },
+        {
+          "op": "setJson",
+          "key": "f",
+          "valueText": "false",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "f",
+          "result": "false"
+        },
+        {
+          "op": "setJson",
+          "key": "cero",
+          "valueText": "0",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "cero",
+          "result": "0"
+        },
+        {
+          "op": "setJson",
+          "key": "dec",
+          "valueText": "1.5",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "dec",
+          "result": "1.5"
+        },
+        {
+          "op": "setJson",
+          "key": "grande",
+          "valueText": "1e21",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "grande",
+          "result": "1e+21"
+        },
+        {
+          "op": "setJson",
+          "key": "inf",
+          "valueText": "1e999",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "inf",
+          "result": "null"
+        },
+        {
+          "op": "setJson",
+          "key": "s",
+          "valueText": "\"texto con \\\"comillas\\\" y ñ\"",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "s",
+          "result": "\"texto con \\\"comillas\\\" y ñ\""
+        },
+        {
+          "op": "setJson",
+          "key": "arr",
+          "valueText": "[1, \"a\", null, true]",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "arr",
+          "result": "[1,\"a\",null,true]"
+        },
+        {
+          "op": "setJson",
+          "key": "obj",
+          "valueText": "{\"b\": 1, \"a\": 2}",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "obj",
+          "result": "{\"b\":1,\"a\":2}"
+        },
+        {
+          "op": "setJson",
+          "key": "anidado",
+          "valueText": "{\"x\": [{\"y\": [true, null]}, 3.25]}",
+          "result": true
+        },
+        {
+          "op": "get",
+          "key": "anidado",
+          "result": "{\"x\":[{\"y\":[true,null]},3.25]}"
+        },
+        {
+          "op": "getJson",
+          "key": "obj",
+          "fallbackText": "null",
+          "result": {
+            "canon": "{\"a\":2,\"b\":1}"
+          }
+        }
+      ],
+      "final": [
+        [
+          "n",
+          "null"
+        ],
+        [
+          "t",
+          "true"
+        ],
+        [
+          "f",
+          "false"
+        ],
+        [
+          "cero",
+          "0"
+        ],
+        [
+          "dec",
+          "1.5"
+        ],
+        [
+          "grande",
+          "1e+21"
+        ],
+        [
+          "inf",
+          "null"
+        ],
+        [
+          "s",
+          "\"texto con \\\"comillas\\\" y ñ\""
+        ],
+        [
+          "arr",
+          "[1,\"a\",null,true]"
+        ],
+        [
+          "obj",
+          "{\"b\":1,\"a\":2}"
+        ],
+        [
+          "anidado",
+          "{\"x\":[{\"y\":[true,null]},3.25]}"
+        ]
+      ]
+    },
+    {
+      "name": "migracion completa de las diez claves, dos veces",
+      "kind": "facade",
+      "seed": [
+        [
+          "omega_wimhof_store",
+          "v-store"
+        ],
+        [
+          "omega_wimhof_store_prev",
+          "v-prev"
+        ],
+        [
+          "omega_wimhof_store_quarantine",
+          "v-quarantine"
+        ],
+        [
+          "omega_pushup_history",
+          "v-pushup"
+        ],
+        [
+          "omega_challenge_days",
+          "v-challenge"
+        ],
+        [
+          "omega_badges",
+          "v-badges"
+        ],
+        [
+          "omega_language",
+          "v-language"
+        ],
+        [
+          "omega_theme",
+          "v-theme"
+        ],
+        [
+          "omega_zoom",
+          "v-zoom"
+        ],
+        [
+          "omega_cold_pacing",
+          "v-pacing"
+        ],
+        [
+          "ajena",
+          "se queda"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "migrate",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "zen_wimhof_store",
+          "result": "v-store"
+        },
+        {
+          "op": "get",
+          "key": "zen_wimhof_store_prev",
+          "result": "v-prev"
+        },
+        {
+          "op": "get",
+          "key": "zen_wimhof_store_quarantine",
+          "result": "v-quarantine"
+        },
+        {
+          "op": "get",
+          "key": "zen_pushup_history",
+          "result": "v-pushup"
+        },
+        {
+          "op": "get",
+          "key": "zen_challenge_days",
+          "result": "v-challenge"
+        },
+        {
+          "op": "get",
+          "key": "zen_badges",
+          "result": "v-badges"
+        },
+        {
+          "op": "get",
+          "key": "zen_language",
+          "result": "v-language"
+        },
+        {
+          "op": "get",
+          "key": "zen_theme",
+          "result": "v-theme"
+        },
+        {
+          "op": "get",
+          "key": "zen_zoom",
+          "result": "v-zoom"
+        },
+        {
+          "op": "get",
+          "key": "zen_cold_pacing",
+          "result": "v-pacing"
+        },
+        {
+          "op": "get",
+          "key": "omega_wimhof_store",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "omega_badges",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "omega_cold_pacing",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "ajena",
+          "result": "se queda"
+        },
+        {
+          "op": "migrate",
+          "result": null
+        }
+      ],
+      "final": [
+        [
+          "ajena",
+          "se queda"
+        ],
+        [
+          "zen_wimhof_store",
+          "v-store"
+        ],
+        [
+          "zen_wimhof_store_prev",
+          "v-prev"
+        ],
+        [
+          "zen_wimhof_store_quarantine",
+          "v-quarantine"
+        ],
+        [
+          "zen_pushup_history",
+          "v-pushup"
+        ],
+        [
+          "zen_challenge_days",
+          "v-challenge"
+        ],
+        [
+          "zen_badges",
+          "v-badges"
+        ],
+        [
+          "zen_language",
+          "v-language"
+        ],
+        [
+          "zen_theme",
+          "v-theme"
+        ],
+        [
+          "zen_zoom",
+          "v-zoom"
+        ],
+        [
+          "zen_cold_pacing",
+          "v-pacing"
+        ]
+      ]
+    },
+    {
+      "name": "migracion con claves nuevas ya presentes: la legacy se queda",
+      "kind": "facade",
+      "seed": [
+        [
+          "omega_language",
+          "viejo"
+        ],
+        [
+          "zen_language",
+          "nuevo"
+        ],
+        [
+          "omega_theme",
+          "claro"
+        ],
+        [
+          "zen_theme",
+          ""
+        ],
+        [
+          "omega_zoom",
+          ""
+        ]
+      ],
+      "ops": [
+        {
+          "op": "migrate",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "zen_language",
+          "result": "nuevo"
+        },
+        {
+          "op": "get",
+          "key": "omega_language",
+          "result": "viejo"
+        },
+        {
+          "op": "get",
+          "key": "zen_theme",
+          "result": ""
+        },
+        {
+          "op": "get",
+          "key": "omega_theme",
+          "result": "claro"
+        },
+        {
+          "op": "get",
+          "key": "zen_zoom",
+          "result": ""
+        },
+        {
+          "op": "get",
+          "key": "omega_zoom",
+          "result": null
+        }
+      ],
+      "final": [
+        [
+          "omega_language",
+          "viejo"
+        ],
+        [
+          "zen_language",
+          "nuevo"
+        ],
+        [
+          "omega_theme",
+          "claro"
+        ],
+        [
+          "zen_theme",
+          ""
+        ],
+        [
+          "zen_zoom",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "migracion con fallo de escritura en una clave (cuota)",
+      "kind": "facade",
+      "faults": {
+        "get": [],
+        "set": [
+          "zen_badges"
+        ],
+        "remove": []
+      },
+      "seed": [
+        [
+          "omega_badges",
+          "b1"
+        ],
+        [
+          "omega_zoom",
+          "z1"
+        ],
+        [
+          "omega_theme",
+          "t1"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "set",
+          "key": "zen_badges",
+          "value": "directo",
+          "result": false
+        },
+        {
+          "op": "migrate",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "omega_badges",
+          "result": "b1"
+        },
+        {
+          "op": "get",
+          "key": "zen_badges",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "zen_zoom",
+          "result": "z1"
+        },
+        {
+          "op": "get",
+          "key": "omega_zoom",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "zen_theme",
+          "result": "t1"
+        },
+        {
+          "op": "get",
+          "key": "omega_theme",
+          "result": null
+        }
+      ],
+      "final": [
+        [
+          "omega_badges",
+          "b1"
+        ],
+        [
+          "zen_theme",
+          "t1"
+        ],
+        [
+          "zen_zoom",
+          "z1"
+        ]
+      ]
+    },
+    {
+      "name": "errores de fachada: get a null, remove tragado, set a false",
+      "kind": "facade",
+      "faults": {
+        "get": [
+          "roto"
+        ],
+        "set": [
+          "cuota"
+        ],
+        "remove": [
+          "pegado"
+        ]
+      },
+      "seed": [
+        [
+          "roto",
+          "v"
+        ],
+        [
+          "pegado",
+          "v"
+        ],
+        [
+          "normal",
+          "v"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "get",
+          "key": "roto",
+          "result": null
+        },
+        {
+          "op": "getJson",
+          "key": "roto",
+          "fallbackText": "\"FB\"",
+          "result": {
+            "canon": "\"FB\""
+          }
+        },
+        {
+          "op": "set",
+          "key": "cuota",
+          "value": "x",
+          "result": false
+        },
+        {
+          "op": "get",
+          "key": "cuota",
+          "result": null
+        },
+        {
+          "op": "remove",
+          "key": "pegado",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "pegado",
+          "result": "v"
+        },
+        {
+          "op": "remove",
+          "key": "normal",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "normal",
+          "result": null
+        },
+        {
+          "op": "setJson",
+          "key": "cuota",
+          "valueText": "1",
+          "result": false
+        }
+      ],
+      "final": [
+        [
+          "roto",
+          "v"
+        ],
+        [
+          "pegado",
+          "v"
+        ]
+      ]
+    },
+    {
+      "name": "isAppStorageKey: la tabla de clasificacion",
+      "kind": "facade",
+      "seed": [],
+      "ops": [
+        {
+          "op": "isAppKey",
+          "key": "zen_",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "zen_x",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "zen_wimhof_store",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "omega_",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "omega_theme",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "zen",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "omega",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "zenX",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "omegaX",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "Zen_x",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "ZEN_THING",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": " zen_x",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "xzen_y",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "bubbleBreathingConfig",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "bubbleBreathingHistory",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "hydrocicleConfig",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "hydrocicleHistory",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "bubbleBreathing",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "bubbleBreathingConfig2",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "hydrocicleconfig",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "BubbleBreathingConfig",
+          "result": false
+        },
+        {
+          "op": "isAppKey",
+          "key": "zen__doble",
+          "result": true
+        },
+        {
+          "op": "isAppKey",
+          "key": "_zen_x",
+          "result": false
+        }
+      ],
+      "final": []
+    },
+    {
+      "name": "memoria: orden de insercion, key(index) y length",
+      "kind": "memory",
+      "seed": [],
+      "ops": [
+        {
+          "op": "length",
+          "result": 0
+        },
+        {
+          "op": "key",
+          "index": 0,
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "a",
+          "result": null
+        },
+        {
+          "op": "set",
+          "key": "a",
+          "value": "1",
+          "result": null
+        },
+        {
+          "op": "set",
+          "key": "b",
+          "value": "2",
+          "result": null
+        },
+        {
+          "op": "set",
+          "key": "c",
+          "value": "3",
+          "result": null
+        },
+        {
+          "op": "length",
+          "result": 3
+        },
+        {
+          "op": "key",
+          "index": 0,
+          "result": "a"
+        },
+        {
+          "op": "key",
+          "index": 1,
+          "result": "b"
+        },
+        {
+          "op": "key",
+          "index": 2,
+          "result": "c"
+        },
+        {
+          "op": "key",
+          "index": 3,
+          "result": null
+        },
+        {
+          "op": "set",
+          "key": "b",
+          "value": "2b",
+          "result": null
+        },
+        {
+          "op": "key",
+          "index": 1,
+          "result": "b"
+        },
+        {
+          "op": "length",
+          "result": 3
+        },
+        {
+          "op": "get",
+          "key": "b",
+          "result": "2b"
+        },
+        {
+          "op": "remove",
+          "key": "a",
+          "result": null
+        },
+        {
+          "op": "key",
+          "index": 0,
+          "result": "b"
+        },
+        {
+          "op": "key",
+          "index": 1,
+          "result": "c"
+        },
+        {
+          "op": "key",
+          "index": 2,
+          "result": null
+        },
+        {
+          "op": "length",
+          "result": 2
+        },
+        {
+          "op": "set",
+          "key": "a",
+          "value": "1n",
+          "result": null
+        },
+        {
+          "op": "key",
+          "index": 0,
+          "result": "b"
+        },
+        {
+          "op": "key",
+          "index": 1,
+          "result": "c"
+        },
+        {
+          "op": "key",
+          "index": 2,
+          "result": "a"
+        },
+        {
+          "op": "length",
+          "result": 3
+        },
+        {
+          "op": "remove",
+          "key": "noexiste",
+          "result": null
+        },
+        {
+          "op": "length",
+          "result": 3
+        },
+        {
+          "op": "clear",
+          "result": null
+        },
+        {
+          "op": "length",
+          "result": 0
+        },
+        {
+          "op": "key",
+          "index": 0,
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "b",
+          "result": null
+        }
+      ],
+      "final": []
+    },
+    {
+      "name": "memoria: coerciones String() en set y remove",
+      "kind": "memory",
+      "seed": [],
+      "ops": [
+        {
+          "op": "set",
+          "key": "42",
+          "value": "true",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "42",
+          "result": "true"
+        },
+        {
+          "op": "set",
+          "key": "n",
+          "value": "null",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "n",
+          "result": "null"
+        },
+        {
+          "op": "set",
+          "key": "true",
+          "value": "1.5",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "true",
+          "result": "1.5"
+        },
+        {
+          "op": "set",
+          "key": "u",
+          "value": "undefined",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "u",
+          "result": "undefined"
+        },
+        {
+          "op": "set",
+          "key": "0",
+          "value": "z",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "0",
+          "result": "z"
+        },
+        {
+          "op": "set",
+          "key": "1e+21",
+          "value": "big",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "1e+21",
+          "result": "big"
+        },
+        {
+          "op": "set",
+          "key": "0.5",
+          "value": "false",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "0.5",
+          "result": "false"
+        },
+        {
+          "op": "remove",
+          "key": "42",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "42",
+          "result": null
+        },
+        {
+          "op": "length",
+          "result": 6
+        }
+      ],
+      "final": [
+        [
+          "n",
+          "null"
+        ],
+        [
+          "true",
+          "1.5"
+        ],
+        [
+          "u",
+          "undefined"
+        ],
+        [
+          "0",
+          "z"
+        ],
+        [
+          "1e+21",
+          "big"
+        ],
+        [
+          "0.5",
+          "false"
+        ]
+      ]
+    },
+    {
+      "name": "memoria: basico con siembra y valor vacio",
+      "kind": "memory",
+      "seed": [
+        [
+          "previo",
+          "1"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "get",
+          "key": "previo",
+          "result": "1"
+        },
+        {
+          "op": "set",
+          "key": "vacio",
+          "value": "",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "vacio",
+          "result": ""
+        },
+        {
+          "op": "length",
+          "result": 2
+        },
+        {
+          "op": "key",
+          "index": 0,
+          "result": "previo"
+        },
+        {
+          "op": "key",
+          "index": 5,
+          "result": null
+        },
+        {
+          "op": "remove",
+          "key": "previo",
+          "result": null
+        },
+        {
+          "op": "get",
+          "key": "previo",
+          "result": null
+        },
+        {
+          "op": "length",
+          "result": 1
+        }
+      ],
+      "final": [
+        [
+          "vacio",
+          ""
+        ]
+      ]
+    }
+  ]
+}

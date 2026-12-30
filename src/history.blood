@@ -1,0 +1,406 @@
+/// Historiales de sesión por módulo (pieza L-05): la factoría
+/// createModuleHistory de src/platform/historyStore.ts del
+/// oráculo — carga con cuarentena, persistencia, add/update/
+/// remove/clear y el tope de 500 sesiones — sobre la fachada de
+/// almacenamiento de L-04 y con el reloj inyectado.
+///
+/// DISEÑO DEL PORTE:
+/// - ModuleHistory es un struct {key, app, sync_count}: la clave
+///   y el nombre de app que la factoría del oráculo liga al
+///   crear el historial, más el contador de sincronizaciones.
+///   Cada adaptador de módulo (L-11) creará el suyo con su clave.
+/// - EL RELOJ SE INYECTA: add recibe el instante (now_ms, ms
+///   enteros desde la época). Del instante salen la id
+///   (Date.now().toString(): el ms en decimal) y el date
+///   (new Date(ms).toISOString(), vía iso_string_from_ms). La
+///   cáscara futura aporta el reloj, como aporta el offset en
+///   L-03; los dorados lo congelan por operación.
+/// - LOS EVENTOS SON FRONTERA: dispatchSync del oráculo emite
+///   dos eventos de ventana ('subapp-sync' con el detalle
+///   {type: 'history', app} y 'zen-sync'). Aquí no hay ventana:
+///   el porte cuenta las LLAMADAS a dispatchSync en sync_count
+///   (una por save, una por dispatch explícito; load no cuenta)
+///   y la cáscara futura conectará el contador a su bus. El app
+///   del detalle es el campo app del struct.
+/// - LAS ENTRADAS SON Json (el enum de L-01): objetos con campos
+///   en orden de inserción. El spread de add/update sigue la
+///   semántica de los objetos JS: una clave ya presente conserva
+///   su posición y cambia el valor; una clave nueva se añade al
+///   final. load devuelve el array TAL CUAL sale del parseo, sin
+///   sanear (el saneado es de L-06/L-11, no de esta pieza).
+/// - update/remove TIENEN CANAL DE FALLO (fails
+///   { HistoryFault }): leer `s.id` de una entrada null lanza
+///   TypeError en el oráculo — sin persistir ni despachar — y
+///   el porte lo espeja fallando con HistoryFault.NullEntry si
+///   alguna entrada cargada es Json.Null, antes de guardar. El
+///   resto de entradas no-objeto (número, cadena, bool, array)
+///   no lanzan en JS al leerles una propiedad: simplemente no
+///   coinciden, en ambos lados. add no lee ids y no falla por
+///   esta vía. Lo fijan los dorados de los escenarios del null.
+/// - El reloj inyectado (now_ms) es el ms YA ENTERO, el que
+///   devuelve Date.now(). El oráculo truncaría un instante
+///   fraccionario hacia cero antes de toISOString() (el
+///   TimeClip de ECMAScript), pero un reloj fraccionario es
+///   inexpresable en esta API: si una cáscara futura lo
+///   tuviera, el truncado ocurre antes de inyectar. Fuera de
+///   contrato, declarado.
+///
+/// ⚠️ LA DEGRADACIÓN DE persist(): MUERTA POR LA VÍA DEL
+/// BACKEND, VIVA POR LA VÍA DE JSON.stringify — y el porte se
+/// desvía de la segunda vía por diseño (desviación declarada,
+/// fijada con dorados de ambos comportamientos). La historia
+/// medida, que sustituye al titular anterior («rama muerta» a
+/// secas, refutado por la crítica fresca de la pieza):
+/// - El persist del oráculo envuelve en try/catch la llamada a
+///   platformStorage.setItem esperando degradar a la mitad más
+///   reciente si la escritura lanza. Por la vía del backend el
+///   catch es inalcanzable: ese setItem ES el storageSetItem de
+///   storage.ts (la pieza L-04), que NUNCA lanza — captura el
+///   error del backend y lo aplana a `false`, y persist no mira
+///   el valor devuelto. El dorado que lo fija («persistencia:
+///   el backend falla siempre en set…»): con el set de la clave
+///   fallando siempre, add/update/remove/clear despachan y add
+///   devuelve su id, pero el estado final es la siembra
+///   INTACTA — no se escribe nada, ni siquiera la mitad — y un
+///   load posterior devuelve el historial viejo.
+/// - Pero un JSON.stringify que lance SÍ puede entrar, con
+///   datos que vienen de JSON.parse: el V8 de referencia
+///   acepta al analizar anidamientos que al serializar
+///   rechaza — medido por la crítica: parse OK y stringify
+///   RangeError a partir de 4457 niveles (umbral del motor, no
+///   constante del módulo). Un raw almacenado con una entrada
+///   anidada a ≥4457 niveles hace lanzar al stringify dentro
+///   del try de persist, y la degradación SE DISPARA en el
+///   oráculo: add/update/remove persisten la mitad más
+///   reciente si el elemento profundo cae en la mitad
+///   descartada, y no escriben nada (despachando igual) si
+///   cae en la retenida. Lo que no puede entrar sigue sin
+///   poder: circulares y BigInt no los produce JSON.parse ni
+///   los adaptadores tipados — pero no eran la única vía.
+/// - EL PORTE SE DESVÍA DE ESA VÍA, por diseño: su parseo es
+///   el de L-01, con MAX_DEPTH 512, así que un raw con
+///   anidamiento mayor de 512 no se carga — va a cuarentena y
+///   load devuelve [] — y history_persist nunca degrada:
+///   llama a storage_set_item e ignora el bool, como el
+///   oráculo ignora el suyo. La ventana 513…4456 queda dentro
+///   de la misma desviación: el oráculo la carga tal cual y
+///   persiste sin degradar; el porte la cuarentena. Es
+///   coherente con el tope declarado de L-01 y con el diseño
+///   de cuarentena del propio módulo ante datos almacenados
+///   hostiles; los datos reales de Zen anidan ~5 niveles. Los
+///   escenarios de desviación del corpus (anidamiento 5000 en
+///   la mitad descartada, 5000 en la retenida y 600 en load)
+///   fijan los dos comportamientos: el dorado registra el del
+///   oráculo y el test generado afirma el declarado del porte,
+///   marcado como desviación. Si algún día la fachada del
+///   oráculo cambiara a lanzar, los dorados de esta pieza
+///   cambiarían y habría que reabrirla.
+///
+/// DESVIACIONES DECLARADAS:
+/// - El anidamiento profundo de un raw (>512) y la degradación
+///   vía stringify: ver el aviso de arriba. Es la desviación
+///   central de la pieza, con sus dorados de desviación.
+/// - Una sesión o unos updates que no sean objeto: el spread de
+///   JS sobre null/número/bool produce {} (sin campos), y así lo
+///   trata el porte; sobre una cadena o un array produciría
+///   claves de índice ({"0":"x","1":"y",…}), que el porte trata
+///   como sin campos. Fuera del dominio de la app (las sesiones
+///   son objetos por tipo); fijado con un dorado de desviación.
+/// - Entradas con claves repetidas en el raw almacenado: el
+///   JSON.parse de JS las colapsa en un objeto y el de L-01 las
+///   conserva; la diferencia heredada de L-01 puede asomar al
+///   re-serializar en persist. Fuera de los escenarios: los raws
+///   reales de Zen nunca repiten claves.
+namespace zenblood
+
+/// El tope de sesiones por historial (MAX_HISTORY_SESSIONS del
+/// oráculo): al añadir, la lista combinada se recorta a las 500
+/// más recientes.
+priv const MAX_HISTORY_SESSIONS: u64 = 500
+
+/// Un historial de módulo: la clave de almacenamiento y el
+/// nombre de app ligados por la factoría, y el contador de
+/// llamadas a dispatchSync (la frontera de eventos, ver la
+/// cabecera).
+pub struct ModuleHistory {
+    key: str
+    app: str
+    sync_count: u64
+}
+
+/// El fallo de update/remove: el espejo del TypeError que el
+/// oráculo lanza al leer `s.id` de una entrada null del
+/// historial cargado. Un único caso, porque es el único
+/// lanzamiento que la superficie de la factoría produce sobre
+/// datos que load acepta (ver la cabecera).
+@derive(Copy)
+pub enum HistoryFault {
+    NullEntry
+}
+
+/// Crea el historial de un módulo (el createModuleHistory del
+/// oráculo): sin efectos — en particular, no lee ni escribe el
+/// almacén al crearse.
+pub fn ModuleHistory.new(key: str, app: str) -> ModuleHistory {
+    ModuleHistory { key: key.clone(), app: app.clone(), sync_count: 0 }
+}
+
+// ---------------------------------------------------------------------
+// El instante inyectado: la id y el date de un add.
+// ---------------------------------------------------------------------
+
+/// El ms en decimal: Date.now().toString() del oráculo (sin
+/// exponente en todo el rango de Date, signo si es negativo).
+priv fn ms_id_text(ms: i64) -> str {
+    let s = ""
+    std.text.push_i64(mut s, ms)
+    s
+}
+
+/// Rellena con ceros a la izquierda hasta `width`; si el texto
+/// ya es más largo, lo devuelve tal cual.
+priv fn pad_left(s: str, width: u64) -> str {
+    if s.len() >= width { return s.clone() }
+    let out = ""
+    let i = s.len()
+    while i < width {
+        out.push("0")
+        i += 1
+    }
+    out.push(s)
+    out
+}
+
+/// Un entero no negativo con relleno a `width` dígitos.
+priv fn pad_num(n: u64, width: u64) -> str {
+    let s = ""
+    std.text.push_u64(mut s, n)
+    pad_left(s, width)
+}
+
+/// new Date(ms).toISOString() del oráculo: UTC con la forma
+/// «YYYY-MM-DDTHH:mm:ss.sssZ»; el año va a 4 dígitos entre 0 y
+/// 9999 y con signo y 6 dígitos fuera de ese rango (el año
+/// 10000 sale «+010000» y el -1 «-000001»), como manda el
+/// formato expandido de ECMAScript. Los componentes civiles
+/// salen de civil_from_days (L-03) sobre el día UTC del
+/// instante; la hora del día es el resto del día en ms.
+pub fn iso_string_from_ms(ms: i64) -> str {
+    let days = floor_div(ms, 86400000)
+    let rem = ms - days * 86400000
+    let (y, m, d) = civil_from_days(days)
+    let hh = (rem / 3600000).to_u64()
+    let mm = ((rem % 3600000) / 60000).to_u64()
+    let ss = ((rem % 60000) / 1000).to_u64()
+    let mmm = (rem % 1000).to_u64()
+    let year = ""
+    if y >= 0 && y <= 9999 {
+        year.push(pad_num(y.to_u64(), 4))
+    } else if y > 9999 {
+        year.push("+")
+        year.push(pad_num(y.to_u64(), 6))
+    } else {
+        year.push("-")
+        year.push(pad_num((-y).to_u64(), 6))
+    }
+    let out = year
+    out.push("-")
+    out.push(pad_num(m.to_u64(), 2))
+    out.push("-")
+    out.push(pad_num(d.to_u64(), 2))
+    out.push("T")
+    out.push(pad_num(hh, 2))
+    out.push(":")
+    out.push(pad_num(mm, 2))
+    out.push(":")
+    out.push(pad_num(ss, 2))
+    out.push(".")
+    out.push(pad_num(mmm, 3))
+    out.push("Z")
+    out
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes sobre las entradas (Json de L-01).
+// ---------------------------------------------------------------------
+
+/// Los campos de un valor si es un objeto; si no, ninguno (ver
+/// la desviación declarada de la cabecera sobre el spread).
+priv fn obj_fields(v: Json) -> Vec<JsonField> {
+    match v {
+        Json.Obj(fields) => fields.clone()
+        _ => []
+    }
+}
+
+/// La id de una entrada, si es un objeto con una id de cadena;
+/// cualquier otra cosa (sin id, id no cadena, no objeto) no
+/// coincide con ninguna id buscada, como el `s.id === id` de JS
+/// cuando s.id no es esa cadena.
+priv fn entry_id(v: Json) -> Option<str> {
+    match json_get(v, "id") {
+        .Some(id_value) => json_as_str(id_value)
+        .None => .None
+    }
+}
+
+/// El spread {...base, ...over} con la semántica de los objetos
+/// JS: por cada campo de `over`, en orden, si la clave ya está
+/// en el resultado cambia su valor conservando la posición; si
+/// no, se añade al final.
+priv fn spread_fields(base: Vec<JsonField>, over: Vec<JsonField>) -> Vec<JsonField> {
+    let out = base.clone()
+    for f in over {
+        let replaced = false
+        let next: Vec<JsonField> = Vec.new()
+        for g in out {
+            if !replaced && g.key == f.key {
+                next.push(JsonField { key: g.key.clone(), value: f.value.clone() })
+                replaced = true
+            } else {
+                next.push(g.clone())
+            }
+        }
+        if !replaced { next.push(f.clone()) }
+        out = next
+    }
+    out
+}
+
+// ---------------------------------------------------------------------
+// dispatchSync, persist y save: el corazón de escritura.
+// ---------------------------------------------------------------------
+
+/// Una llamada a dispatchSync del oráculo: en la frontera de
+/// este porte, una cuenta en el struct (ver la cabecera).
+pub fn history_dispatch_sync(mut h: ModuleHistory) {
+    h.sync_count += 1
+}
+
+/// Escribe la lista en la clave del historial. SIN degradación:
+/// la composición real nunca la alcanza (ver el aviso de la
+/// cabecera); el bool de la fachada se ignora, como el oráculo
+/// ignora el suyo.
+priv fn history_persist<B: StorageBackend>(h: ModuleHistory, mut b: B, move sessions: Vec<Json>) {
+    let _ignored = storage_set_item(mut b, h.key, json_stringify(Json.Arr(sessions)))
+}
+
+/// persist + dispatchSync: el save del oráculo. El dispatch va
+/// SIEMPRE después, también cuando la escritura ha fallado.
+priv fn history_save<B: StorageBackend>(mut h: ModuleHistory, mut b: B, move sessions: Vec<Json>) {
+    history_persist(h, mut b, move sessions)
+    history_dispatch_sync(mut h)
+}
+
+// ---------------------------------------------------------------------
+// Las operaciones de la factoría.
+// ---------------------------------------------------------------------
+
+/// Carga el historial: [] si la clave falta o su texto es
+/// vacío; el array analizado TAL CUAL si el texto es un array
+/// JSON; y si el texto no analiza o no es un array, cuarentena
+/// — copia el raw a `<key>_quarantine` solo si esa clave no
+/// tiene ya un valor presente (una cuarentena con la cadena
+/// vacía cuenta como ausente y se sobrescribe, el `if
+/// (!getItem(...))` del oráculo) — y devuelve []. La
+/// cuarentena es best-effort: su escritura va por la fachada y
+/// un fallo no cambia el [] devuelto.
+pub fn history_load<B: StorageBackend>(h: ModuleHistory, mut b: B) -> Vec<Json> {
+    let raw = storage_get_item(b, h.key)
+    if raw is .None { return [] }
+    let text = match raw {
+        .Some(t) => t
+        .None => ""
+    }
+    if text.is_empty() { return [] }
+    match json_parse(text) {
+        .Some(Json.Arr(items)) => items
+        _ => {
+            let quarantine_key = h.key.clone()
+            quarantine_key.push("_quarantine")
+            let existing = storage_get_item(b, quarantine_key.clone())
+            let present = match existing {
+                .Some(v) => !v.is_empty()
+                .None => false
+            }
+            if !present {
+                let _ignored = storage_set_item(mut b, quarantine_key, text)
+            }
+            []
+        }
+    }
+}
+
+/// Añade una sesión y devuelve su id: la entrada es
+/// {...session, id, date} con la id y el date del instante
+/// inyectado, va PRIMERA de la lista cargada y el conjunto se
+/// recorta al tope de 500 antes de guardar. Con el reloj
+/// congelado, dos adds comparten id (y update/remove los tratan
+/// como uno): así es el oráculo y así lo fijan los dorados.
+pub fn history_add<B: StorageBackend>(mut h: ModuleHistory, mut b: B, session: Json, now_ms: i64) -> str {
+    let id = ms_id_text(now_ms)
+    let over: Vec<JsonField> = Vec.new()
+    over.push(JsonField { key: "id", value: Json.Str(id.clone()) })
+    over.push(JsonField { key: "date", value: Json.Str(iso_string_from_ms(now_ms)) })
+    let entry = Json.Obj(spread_fields(obj_fields(session), over))
+    let loaded = history_load(h, mut b)
+    let combined: Vec<Json> = Vec.new()
+    combined.push(entry)
+    for e in loaded {
+        combined.push(e.clone())
+    }
+    let capped: Vec<Json> = Vec.new()
+    let i: u64 = 0
+    while i < combined.len() && i < MAX_HISTORY_SESSIONS {
+        capped.push(combined[i].clone())
+        i += 1
+    }
+    history_save(mut h, mut b, move capped)
+    id
+}
+
+/// Aplica {...entry, ...updates} a TODAS las entradas cuya id
+/// coincide y guarda la lista entera. Sin coincidencias, la
+/// lista se guarda igual (mismo contenido) y se despacha igual:
+/// lo fijan los dorados. Si alguna entrada cargada es
+/// Json.Null, falla con HistoryFault.NullEntry SIN guardar ni
+/// despachar: el map del oráculo lee `s.id` de cada entrada en
+/// orden y el TypeError al llegar al null descarta la
+/// operación entera, haya coincidido o no una entrada anterior.
+pub fn history_update<B: StorageBackend>(mut h: ModuleHistory, mut b: B, id: str, updates: Json) -> () fails { HistoryFault } {
+    let loaded = history_load(h, mut b)
+    let over = obj_fields(updates)
+    let out: Vec<Json> = Vec.new()
+    for e in loaded {
+        if e is Json.Null { fail .NullEntry }
+        if entry_id(e) is .Some(eid) && eid == id {
+            out.push(Json.Obj(spread_fields(obj_fields(e), over)))
+        } else {
+            out.push(e.clone())
+        }
+    }
+    history_save(mut h, mut b, move out)
+}
+
+/// Retira TODAS las entradas cuya id coincide y guarda la
+/// lista resultante; sin coincidencias guarda la misma lista y
+/// despacha igual. Como update, falla con
+/// HistoryFault.NullEntry si alguna entrada cargada es
+/// Json.Null: el filter del oráculo también lee `s.id` de cada
+/// entrada y lanza al llegar al null, sin guardar ni despachar.
+pub fn history_remove<B: StorageBackend>(mut h: ModuleHistory, mut b: B, id: str) -> () fails { HistoryFault } {
+    let loaded = history_load(h, mut b)
+    let out: Vec<Json> = Vec.new()
+    for e in loaded {
+        if e is Json.Null { fail .NullEntry }
+        let matches = entry_id(e) is .Some(eid) && eid == id
+        if !matches { out.push(e.clone()) }
+    }
+    history_save(mut h, mut b, move out)
+}
+
+/// Vacía el historial: guarda la lista vacía (la clave queda
+/// con el texto "[]", no se borra) y despacha.
+pub fn history_clear<B: StorageBackend>(mut h: ModuleHistory, mut b: B) {
+    history_save(mut h, mut b, [])
+}

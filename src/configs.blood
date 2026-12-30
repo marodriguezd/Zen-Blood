@@ -1,0 +1,538 @@
+/// Configs de respiración y frío (pieza L-10): los dos
+/// ficheros config.ts del oráculo —
+/// src/components/breathing/config.ts y
+/// src/components/hydro/config.ts — en composición sobre la
+/// fachada de L-04. Defaults como datos, load/save contra el
+/// backend inyectado, SPEED_SETTINGS y HYDRO_PRESETS,
+/// getConfigTimings, las dos estimaciones de sesión y
+/// normalizeLanguage (de translations.ts: la pieza de i18n
+/// L-13 lo reutilizará; se porta aquí porque los dos loaders
+/// dependen de él y su semántica queda fijada por dorados
+/// propios en esta pieza).
+///
+/// LA REPRESENTACIÓN: la config es un Json (el objeto que el
+/// loader construye, con sus campos en el orden del literal
+/// del oráculo), no un struct tipado — porque el loader NO
+/// sanea tipos: un valor truthy pasa tal cual (una speed de
+/// 5, un customTime de "2.5", un volume de "high" salen en la
+/// config cargada, y los dorados lo fijan). La vista tipada
+/// es asunto de la cáscara y de los motores de sesión.
+///
+/// LA TABLA DE QUIRKS, campo a campo (fijada por los
+/// dorados; «||» = el suplente entra con cualquier falsy —
+/// 0, "", null, false, ausente — y «!==» = el suplente solo
+/// entra si el campo está AUSENTE: null, 0, "" y false se
+/// conservan):
+///
+///   breathing (orden del literal devuelto):
+///     speed               || 'standard'
+///     customTime          || 3.0        (un 0 guardado da 3)
+///     rounds              || 3
+///     breaths             || 30
+///     volume              !== 0.5       (el 0 y el null quedan)
+///     soundscape          || 'none'
+///     language            compuesta (abajo)
+///     theme               compuesta (abajo)
+///     targetRetentionSec  || 0
+///     recoveryDurationSec !== 15        (el 0 y el null quedan)
+///   hydro:
+///     hotDuration         !== 120       (el 0 del coldshock)
+///     coldDuration        !== 60
+///     rounds              || 1
+///     volume              !== 0.5
+///     language            compuesta
+///     theme               compuesta
+///     preset              || 'standard'
+///
+/// EL IDIOMA COMPUESTO: language = raw.language ||
+/// zen_language; si el combinado es truthy sale
+/// normalizeLanguage(combinado) — que devuelve el idioma si
+/// está en el dominio soportado y 'en' en cualquier otro
+/// caso — y si es falsy sale 'es'. La trampa que fijan los
+/// dorados: un idioma presente pero no soportado da 'en',
+/// NO 'es'; el 'es' solo sale de la ausencia total. El tema
+/// compuesto: raw.theme || zen_theme || 'dark', con la misma
+/// lectura (un zen_theme guardado como "" es falsy y cae a
+/// 'dark').
+///
+/// LAS LECTURAS, EN ORDEN: cada loader lee primero su clave
+/// de config con getJson (fallback {} si la clave falta, el
+/// texto está vacío o no analiza) y después zen_language y
+/// zen_theme con getItem. Load NO escribe nada y NO migra
+/// claves omega_*: la migración de L-04 corre como llamada
+/// de arranque (efecto de módulo en el oráculo); el
+/// escenario de migración de los dorados la invoca
+/// explícitamente entre dos loads y fija la diferencia.
+/// Las claves omega_* de language/theme NO se leen aquí.
+///
+/// LOS HOOKS SON FRONTERA: useBreathingConfig y
+/// useHydroConfig (16 líneas de React cada uno: useState con
+/// el loader como inicializador, useEffect que guarda en
+/// cada cambio y un updateConfig que fusiona con spread) son
+/// cáscara; su única lógica son las llamadas load/save aquí
+/// portadas, y la fusión por spread es estado de la cáscara,
+/// no superficie persistida.
+///
+/// LOS ACUSES DE SEGURIDAD: config.ts solo exporta la
+/// constante SAFETY_ACK_KEY de cada módulo; la lectura y la
+/// escritura viven en las pantallas (BreathingConfigScreen /
+/// HydroConfigScreen): `getItem(KEY) === 'true'` y
+/// `setItem(KEY, 'true')`. Los ayudantes de abajo fijan esa
+/// semántica exacta sobre la fachada — solo el «true»
+/// exacto cuenta ("TRUE", "true " y "1" no acusan) — y los
+/// dorados los ejecutan con la constante real de cada módulo
+/// del oráculo.
+///
+/// DESVIACIONES DECLARADAS (fijadas en el corpus, con su
+/// bloque en el fichero de casos):
+/// - El texto guardado «null»: el getJson del oráculo
+///   devuelve el null analizado y el loader LANZA TypeError
+///   al leer raw.language; el porte lee el campo ausente
+///   sobre Json.Null y devuelve los defaults (la familia de
+///   la F2 de L-08). Cualquier otro JSON no objeto (número,
+///   array, cadena, bool) da los defaults en los dos.
+/// - SPEED_SETTINGS es un objeto literal: una velocidad que
+///   nombre una propiedad heredada de Object.prototype
+///   («constructor», «toString») devuelve esa función en el
+///   oráculo y la estimación cae a NaN («~NaNm»); el porte
+///   busca solo claves propias y cae a standard. Las
+///   velocidades las escriben las dos implementaciones desde
+///   el conjunto cerrado slow/standard/fast/custom.
+/// - Totales no finitos en las estimaciones: la
+///   divergencia vive en el formateador de la fundación —
+///   JS interpola NaN/Infinity («~NaNm», «~Infinitym») y el
+///   porte convierte con to_i64 («~0m», saturación) — y se
+///   declara donde se hace observable. La cota es TODO
+///   total NaN o infinito que llegue a
+///   formatEstimatedDuration, venga de donde venga: de un
+///   literal 1e999 en un almacén manipulado (un customTime
+///   o un rounds), de la concatenación/coerción del `+` de
+///   frío (operandos ausentes, un objeto, un array no
+///   numérico o una cadena no numérica producen un total
+///   NaN) o de campos no numéricos o ausentes en la
+///   estimación de respiración (un breaths «abc», un
+///   rounds ausente).
+/// - Claves repetidas en el texto guardado: JSON.parse
+///   conserva la última aparición y el json_get de L-01 la
+///   primera (su semántica de Array.find en todo el porte).
+///   Ninguna implementación escribe claves repetidas.
+///
+/// LA SUMA DE JS EN LA ESTIMACIÓN DE FRÍO: hotDuration +
+/// coldDuration es un `+` de JS, no una suma numérica: si
+/// algún operando es cadena (o array u objeto, cuyo
+/// ToPrimitive es cadena), CONCATENA — «120» + «60» =
+/// «12060» y la estimación sale «~402m», fijado por los
+/// dorados — y el producto por rounds coacciona después con
+/// Number(). cfg_js_add reproduce esa semántica entera.
+namespace zenblood
+
+/// La clave de la config de respiración en el almacén.
+pub const BREATHING_CONFIG_KEY: str = "bubbleBreathingConfig"
+
+/// La clave de la config de frío en el almacén.
+pub const HYDRO_CONFIG_KEY: str = "hydrocicleConfig"
+
+/// El SAFETY_ACK_KEY de breathing/config.ts.
+pub const BREATHING_SAFETY_ACK_KEY: str = "zen_safety_ack_breathing"
+
+/// El SAFETY_ACK_KEY de hydro/config.ts.
+pub const HYDRO_SAFETY_ACK_KEY: str = "zen_safety_ack_cold"
+
+// ---------------------------------------------------------------------
+// Ayudantes sobre el Json crudo
+// ---------------------------------------------------------------------
+
+priv fn cfg_field(key: str, value: Json) -> JsonField {
+    JsonField { key: key.clone(), value: value.clone() }
+}
+
+// El `||` de JS sobre un campo: el valor si es truthy
+// (badge_js_truthy de L-08), el suplente si es falsy o el
+// campo está ausente.
+priv fn cfg_or(raw: Json, key: str, fallback: Json) -> Json {
+    match json_get(raw, key) {
+        .Some(v) => if badge_js_truthy(v) { v } else { fallback }
+        .None => fallback
+    }
+}
+
+// El `!== undefined` de JS sobre un campo: el valor si el
+// campo ESTÁ (aunque sea null, 0, "" o false), el suplente
+// solo si está ausente.
+priv fn cfg_defined(raw: Json, key: str, fallback: Json) -> Json {
+    match json_get(raw, key) {
+        .Some(v) => v
+        .None => fallback
+    }
+}
+
+// Number(campo) para la aritmética de tiempos y
+// estimaciones: el campo presente se coacciona con el
+// Number() entero de L-06 (js_number_of_value); el ausente
+// es el undefined de JS y su Number() es NaN.
+priv fn cfg_field_number(config: Json, key: str) -> f64 {
+    match json_get(config, key) {
+        .Some(v) => js_number_of_value(v)
+        .None => 0.0 / 0.0
+    }
+}
+
+// El Math.round de JS con la fórmula de la casa (la de
+// formatEstimatedDuration): floor(x + 0.5).
+priv fn cfg_js_round(x: f64) -> f64 {
+    (x + 0.5).floor()
+}
+
+// El String(número) de JS para la concatenación del `+`:
+// como el Number::toString de L-01 (json_format_num) salvo
+// los no finitos, que String() nombra y JSON aplana a null.
+priv fn cfg_num_to_string(n: f64) -> str {
+    if n != n { return "NaN" }
+    if n == 1.0 / 0.0 { return "Infinity" }
+    if n == -1.0 / 0.0 { return "-Infinity" }
+    json_format_num(n)
+}
+
+// El String(valor) de JS sobre un Json (con el ausente como
+// undefined), para la rama de concatenación del `+`.
+priv fn cfg_value_to_string(v: Option<Json>) -> str {
+    match v {
+        .None => "undefined"
+        .Some(Json.Str(s)) => s.clone()
+        .Some(Json.Num(n)) => cfg_num_to_string(n)
+        .Some(Json.Bool(x)) => if x { "true" } else { "false" }
+        .Some(Json.Null) => "null"
+        .Some(Json.Arr(items)) => js_array_to_string(items)
+        .Some(Json.Obj(_)) => "[object Object]"
+    }
+}
+
+// ¿El ToPrimitive del valor es una cadena? En valores JSON:
+// las cadenas lo son, y arrays y objetos siempre convierten
+// a cadena (el join y "[object Object]"); números, booleanos
+// y null convierten a número o a su literal, no por la rama
+// de cadena del `+` salvo que el OTRO operando lo sea.
+priv fn cfg_primitive_is_string(v: Option<Json>) -> bool {
+    match v {
+        .Some(Json.Str(_)) => true
+        .Some(Json.Arr(_)) => true
+        .Some(Json.Obj(_)) => true
+        _ => false
+    }
+}
+
+// El `+` de JS entre dos campos (presentes o ausentes): si
+// el ToPrimitive de algún operando es cadena, concatena los
+// String() de ambos; si no, suma los Number() de ambos.
+priv fn cfg_js_add(a: Option<Json>, b: Option<Json>) -> Json {
+    if cfg_primitive_is_string(a) || cfg_primitive_is_string(b) {
+        let s = cfg_value_to_string(a)
+        s.push(cfg_value_to_string(b))
+        return Json.Str(s)
+    }
+    let na = match a {
+        .Some(v) => js_number_of_value(v)
+        .None => 0.0 / 0.0
+    }
+    let nb = match b {
+        .Some(v) => js_number_of_value(v)
+        .None => 0.0 / 0.0
+    }
+    Json.Num(na + nb)
+}
+
+// ---------------------------------------------------------------------
+// normalizeLanguage (translations.ts del oráculo; la pieza
+// de i18n L-13 lo reutilizará desde aquí)
+// ---------------------------------------------------------------------
+
+/// El idioma si está en el dominio soportado (es, en, fr,
+/// de, it, zh — el SUPPORTED_LANGUAGES del oráculo, con su
+/// comparación exacta: «ES» y «es-ES» no están) y 'en' para
+/// todo lo demás: otro idioma, la cadena vacía, null, un
+/// número, lo que sea que no sea una cadena del dominio. El
+/// 'es' de los loaders NO sale de aquí: sale de su rama
+/// falsy (ver la cabecera).
+pub fn normalize_language(v: Json) -> str {
+    match v {
+        Json.Str(s) => {
+            if s == "es" || s == "en" || s == "fr" || s == "de" || s == "it" || s == "zh" {
+                s.clone()
+            } else {
+                "en"
+            }
+        }
+        _ => "en"
+    }
+}
+
+// El idioma compuesto de los dos loaders: raw.language ||
+// zen_language, normalizado si el combinado es truthy y
+// 'es' si es falsy (ver la cabecera).
+priv fn cfg_language(raw: Json, zen_lang: Option<str>) -> str {
+    let zen_value = match zen_lang {
+        .Some(s) => Json.Str(s.clone())
+        .None => Json.Null
+    }
+    let combined = match json_get(raw, "language") {
+        .Some(v) => if badge_js_truthy(v) { v } else { zen_value }
+        .None => zen_value
+    }
+    if badge_js_truthy(combined) {
+        normalize_language(combined)
+    } else {
+        "es"
+    }
+}
+
+// El tema compuesto de los dos loaders: raw.theme ||
+// zen_theme || 'dark'.
+priv fn cfg_theme(raw: Json, zen_theme: Option<str>) -> Json {
+    let zen_value = match zen_theme {
+        .Some(s) => Json.Str(s.clone())
+        .None => Json.Null
+    }
+    let t = cfg_or(raw, "theme", zen_value)
+    if badge_js_truthy(t) { t } else { Json.Str("dark") }
+}
+
+// ---------------------------------------------------------------------
+// Respiración: defaults, load y save
+// ---------------------------------------------------------------------
+
+/// El DEFAULT_BREATHING_CONFIG del oráculo como datos, con
+/// los campos en el orden de su literal.
+pub fn default_breathing_config() -> Json {
+    let fields: Vec<JsonField> = []
+    fields.push(cfg_field("speed", Json.Str("standard")))
+    fields.push(cfg_field("customTime", Json.Num(3.0)))
+    fields.push(cfg_field("rounds", Json.Num(3.0)))
+    fields.push(cfg_field("breaths", Json.Num(30.0)))
+    fields.push(cfg_field("volume", Json.Num(0.5)))
+    fields.push(cfg_field("soundscape", Json.Str("none")))
+    fields.push(cfg_field("language", Json.Str("es")))
+    fields.push(cfg_field("theme", Json.Str("dark")))
+    fields.push(cfg_field("targetRetentionSec", Json.Num(0.0)))
+    fields.push(cfg_field("recoveryDurationSec", Json.Num(15.0)))
+    Json.Obj(fields)
+}
+
+/// El SPEED_SETTINGS del oráculo como datos.
+pub fn speed_settings() -> Json {
+    let fields: Vec<JsonField> = []
+    fields.push(cfg_field("slow", timings_obj(2300.0, 1700.0)))
+    fields.push(cfg_field("standard", timings_obj(1850.0, 1350.0)))
+    fields.push(cfg_field("fast", timings_obj(1350.0, 950.0)))
+    Json.Obj(fields)
+}
+
+priv fn timings_obj(inhale: f64, exhale: f64) -> Json {
+    let fields: Vec<JsonField> = []
+    fields.push(cfg_field("inhale", Json.Num(inhale)))
+    fields.push(cfg_field("exhale", Json.Num(exhale)))
+    Json.Obj(fields)
+}
+
+/// loadBreathingConfig: lee la clave de config con el
+/// getJson de L-04 (fallback el objeto vacío) y zen_language
+/// y zen_theme con getItem, y construye la config campo a
+/// campo con la tabla de quirks de la cabecera. No escribe
+/// nada. Sobre un raw que no es objeto lee los campos
+/// ausentes (el Json.Null es la desviación declarada de la
+/// cabecera: el oráculo lanza TypeError con el texto
+/// «null»).
+pub fn load_breathing_config<B: StorageBackend>(b: B) -> Json {
+    let raw = storage_get_json(b, BREATHING_CONFIG_KEY, Json.Obj([]))
+    let zen_lang = storage_get_item(b, "zen_language")
+    let zen_theme = storage_get_item(b, "zen_theme")
+    let fields: Vec<JsonField> = []
+    fields.push(cfg_field("speed", cfg_or(raw, "speed", Json.Str("standard"))))
+    fields.push(cfg_field("customTime", cfg_or(raw, "customTime", Json.Num(3.0))))
+    fields.push(cfg_field("rounds", cfg_or(raw, "rounds", Json.Num(3.0))))
+    fields.push(cfg_field("breaths", cfg_or(raw, "breaths", Json.Num(30.0))))
+    fields.push(cfg_field("volume", cfg_defined(raw, "volume", Json.Num(0.5))))
+    fields.push(cfg_field("soundscape", cfg_or(raw, "soundscape", Json.Str("none"))))
+    fields.push(cfg_field("language", Json.Str(cfg_language(raw, zen_lang))))
+    fields.push(cfg_field("theme", cfg_theme(raw, zen_theme)))
+    fields.push(cfg_field("targetRetentionSec", cfg_or(raw, "targetRetentionSec", Json.Num(0.0))))
+    fields.push(cfg_field("recoveryDurationSec", cfg_defined(raw, "recoveryDurationSec", Json.Num(15.0))))
+    Json.Obj(fields)
+}
+
+/// saveBreathingConfig: el setJson de la config entera, tal
+/// cual llega (los campos extra persisten; load los
+/// ignorará). El oráculo devuelve void; el porte devuelve
+/// el bool de la fachada, como el storage_set_json de L-04.
+pub fn save_breathing_config<B: StorageBackend>(mut b: B, config: Json) -> bool {
+    storage_set_json(mut b, BREATHING_CONFIG_KEY, config)
+}
+
+// ---------------------------------------------------------------------
+// Frío: defaults, load y save
+// ---------------------------------------------------------------------
+
+/// El DEFAULT_HYDRO_CONFIG del oráculo como datos.
+pub fn default_hydro_config() -> Json {
+    let fields: Vec<JsonField> = []
+    fields.push(cfg_field("hotDuration", Json.Num(120.0)))
+    fields.push(cfg_field("coldDuration", Json.Num(60.0)))
+    fields.push(cfg_field("rounds", Json.Num(1.0)))
+    fields.push(cfg_field("volume", Json.Num(0.5)))
+    fields.push(cfg_field("language", Json.Str("es")))
+    fields.push(cfg_field("theme", Json.Str("dark")))
+    fields.push(cfg_field("preset", Json.Str("standard")))
+    Json.Obj(fields)
+}
+
+/// El HYDRO_PRESETS del oráculo como datos.
+pub fn hydro_presets() -> Json {
+    let fields: Vec<JsonField> = []
+    fields.push(cfg_field("standard", preset_obj(120.0, 60.0, 1.0)))
+    fields.push(cfg_field("extended", preset_obj(300.0, 120.0, 1.0)))
+    fields.push(cfg_field("coldshock", preset_obj(0.0, 180.0, 1.0)))
+    Json.Obj(fields)
+}
+
+priv fn preset_obj(hot: f64, cold: f64, rounds: f64) -> Json {
+    let fields: Vec<JsonField> = []
+    fields.push(cfg_field("hotDuration", Json.Num(hot)))
+    fields.push(cfg_field("coldDuration", Json.Num(cold)))
+    fields.push(cfg_field("rounds", Json.Num(rounds)))
+    Json.Obj(fields)
+}
+
+/// loadHydroConfig: la misma composición que el de
+/// respiración, con la tabla de quirks de frío. El loader
+/// elige los campos que conoce, uno a uno: un campo
+/// retirado en versiones viejas (soundscape, retirado en
+/// 1.2.3) se ignora y no sale en la config cargada.
+pub fn load_hydro_config<B: StorageBackend>(b: B) -> Json {
+    let raw = storage_get_json(b, HYDRO_CONFIG_KEY, Json.Obj([]))
+    let zen_lang = storage_get_item(b, "zen_language")
+    let zen_theme = storage_get_item(b, "zen_theme")
+    let fields: Vec<JsonField> = []
+    fields.push(cfg_field("hotDuration", cfg_defined(raw, "hotDuration", Json.Num(120.0))))
+    fields.push(cfg_field("coldDuration", cfg_defined(raw, "coldDuration", Json.Num(60.0))))
+    fields.push(cfg_field("rounds", cfg_or(raw, "rounds", Json.Num(1.0))))
+    fields.push(cfg_field("volume", cfg_defined(raw, "volume", Json.Num(0.5))))
+    fields.push(cfg_field("language", Json.Str(cfg_language(raw, zen_lang))))
+    fields.push(cfg_field("theme", cfg_theme(raw, zen_theme)))
+    fields.push(cfg_field("preset", cfg_or(raw, "preset", Json.Str("standard"))))
+    Json.Obj(fields)
+}
+
+/// saveHydroConfig: el setJson de la config entera; el
+/// oráculo devuelve void y el porte el bool de la fachada.
+pub fn save_hydro_config<B: StorageBackend>(mut b: B, config: Json) -> bool {
+    storage_set_json(mut b, HYDRO_CONFIG_KEY, config)
+}
+
+// ---------------------------------------------------------------------
+// Tiempos y estimaciones
+// ---------------------------------------------------------------------
+
+// getBreathTiming del oráculo (no exportado): el 60/40 de
+// un total en ms, con el inhale SIN redondear dentro del
+// exhale — exhale = round(total - total*0.6), no
+// round(total) - round(total*0.6) — y el Math.round de JS
+// en los dos.
+priv fn breath_timing(total_ms: f64) -> Json {
+    let inhale = total_ms * 0.6
+    timings_obj(cfg_js_round(inhale), cfg_js_round(total_ms - inhale))
+}
+
+/// getConfigTimings: con speed === 'custom' (igualdad
+/// estricta: solo la cadena exacta), la fórmula sobre
+/// Number(customTime) * 1000; con una velocidad del
+/// SPEED_SETTINGS, sus tiempos; con cualquier otra cosa, los
+/// de standard. La búsqueda del oráculo es sobre el objeto
+/// literal y golpea el prototipo con nombres heredados: la
+/// desviación declarada de la cabecera (el porte busca solo
+/// las tres claves propias).
+pub fn get_config_timings(config: Json) -> Json {
+    let speed = json_get(config, "speed")
+    match speed {
+        .Some(Json.Str(sp)) => {
+            if sp == "custom" {
+                return breath_timing(cfg_field_number(config, "customTime") * 1000.0)
+            }
+            if sp == "slow" { return timings_obj(2300.0, 1700.0) }
+            if sp == "fast" { return timings_obj(1350.0, 950.0) }
+        }
+        _ => {}
+    }
+    timings_obj(1850.0, 1350.0)
+}
+
+/// estimateSessionTime: rounds === 11 (igualdad estricta
+/// sobre el número: la cadena "11" no lo es) devuelve «∞»
+/// antes de mirar los tiempos; si no, rounds * (breaths *
+/// ((inhale + exhale) / 1000) + 90) segundos con las
+/// coerciones Number() de cada campo, formateado con el
+/// formatEstimatedDuration de la fundación.
+pub fn estimate_session_time(config: Json) -> str {
+    match json_get(config, "rounds") {
+        .Some(Json.Num(n)) => {
+            if n == 11.0 { return "∞" }
+        }
+        _ => {}
+    }
+    let t = get_config_timings(config)
+    let inhale = match json_get(t, "inhale") {
+        .Some(Json.Num(n)) => n
+        _ => 0.0 / 0.0
+    }
+    let exhale = match json_get(t, "exhale") {
+        .Some(Json.Num(n)) => n
+        _ => 0.0 / 0.0
+    }
+    let rounds = cfg_field_number(config, "rounds")
+    let breaths = cfg_field_number(config, "breaths")
+    let total = rounds * (breaths * ((inhale + exhale) / 1000.0) + 90.0)
+    format_estimated_duration(total)
+}
+
+/// estimateHydroTime: rounds * (hotDuration + coldDuration)
+/// con el `+` de JS de cfg_js_add (ver la cabecera: con una
+/// cadena, concatena) y el Number() de rounds, formateado
+/// con el de la fundación.
+pub fn estimate_hydro_time(config: Json) -> str {
+    let sum = cfg_js_add(json_get(config, "hotDuration"), json_get(config, "coldDuration"))
+    let total = cfg_field_number(config, "rounds") * js_number_of_value(sum)
+    format_estimated_duration(total)
+}
+
+// ---------------------------------------------------------------------
+// Acuses de seguridad (la semántica de las pantallas sobre
+// la constante de cada config.ts; ver la cabecera)
+// ---------------------------------------------------------------------
+
+/// ¿Está dado el acuse de respiración? Solo el «true»
+/// exacto guardado bajo BREATHING_SAFETY_ACK_KEY.
+pub fn breathing_safety_acked<B: StorageBackend>(b: B) -> bool {
+    match storage_get_item(b, BREATHING_SAFETY_ACK_KEY) {
+        .Some(v) => v == "true"
+        .None => false
+    }
+}
+
+/// Da el acuse de respiración: escribe «true» bajo su
+/// clave; devuelve el bool de la fachada (la pantalla lo
+/// ignora y marca su estado igualmente).
+pub fn ack_breathing_safety<B: StorageBackend>(mut b: B) -> bool {
+    storage_set_item(mut b, BREATHING_SAFETY_ACK_KEY, "true")
+}
+
+/// ¿Está dado el acuse de frío? Solo el «true» exacto
+/// guardado bajo HYDRO_SAFETY_ACK_KEY.
+pub fn cold_safety_acked<B: StorageBackend>(b: B) -> bool {
+    match storage_get_item(b, HYDRO_SAFETY_ACK_KEY) {
+        .Some(v) => v == "true"
+        .None => false
+    }
+}
+
+/// Da el acuse de frío: escribe «true» bajo su clave.
+pub fn ack_cold_safety<B: StorageBackend>(mut b: B) -> bool {
+    storage_set_item(mut b, HYDRO_SAFETY_ACK_KEY, "true")
+}

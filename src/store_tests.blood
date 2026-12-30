@@ -4,7 +4,7 @@
 /// process with a fixed timezone, a frozen per-op clock, a recording mock with fault
 /// injection and an event boundary counted by name. Each test asserts, per op, the
 /// result, the event counters and the exact write log, plus the final backend state.
-/// Oracle: marodriguezd/Zen @ 360d9613584fa6d575ef74fef45bf673361a8008.
+/// Oracle: marodriguezd/Zen @ 2a371350d4d40fcfa08ad5fbf14f4ecae74635f9.
 namespace zenblood
 
 /// Compara dos fotos de estado (pares en orden de inserción).

@@ -11,7 +11,7 @@
 /// snapshots, the guard dispatches and their delivery to the engines, the
 /// shell fx trail, the bus event deltas, the write log and the final
 /// backend state.
-/// Oracle: marodriguezd/Zen @ 04ac27970e89648d4cb63938ca44baf67e8dd47d.
+/// Oracle: marodriguezd/Zen @ ddcbcb46d94a84bfcd78fd925442b19b287a6483.
 namespace zenblood
 
 /// Lee un campo cadena de una foto Json ("" si no está).

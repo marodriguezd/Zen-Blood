@@ -3,7 +3,7 @@
   "mode": "stats",
   "source": "src/hooks/useZenStats.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "04ac27970e89648d4cb63938ca44baf67e8dd47d",
+  "oracle_sha": "ddcbcb46d94a84bfcd78fd925442b19b287a6483",
   "generated_by": "harness/gen-goldens.mjs (modo stats: TS real del oráculo en composición — useZenStats sobre zenStore/storage/streak — en proceso hijo con TZ fijada y reloj congelado por op; la cáscara React reducida a un doble que captura el setStats de loadStats; mock registrable con inyección de fallos y frontera de eventos contada por nombre)",
   "tz": "Europe/Madrid",
   "scenarios": [

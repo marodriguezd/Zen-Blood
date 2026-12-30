@@ -3,7 +3,7 @@
   "mode": "breathingsession",
   "source": "src/components/breathing/useBreathingSession.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "04ac27970e89648d4cb63938ca44baf67e8dd47d",
+  "oracle_sha": "ddcbcb46d94a84bfcd78fd925442b19b287a6483",
   "generated_by": "harness/gen-goldens.mjs (modo breathingsession: TS real del oráculo en composición — useBreathingSession sobre config/history/historyStore/storage/streak/zenStore — en proceso hijo con TZ fijada; la cáscara reducida a un doble de React con slots y efectos por dependencias, dos relojes inyectados por op — performance.now() para los bucles por marcas y Date congelado —, el audio interceptado como registrador de señales y la ventana como contadora de eventos con el listener del guardia capturado; mock registrable con inyección de fallos)",
   "tz": "Europe/Madrid",
   "scenarios": [

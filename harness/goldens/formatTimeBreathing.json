@@ -2,7 +2,7 @@
   "fn": "formatTimeBreathing",
   "source": "src/components/breathing/text.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "04ac27970e89648d4cb63938ca44baf67e8dd47d",
+  "oracle_sha": "ddcbcb46d94a84bfcd78fd925442b19b287a6483",
   "generated_by": "harness/gen-goldens.mjs (TS real del oráculo, tsc del propio oráculo)",
   "cases": [
     {

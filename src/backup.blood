@@ -1,0 +1,923 @@
+/// Pieza L-09: el backup del store unificado — exportBackupJson,
+/// importBackupJson (+ su validación de tamaño
+/// findImportSizeViolation) y restorePreviousStore de
+/// src/services/zenStore.ts del oráculo, con los dos conversores
+/// a los formatos legacy de las sub-apps (toLegacyBubbleRecord y
+/// toLegacyHydroRecord) que import y restore escriben.
+///
+/// FRONTERA (no se porta): copyBackupJsonToClipboard,
+/// shareBackupJson y triggerBackupDownload viven sobre
+/// navigator/document/Blob — son la cáscara —. Aquí solo vive la
+/// lógica: construir la cadena de export, validar e importar una
+/// copia de forma atómica y restaurar la copia previa.
+///
+/// Composición: el export y el import cargan con el
+/// load_wim_hof_store de L-07 (con TODOS sus efectos: reparar,
+/// cuarentenar, reconciliar, evaluar insignias persistiendo);
+/// el import sanea con L-06, fusiona, rota con la rotación de
+/// L-07 y evalúa las insignias EN MEMORIA con la evaluate_badges
+/// pura de L-08 antes de escribir nada; la escritura va con
+/// foto cruda previa (capture_raw_values de L-07) y restauración
+/// completa si algo falla, y el restore compone el
+/// persist_atomically de L-07. La mutación viaja en los valores
+/// devueltos (F3 de L-08: no hay aliasing como en JS).
+///
+/// El try/catch exterior de importBackupJson del oráculo (el
+/// mensaje genérico «La importación falló por un error
+/// inesperado…») protege contra lanzamientos del motor; en el
+/// porte todas las funciones son totales y ese mensaje no tiene
+/// camino alcanzable. Los lanzamientos reales del oráculo en
+/// esta región son los de JSON.parse/stringify sobre
+/// anidamiento patológico, y su equivalente aquí es la
+/// desviación declarada de L-01: un texto anidado más allá de
+/// MAX_DEPTH (512) no analiza y el import lo rechaza con «El
+/// archivo no contiene JSON válido.» donde el oráculo lo
+/// aceptaría — fijado como desviación en el corpus —.
+///
+/// Ningún camino del import escribe el array de insignias CRUDO
+/// de la copia (la nota de la crítica de L-07 sobre la siembra
+/// espejo con el icono 🫑): las insignias que se escriben son
+/// siempre las saneadas por L-06, las fusionadas sobre el store
+/// cargado o las normalizadas — el saneado reconstruye cada
+/// insignia desde la plantilla verdadera del oráculo —.
+namespace zenblood
+
+/// Las claves que esta pieza toca y L-07 no nombró (el patrón
+/// de ZEN_BADGES_KEY de L-08: cada pieza nombra las suyas).
+priv const BK_STORE_KEY: str = "zen_wimhof_store"
+priv const BK_STORE_PREV_KEY: str = "zen_wimhof_store_prev"
+priv const BK_BUBBLE_KEY: str = "bubbleBreathingHistory"
+priv const BK_HYDRO_KEY: str = "hydrocicleHistory"
+priv const BK_PUSHUP_KEY: str = "zen_pushup_history"
+priv const BK_CHALLENGE_KEY: str = "zen_challenge_days"
+priv const BK_BADGES_KEY: str = "zen_badges"
+
+/// El appName que el export escribe y uno de los dos que el
+/// import acepta (el otro es el histórico de Omega).
+priv const BK_APP_NAME: str = "Zen Wim Hof Method Suite"
+priv const BK_APP_NAME_LEGACY: str = "Omega Wim Hof Method Suite"
+
+/// El modo de importación: 'merge' (el por defecto del
+/// oráculo) u 'overwrite'.
+@derive(Copy)
+pub enum ImportMode {
+    Merge
+    Overwrite
+}
+
+/// ImportBackupResult del oráculo: `message` solo está
+/// presente donde el TS lo pone (los fallos de validación y de
+/// persistencia y el éxito con descartes lo traen; el éxito
+/// limpio no) y `dropped` solo en el éxito y en el fallo de
+/// persistencia — los fallos de validación NO lo traen —. Los
+/// Option espejan esa presencia, que es parte del observable.
+pub struct ImportResult {
+    success: bool
+    message: Option<str>
+    dropped: Option<SanitizeReport>
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes pequeños sobre la representación
+// ---------------------------------------------------------------------
+
+/// El campo numérico de un registro, si está y es un número.
+priv fn bk_num_field(rec: Json, key: str) -> Option<f64> {
+    match json_get(rec, key) {
+        .Some(Json.Num(n)) => .Some(n)
+        _ => .None
+    }
+}
+
+/// El `||` de JS sobre valores Json: el valor si es truthy
+/// (badge_js_truthy de L-08), el suplente si no.
+priv fn bk_or(v: Json, fallback: Json) -> Json {
+    if badge_js_truthy(v) { v.clone() } else { fallback.clone() }
+}
+
+/// El campo de un objeto tras aplicarle el `||` de JS con un
+/// suplente numérico: el número del campo si es truthy, el
+/// suplente si el campo falta o vale 0/NaN.
+priv fn bk_num_or(rec: Json, key: str, fallback: f64) -> f64 {
+    match json_get(rec, key) {
+        .Some(Json.Num(n)) => {
+            if n != 0.0 && n == n { n } else { fallback }
+        }
+        _ => fallback
+    }
+}
+
+/// El infinito positivo construido en tiempo de ejecución
+/// (para reconocer los no finitos sin un literal).
+priv fn bk_pos_inf() -> f64 {
+    let zero = 0.0
+    1.0 / zero
+}
+
+/// El String(n) de JS para un número: la forma ECMAScript de
+/// los finitos (la de json_format_num) y los nombres de los no
+/// finitos, que JSON.stringify escribiría como null pero
+/// String() no.
+priv fn bk_js_num_str(n: f64) -> str {
+    if n != n { return "NaN" }
+    if n == bk_pos_inf() { return "Infinity" }
+    if n == 0.0 - bk_pos_inf() { return "-Infinity" }
+    json_format_num(n)
+}
+
+/// El String(x) de JS de cualquier valor Json: el que el
+/// oráculo aplica a parsed.appName antes de compararlo con la
+/// lista de aceptados. Un array se une con comas (los null
+/// quedan vacíos, los objetos son "[object Object]"): por eso
+/// un appName que sea el array de un solo elemento con el
+/// nombre SÍ se acepta, y el dorado lo fija.
+priv fn bk_js_string(v: Json) -> str {
+    match v {
+        Json.Null => "null"
+        Json.Bool(x) => if x { "true" } else { "false" }
+        Json.Num(n) => bk_js_num_str(n)
+        Json.Str(s) => s.clone()
+        Json.Arr(items) => {
+            let out = ""
+            let first = true
+            for item in items {
+                if !first { out.push(",") }
+                first = false
+                match item {
+                    Json.Null => {}
+                    Json.Obj(_) => out.push("[object Object]")
+                    _ => out.push(bk_js_string(item))
+                }
+            }
+            out
+        }
+        Json.Obj(_) => "[object Object]"
+    }
+}
+
+/// El operador `??` de JS entre dos claves de un objeto: el
+/// valor de la primera si está y no es null; el de la segunda
+/// en otro caso (puede seguir ausente o ser null).
+priv fn bk_nullish(obj: Json, primary: str, fallback: str) -> Option<Json> {
+    match json_get(obj, primary) {
+        .Some(Json.Null) => json_get(obj, fallback)
+        .Some(v) => .Some(v)
+        .None => json_get(obj, fallback)
+    }
+}
+
+/// Los elementos de un valor que es un array; [] en otro caso
+/// (la lectura defensiva de badge_arr de L-08 sin pasar por un
+/// objeto envoltorio).
+priv fn bk_items(v: Json) -> Vec<Json> {
+    match v {
+        Json.Arr(items) => items.clone()
+        _ => []
+    }
+}
+
+/// Si un Option<Json> trae un array (la guarda
+/// Array.isArray del oráculo sobre un campo ya leído).
+priv fn bk_is_arr(v: Option<Json>) -> bool {
+    match v {
+        .Some(Json.Arr(_)) => true
+        _ => false
+    }
+}
+
+// ---------------------------------------------------------------------
+// JSON.stringify con sangría: el pretty de 2 espacios del export
+// ---------------------------------------------------------------------
+
+priv fn bk_write_indent(mut out: str, level: u64) {
+    let i: u64 = 0
+    while i < level {
+        out.push("  ")
+        i += 1
+    }
+}
+
+priv fn bk_write_pretty(mut out: str, v: Json, level: u64) {
+    match v {
+        Json.Obj(fields) => {
+            if fields.len() == 0 {
+                out.push("{}")
+                return
+            }
+            out.push("{\n")
+            let i: u64 = 0
+            for f in fields {
+                bk_write_indent(mut out, level + 1)
+                out.push(json_stringify(Json.Str(f.key.clone())))
+                out.push(": ")
+                bk_write_pretty(mut out, f.value, level + 1)
+                i += 1
+                if i < fields.len() { out.push(",") }
+                out.push("\n")
+            }
+            bk_write_indent(mut out, level)
+            out.push("}")
+        }
+        Json.Arr(items) => {
+            if items.len() == 0 {
+                out.push("[]")
+                return
+            }
+            out.push("[\n")
+            let i: u64 = 0
+            for item in items {
+                bk_write_indent(mut out, level + 1)
+                bk_write_pretty(mut out, item, level + 1)
+                i += 1
+                if i < items.len() { out.push(",") }
+                out.push("\n")
+            }
+            bk_write_indent(mut out, level)
+            out.push("]")
+        }
+        _ => out.push(json_stringify(v))
+    }
+}
+
+/// Serializa como JSON.stringify(v, null, 2): sangría de dos
+/// espacios, objetos y arrays vacíos en línea ({} / []), y las
+/// hojas con la serialización compacta de L-01 (los números con
+/// json_format_num y las cadenas con el escape de stringify).
+/// L-01 no tenía modo pretty: esta función es de esta pieza y
+/// sus dorados salen del JSON.stringify real del oráculo.
+pub fn json_stringify_pretty(v: Json) -> str {
+    let out = ""
+    bk_write_pretty(mut out, v, 0)
+    out
+}
+
+// ---------------------------------------------------------------------
+// Los formatos legacy de las sub-apps
+// ---------------------------------------------------------------------
+
+/// toLegacyBubbleRecord del oráculo: la forma completa que
+/// Bubble-Breathing lee de su clave (date como ISO, los campos
+/// duplicados legacy y modernos, y los `||` exactos:
+/// breathsPerRound || 30 y pace || 'standard'). Las claves con
+/// valor undefined las omite JSON.stringify: aquí sensations
+/// solo entra si el registro saneado la trae.
+pub fn to_legacy_bubble_record(session: Json) -> Json {
+    let date_ms = bk_num_field(session, "date") ?? 0.0
+    let rounds = get_or_null(session, "rounds")
+    let breaths = bk_or(get_or_null(session, "breathsPerRound"), Json.Num(30.0))
+    let pace_raw = get_or_null(session, "pace")
+    let pace = match pace_raw {
+        Json.Str(s) => {
+            if s.is_empty() { Json.Str("standard") } else { Json.Str(s.clone()) }
+        }
+        _ => Json.Str("standard")
+    }
+    let fields: Vec<JsonField> = []
+    fields.push(field("id", get_or_null(session, "id")))
+    fields.push(field("date", Json.Str(iso_string_from_ms(date_ms.to_i64()))))
+    fields.push(field("rounds", rounds))
+    fields.push(field("roundsCompleted", rounds))
+    fields.push(field("retentionTimes", get_or_null(session, "retentionTimes")))
+    fields.push(field("retentionSeconds", get_or_null(session, "totalRetentionTime")))
+    fields.push(field("totalRetentionTime", get_or_null(session, "totalRetentionTime")))
+    fields.push(field("breaths", breaths))
+    fields.push(field("breathsPerRound", breaths))
+    fields.push(field("speed", pace))
+    fields.push(field("pace", pace))
+    match json_get(session, "sensations") {
+        .Some(s) => fields.push(field("sensations", s))
+        .None => {}
+    }
+    Json.Obj(fields)
+}
+
+/// toLegacyHydroRecord del oráculo: la forma que Hydrocicle
+/// lee (hotDuration/coldDuration/totalTime junto a los campos
+/// modernos), con totalWarmTime || 0 calculado una vez y
+/// rounds || 1; el preset sale del type ('classic' solo para
+/// contrast). waterTemp/tempUnit/sensations solo entran si el
+/// registro saneado los trae (undefined fuera, como stringify).
+pub fn to_legacy_hydro_record(session: Json) -> Json {
+    let date_ms = bk_num_field(session, "date") ?? 0.0
+    let warm = bk_or(get_or_null(session, "totalWarmTime"), Json.Num(0.0))
+    let warm_num = bk_num_or(session, "totalWarmTime", 0.0)
+    let cold_num = bk_num_or(session, "totalColdTime", 0.0)
+    let rec_type = str_field(session, "type") ?? ""
+    let fields: Vec<JsonField> = []
+    fields.push(field("id", get_or_null(session, "id")))
+    fields.push(field("date", Json.Str(iso_string_from_ms(date_ms.to_i64()))))
+    fields.push(field("preset", Json.Str(if rec_type == "contrast" { "classic" } else { "cold_shock" })))
+    fields.push(field("type", get_or_null(session, "type")))
+    fields.push(field("rounds", bk_or(get_or_null(session, "rounds"), Json.Num(1.0))))
+    fields.push(field("hotDuration", warm))
+    fields.push(field("coldDuration", get_or_null(session, "totalColdTime")))
+    fields.push(field("totalColdTime", get_or_null(session, "totalColdTime")))
+    fields.push(field("totalWarmTime", warm))
+    fields.push(field("totalTime", Json.Num(warm_num + cold_num)))
+    match json_get(session, "waterTemp") {
+        .Some(w) => fields.push(field("waterTemp", w))
+        .None => {}
+    }
+    match json_get(session, "tempUnit") {
+        .Some(u) => fields.push(field("tempUnit", u))
+        .None => {}
+    }
+    match json_get(session, "sensations") {
+        .Some(s) => fields.push(field("sensations", s))
+        .None => {}
+    }
+    Json.Obj(fields)
+}
+
+// ---------------------------------------------------------------------
+// Export
+// ---------------------------------------------------------------------
+
+/// La lectura de una clave de config de cadena con el `||` del
+/// oráculo: la cadena guardada si es no vacía, el defecto si
+/// falta o está vacía.
+priv fn bk_config_str<B: StorageBackend>(b: B, key: str, fallback: str) -> str {
+    match storage_get_item(b, key) {
+        .Some(s) => {
+            if s.is_empty() { fallback } else { s.clone() }
+        }
+        .None => fallback
+    }
+}
+
+/// exportBackupJson del oráculo: carga el store (con todos los
+/// efectos de la carga de L-07) y serializa la envoltura —
+/// appName, exportedAt (el ISO del instante inyectado: el
+/// new Date() del oráculo), version (la del store cargado),
+/// data (el store) y configs — con el pretty de 2 espacios.
+/// Las configs de módulo salen de storage_get_json con defecto
+/// {} (un crudo corrupto da el defecto, como fijó L-04) y los
+/// acuses de seguridad SOLO viajan si el valor guardado es
+/// exactamente 'true': un ack ausente en la copia nunca revoca
+/// el del dispositivo que importa.
+pub fn export_backup_json<B: StorageBackend>(
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> str {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    let config_fields: Vec<JsonField> = []
+    config_fields.push(field("zen_language", Json.Str(bk_config_str(b, "zen_language", "es"))))
+    config_fields.push(field("zen_theme", Json.Str(bk_config_str(b, "zen_theme", "dark"))))
+    config_fields.push(field("zen_zoom", Json.Str(bk_config_str(b, "zen_zoom", "100"))))
+    config_fields.push(field("bubbleBreathingConfig", storage_get_json(b, "bubbleBreathingConfig", Json.Obj([]))))
+    config_fields.push(field("hydrocicleConfig", storage_get_json(b, "hydrocicleConfig", Json.Obj([]))))
+    if storage_get_item(b, "zen_safety_ack_breathing") == .Some("true") {
+        config_fields.push(field("zen_safety_ack_breathing", Json.Str("true")))
+    }
+    if storage_get_item(b, "zen_safety_ack_cold") == .Some("true") {
+        config_fields.push(field("zen_safety_ack_cold", Json.Str("true")))
+    }
+    let version = json_get(store, "version") ?? Json.Num(STORE_VERSION)
+    let fields: Vec<JsonField> = []
+    fields.push(field("appName", Json.Str(BK_APP_NAME)))
+    fields.push(field("exportedAt", Json.Str(iso_string_from_ms(now_ms))))
+    fields.push(field("version", version))
+    fields.push(field("data", store))
+    fields.push(field("configs", Json.Obj(config_fields)))
+    json_stringify_pretty(Json.Obj(fields))
+}
+
+// ---------------------------------------------------------------------
+// Import: validación de tamaño (findImportSizeViolation)
+// ---------------------------------------------------------------------
+
+/// findImportSizeViolation del oráculo (auditoría M-01): la
+/// copia se rechaza ENTERA si algún historial trae más de
+/// MAX_HISTORY_RECORDS registros o si algún registro trae un
+/// array (retentionTimes/sensations en breathing, sensations
+/// en cold) de más de MAX_RECORD_ARRAY_LENGTH elementos. El
+/// orden de comprobación es el del oráculo: primero los tres
+/// conteos de historiales (breathing, cold, push-ups), después
+/// los arrays de breathing y después los de cold; el primer
+/// violation encontrado es el que sale en el mensaje.
+pub fn find_import_size_violation(data: Json) -> Option<str> {
+    let names: Vec<str> = ["breathingHistory", "coldHistory", "pushUpHistory"]
+    for name in names {
+        match json_get(data, name) {
+            .Some(Json.Arr(items)) => {
+                if items.len() > MAX_HISTORY_RECORDS {
+                    let msg = "La copia contiene demasiados registros en "
+                    msg.push(name)
+                    msg.push(" (")
+                    std.text.push_u64(mut msg, items.len())
+                    msg.push("; el máximo admitido es ")
+                    std.text.push_u64(mut msg, MAX_HISTORY_RECORDS)
+                    msg.push(").")
+                    return .Some(msg)
+                }
+            }
+            _ => {}
+        }
+    }
+    let checks: Vec<(str, Vec<str>)> = [
+        ("breathingHistory", ["retentionTimes", "sensations"]),
+        ("coldHistory", ["sensations"]),
+    ]
+    for (name, fields) in checks {
+        match json_get(data, name) {
+            .Some(Json.Arr(items)) => {
+                for record in items {
+                    if !is_plain_object(record) { continue }
+                    for fname in fields {
+                        match json_get(record, fname) {
+                            .Some(Json.Arr(arr)) => {
+                                if arr.len() > MAX_RECORD_ARRAY_LENGTH {
+                                    let msg = "La copia contiene un registro con el campo "
+                                    msg.push(fname)
+                                    msg.push(" demasiado grande (")
+                                    std.text.push_u64(mut msg, arr.len())
+                                    msg.push(" elementos; el máximo admitido es ")
+                                    std.text.push_u64(mut msg, MAX_RECORD_ARRAY_LENGTH)
+                                    msg.push(").")
+                                    return .Some(msg)
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------
+// Import: la fusión (merge)
+// ---------------------------------------------------------------------
+
+/// El Map de JS del merge como lista ordenada de pares: la
+/// inserción conserva la posición de la PRIMERA aparición y
+/// una clave repetida sustituye el valor en su sitio (la
+/// semántica de Map.set), que es la que deja el orden de
+/// llegada antes de la ordenación por fecha.
+priv fn bk_map_put(mut map: Vec<(str, Json)>, key: str, value: Json) {
+    let i: u64 = 0
+    while i < map.len() {
+        if map[i].0 == key {
+            map[i] = (key.clone(), value.clone())
+            return
+        }
+        i += 1
+    }
+    map.push((key.clone(), value.clone()))
+}
+
+priv fn bk_map_has(map: Vec<(str, Json)>, key: str) -> bool {
+    for pair in map {
+        if pair.0 == key { return true }
+    }
+    false
+}
+
+/// La fusión de un historial con deduplicación por id (el Map)
+/// y, si `by_date` es true, también por cercanía de fecha al
+/// EXISTENTE (|diff| < 1000 ms contra el historial existente,
+/// nunca contra los ya fusionados: un importado no puede
+/// expulsar a otro importado por fecha). El resultado se
+/// ordena por fecha descendente con el sort estable de L-07.
+/// Las flexiones fusionan solo por id (by_date = false).
+priv fn bk_merge_history(existing: Json, imported: Json, by_date: bool) -> Json {
+    let existing_items = bk_items(existing)
+    let imported_items = bk_items(imported)
+    let map: Vec<(str, Json)> = []
+    let i: u64 = 0
+    while i < existing_items.len() {
+        let rec = existing_items[i].clone()
+        bk_map_put(mut map, bk_js_string(get_or_null(rec, "id")), rec)
+        i += 1
+    }
+    let j: u64 = 0
+    while j < imported_items.len() {
+        let rec = imported_items[j].clone()
+        let id = bk_js_string(get_or_null(rec, "id"))
+        let dup_date = false
+        if by_date {
+            let rec_date = bk_num_field(rec, "date") ?? 0.0
+            let k: u64 = 0
+            while k < existing_items.len() {
+                let ex_date = bk_num_field(existing_items[k].clone(), "date") ?? 0.0
+                let diff = ex_date - rec_date
+                let adiff = if diff < 0.0 { 0.0 - diff } else { diff }
+                if adiff < 1000.0 {
+                    dup_date = true
+                    break
+                }
+                k += 1
+            }
+        }
+        if !bk_map_has(map, id) && !dup_date {
+            bk_map_put(mut map, id, rec)
+        }
+        j += 1
+    }
+    let values: Vec<Json> = []
+    for pair in map {
+        values.push(pair.1.clone())
+    }
+    Json.Arr(store_sort_by_date_desc(values))
+}
+
+/// La fusión de los días del reto en merge: por cada día del
+/// store existente, si el importado trae ese día se construye
+/// el literal del oráculo — day y targetSec del EXISTENTE,
+/// completed con OR, completedAt con el `||` del existente
+/// sobre el importado (un 0 o ausente cede) y actualSec el
+/// máximo de ambos, que si es 0 DESAPARECE (|| undefined) —;
+/// si no lo trae, el día existente queda tal cual.
+priv fn bk_merge_challenge(existing: Json, imported: Json) -> Json {
+    let imported_days = bk_items(imported)
+    let out: Vec<Json> = []
+    for ex_day in bk_items(existing) {
+        let ex_day_num = bk_num_field(ex_day, "day") ?? 0.0
+        let imp_day: Option<Json> = .None
+        for cand in imported_days {
+            if bk_num_field(cand, "day") == .Some(ex_day_num) {
+                imp_day = .Some(cand.clone())
+                break
+            }
+        }
+        match imp_day {
+            .None => out.push(ex_day.clone())
+            .Some(imp) => {
+                let completed = badge_js_truthy(get_or_null(ex_day, "completed")) ||
+                    badge_js_truthy(get_or_null(imp, "completed"))
+                let fields: Vec<JsonField> = []
+                fields.push(field("day", get_or_null(ex_day, "day")))
+                fields.push(field("targetSec", get_or_null(ex_day, "targetSec")))
+                fields.push(field("completed", Json.Bool(completed)))
+                let completed_at = bk_or(get_or_null(ex_day, "completedAt"), get_or_null(imp, "completedAt"))
+                if badge_js_truthy(completed_at) {
+                    fields.push(field("completedAt", completed_at))
+                }
+                let a = bk_num_or(ex_day, "actualSec", 0.0)
+                let b2 = bk_num_or(imp, "actualSec", 0.0)
+                let max_sec = if a >= b2 { a } else { b2 }
+                if max_sec != 0.0 {
+                    fields.push(field("actualSec", Json.Num(max_sec)))
+                }
+                out.push(Json.Obj(fields))
+            }
+        }
+    }
+    Json.Arr(out)
+}
+
+/// La fusión de las insignias en merge: por cada insignia del
+/// store existente, el spread del oráculo — todos sus campos
+/// en su orden, con unlocked sustituido por el OR de ambas y
+/// unlockedAt por el `||` del existente sobre el importado,
+/// en su posición si la clave ya estaba o al final si nace
+/// aquí (badge_obj_set de L-08) —. Sin importada con ese id,
+/// la existente queda intacta.
+priv fn bk_merge_badges(existing: Json, imported: Json) -> Json {
+    let imported_badges = bk_items(imported)
+    let out: Vec<Json> = []
+    for ex_badge in bk_items(existing) {
+        let ex_id = str_field(ex_badge, "id")
+        let imp_badge: Option<Json> = .None
+        for cand in imported_badges {
+            if str_field(cand, "id") == ex_id {
+                imp_badge = .Some(cand.clone())
+                break
+            }
+        }
+        match imp_badge {
+            .None => out.push(ex_badge.clone())
+            .Some(imp) => {
+                let unlocked = badge_js_truthy(get_or_null(ex_badge, "unlocked")) ||
+                    badge_js_truthy(get_or_null(imp, "unlocked"))
+                match ex_badge {
+                    Json.Obj(fields) => {
+                        let f1 = badge_obj_set(fields, "unlocked", Json.Bool(unlocked))
+                        let unlocked_at = bk_or(get_or_null(ex_badge, "unlockedAt"), get_or_null(imp, "unlockedAt"))
+                        let f2 = if badge_js_truthy(unlocked_at) {
+                            badge_obj_set(f1, "unlockedAt", unlocked_at)
+                        } else {
+                            f1
+                        }
+                        out.push(Json.Obj(f2))
+                    }
+                    _ => out.push(ex_badge.clone())
+                }
+            }
+        }
+    }
+    Json.Arr(out)
+}
+
+// ---------------------------------------------------------------------
+// Import
+// ---------------------------------------------------------------------
+
+priv fn bk_fail(message: str) -> ImportResult {
+    ImportResult { success: false, message: .Some(message.clone()), dropped: .None }
+}
+
+/// Escribe las entradas JSON en orden parando al primer
+/// fallo (el bucle de persistencia del import): true si todas
+/// entraron.
+priv fn bk_write_json_entries<B: StorageBackend>(mut b: B, entries: Vec<(str, Json)>) -> bool {
+    for e in entries {
+        if !storage_set_json(mut b, e.0, e.1) {
+            return false
+        }
+    }
+    true
+}
+
+/// Escribe las entradas de cadena cruda (setItem) en orden
+/// parando al primer fallo: true si todas entraron.
+priv fn bk_write_string_entries<B: StorageBackend>(mut b: B, entries: Vec<(str, str)>) -> bool {
+    for e in entries {
+        if !storage_set_item(mut b, e.0, e.1) {
+            return false
+        }
+    }
+    true
+}
+
+/// importBackupJson del oráculo: valida la envoltura en orden
+/// (JSON, objeto, appName, versión, forma desnuda, campos de
+/// historial, tamaño) con sus mensajes exactos en español —
+/// superficie de paridad, byte a byte — y solo entonces sanea
+/// contando descartes, carga el store vivo, fusiona o
+/// sobrescribe, rota, evalúa insignias en memoria y escribe el
+/// conjunto completo con foto previa y restauración si algo
+/// falla. La copia previa queda en STORE_PREV y las claves
+/// legacy de las sub-apps se reescriben en su formato: una
+/// importación sustituye el store al por mayor y la siguiente
+/// carga reconciliaría las sesiones viejas si no se hiciera.
+pub fn import_backup_json<B: StorageBackend>(
+    mut b: B,
+    raw: str,
+    mode: ImportMode,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> ImportResult {
+    let parsed = match json_parse(raw) {
+        .Some(v) => v
+        .None => return bk_fail("El archivo no contiene JSON válido.")
+    }
+    if !is_plain_object(parsed) {
+        return bk_fail("Formato JSON inválido: se esperaba un objeto de copia de seguridad.")
+    }
+    let app_name = json_get(parsed, "appName")
+    if app_name is .Some(a) {
+        let name = bk_js_string(a)
+        if name != BK_APP_NAME && name != BK_APP_NAME_LEGACY {
+            return bk_fail("El archivo no es una copia de seguridad de Zen (Wim Hof Method Suite).")
+        }
+    }
+    let version_raw: Option<Json> = match json_get(parsed, "version") {
+        .Some(v) => .Some(v)
+        .None => {
+            match json_get(parsed, "data") {
+                .Some(d) => {
+                    if is_plain_object(d) { json_get(d, "version") } else { .None }
+                }
+                .None => .None
+            }
+        }
+    }
+    match version_raw {
+        .Some(vraw) => {
+            let version = match finite_number(vraw) {
+                .Some(n) => n
+                .None => return bk_fail("Formato de copia no reconocido (versión inválida).")
+            }
+            if version < 1.0 {
+                return bk_fail("Formato de copia no reconocido (versión inválida).")
+            }
+            if version > STORE_VERSION {
+                let msg = "La copia es de una versión más reciente (v"
+                msg.push(bk_js_num_str(version))
+                msg.push(") que esta app (v")
+                msg.push(bk_js_num_str(STORE_VERSION))
+                msg.push("); actualiza Zen antes de importarla.")
+                return bk_fail(msg)
+            }
+        }
+        .None => {
+            if app_name is .None {
+                let looks = bk_is_arr(json_get(parsed, "breathingHistory")) &&
+                    bk_is_arr(json_get(parsed, "coldHistory")) &&
+                    (bk_is_arr(json_get(parsed, "pushUpHistory")) ||
+                        bk_is_arr(json_get(parsed, "challengeDays")) ||
+                        bk_is_arr(json_get(parsed, "badges")))
+                if !looks {
+                    return bk_fail("El archivo no parece una copia de seguridad de Zen.")
+                }
+            }
+        }
+    }
+    let data = match json_get(parsed, "data") {
+        .Some(d) => {
+            if is_plain_object(d) { d } else { parsed.clone() }
+        }
+        .None => parsed.clone()
+    }
+    if !bk_is_arr(json_get(data, "breathingHistory")) || !bk_is_arr(json_get(data, "coldHistory")) {
+        return bk_fail("Formato JSON inválido: faltan campos de historial.")
+    }
+    if find_import_size_violation(data) is .Some(violation) {
+        let msg = violation
+        msg.push(" La importación se ha rechazado entera y tus datos actuales no se han modificado.")
+        return bk_fail(msg)
+    }
+
+    // Saneado con conteo de descartes por historial.
+    let (san_breathing, drop_b) = sanitize_history(get_or_null(data, "breathingHistory"), sanitize_breathing_record, offset_at)
+    let (san_cold, drop_c) = sanitize_history(get_or_null(data, "coldHistory"), sanitize_cold_record, offset_at)
+    let (san_pushups, drop_p) = sanitize_history(get_or_null(data, "pushUpHistory"), sanitize_pushup_record, offset_at)
+    let san_challenge = sanitize_challenge_days(get_or_null(data, "challengeDays"), offset_at)
+    let san_badges = sanitize_badges(get_or_null(data, "badges"), offset_at)
+    let report = SanitizeReport { breathing_dropped: drop_b, cold_dropped: drop_c, pushups_dropped: drop_p }
+
+    // El store tal y como está antes del import: también es la
+    // copia de recuperación que se escribe en STORE_PREV.
+    let existing = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+
+    let final_breathing = san_breathing.clone()
+    let final_cold = san_cold.clone()
+    let final_pushups = san_pushups.clone()
+    let final_challenge = san_challenge.clone()
+    let final_badges = san_badges.clone()
+    if mode is .Merge {
+        final_breathing = bk_merge_history(get_or_null(existing, "breathingHistory"), san_breathing, true)
+        final_cold = bk_merge_history(get_or_null(existing, "coldHistory"), san_cold, true)
+        final_pushups = bk_merge_history(get_or_null(existing, "pushUpHistory"), san_pushups, false)
+        final_challenge = bk_merge_challenge(get_or_null(existing, "challengeDays"), san_challenge)
+        final_badges = bk_merge_badges(get_or_null(existing, "badges"), san_badges)
+    }
+
+    let built = store_make(final_breathing, final_cold, final_pushups, final_challenge, final_badges)
+    let (rotated, _did_rotate) = rotate_store_histories(built)
+    // Las insignias se evalúan EN MEMORIA antes de persistir
+    // nada: un fallo aquí nunca deja un store a medio importar.
+    let streak = compute_store_streak(rotated, now_ms, offset_min_at)
+    let (store, _badges_changed) = evaluate_badges(rotated, streak, now_ms)
+
+    // El conjunto de escritura: primero las entradas JSON en
+    // el orden del oráculo y después las de cadena (las configs
+    // de cadena viajan por setItem crudo dentro de la misma
+    // protección de rollback).
+    let json_entries: Vec<(str, Json)> = []
+    json_entries.push((BK_STORE_PREV_KEY, existing.clone()))
+    json_entries.push((BK_STORE_KEY, store.clone()))
+    json_entries.push((BK_CHALLENGE_KEY, get_or_null(store, "challengeDays")))
+    json_entries.push((BK_PUSHUP_KEY, get_or_null(store, "pushUpHistory")))
+    json_entries.push((BK_BADGES_KEY, get_or_null(store, "badges")))
+    let bubble_legacy: Vec<Json> = []
+    for rec in badge_arr(store, "breathingHistory") {
+        bubble_legacy.push(to_legacy_bubble_record(rec))
+    }
+    json_entries.push((BK_BUBBLE_KEY, Json.Arr(bubble_legacy)))
+    let hydro_legacy: Vec<Json> = []
+    for rec in badge_arr(store, "coldHistory") {
+        hydro_legacy.push(to_legacy_hydro_record(rec))
+    }
+    json_entries.push((BK_HYDRO_KEY, Json.Arr(hydro_legacy)))
+
+    let string_entries: Vec<(str, str)> = []
+    match json_get(parsed, "configs") {
+        .Some(configs) => {
+            if is_plain_object(configs) {
+                match bk_nullish(configs, "zen_language", "omega_language") {
+                    .Some(Json.Str(s)) => string_entries.push(("zen_language", s.clone()))
+                    _ => {}
+                }
+                match bk_nullish(configs, "zen_theme", "omega_theme") {
+                    .Some(Json.Str(s)) => string_entries.push(("zen_theme", s.clone()))
+                    _ => {}
+                }
+                match bk_nullish(configs, "zen_zoom", "omega_zoom") {
+                    .Some(Json.Str(s)) => string_entries.push(("zen_zoom", s.clone()))
+                    .Some(Json.Num(n)) => string_entries.push(("zen_zoom", bk_js_num_str(n)))
+                    _ => {}
+                }
+                match json_get(configs, "bubbleBreathingConfig") {
+                    .Some(cfg) => {
+                        if is_plain_object(cfg) {
+                            json_entries.push(("bubbleBreathingConfig", cfg.clone()))
+                        }
+                    }
+                    .None => {}
+                }
+                match json_get(configs, "hydrocicleConfig") {
+                    .Some(cfg) => {
+                        if is_plain_object(cfg) {
+                            json_entries.push(("hydrocicleConfig", cfg.clone()))
+                        }
+                    }
+                    .None => {}
+                }
+                // Los acuses: solo viaja un ack dado ('true'
+                // exacto) y una copia sin la clave deja intacto
+                // el ack de este dispositivo.
+                if str_field(configs, "zen_safety_ack_breathing") == .Some("true") {
+                    string_entries.push(("zen_safety_ack_breathing", "true"))
+                }
+                if str_field(configs, "zen_safety_ack_cold") == .Some("true") {
+                    string_entries.push(("zen_safety_ack_cold", "true"))
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let keys: Vec<str> = []
+    for e in json_entries { keys.push(e.0.clone()) }
+    for e in string_entries { keys.push(e.0.clone()) }
+    let snapshot = capture_raw_values(b, keys)
+    let persisted = bk_write_json_entries(mut b, json_entries)
+    if persisted {
+        persisted = bk_write_string_entries(mut b, string_entries)
+    }
+    if !persisted {
+        restore_raw_values(mut b, snapshot)
+        return ImportResult {
+            success: false,
+            message: .Some("No se pudo guardar la copia importada (almacenamiento lleno o no disponible). Tus datos anteriores no se han modificado."),
+            dropped: .Some(report),
+        }
+    }
+
+    broadcast_store_update(mut events)
+    let dropped_total = report.breathing_dropped + report.cold_dropped + report.pushups_dropped
+    let message: Option<str> = if dropped_total > 0 {
+        let msg = "Copia importada; se descartaron "
+        std.text.push_u64(mut msg, dropped_total)
+        msg.push(" registros con datos inválidos.")
+        .Some(msg)
+    } else {
+        .None
+    }
+    ImportResult { success: true, message: message, dropped: .Some(report) }
+}
+
+// ---------------------------------------------------------------------
+// Restore
+// ---------------------------------------------------------------------
+
+/// restorePreviousStore del oráculo: intercambia el store
+/// vivo con el guardado por el último import, atómicamente
+/// (persist_atomically de L-07), así que restaurar es su
+/// propio inverso — restaurar dos veces devuelve al estado
+/// original —. Sin copia previa válida devuelve false sin
+/// escribir nada por su parte (un prev corrupto ya lo
+/// cuarentenó read_raw_json al leerlo, como fijan los
+/// dorados). El prev se normaliza y sus insignias se evalúan
+/// en memoria antes del intercambio; el store vivo que pasa
+/// a STORE_PREV es el que devuelve la carga completa.
+pub fn restore_previous_store<B: StorageBackend>(
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+) -> bool {
+    let prev = match read_raw_json(mut b, BK_STORE_PREV_KEY) {
+        RawJsonResult.Value(v, _raw) => v
+        _ => return false
+    }
+    if !is_plain_object(prev) {
+        return false
+    }
+    let (normalized, _report) = normalize_store_data(prev, offset_at)
+    let streak = compute_store_streak(normalized, now_ms, offset_min_at)
+    let (previous, _changed) = evaluate_badges(normalized, streak, now_ms)
+    let current = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    let bubble_legacy: Vec<Json> = []
+    for rec in badge_arr(previous, "breathingHistory") {
+        bubble_legacy.push(to_legacy_bubble_record(rec))
+    }
+    let hydro_legacy: Vec<Json> = []
+    for rec in badge_arr(previous, "coldHistory") {
+        hydro_legacy.push(to_legacy_hydro_record(rec))
+    }
+    let entries: Vec<(str, Json)> = []
+    entries.push((BK_STORE_PREV_KEY, current))
+    entries.push((BK_STORE_KEY, previous.clone()))
+    entries.push((BK_CHALLENGE_KEY, get_or_null(previous, "challengeDays")))
+    entries.push((BK_PUSHUP_KEY, get_or_null(previous, "pushUpHistory")))
+    entries.push((BK_BADGES_KEY, get_or_null(previous, "badges")))
+    entries.push((BK_BUBBLE_KEY, Json.Arr(bubble_legacy)))
+    entries.push((BK_HYDRO_KEY, Json.Arr(hydro_legacy)))
+    let ok = persist_atomically(mut b, entries)
+    if ok {
+        broadcast_store_update(mut events)
+    }
+    ok
+}

@@ -316,6 +316,43 @@
  * paralelo a ops (mismo formato de resultado, escrituras y
  * eventos) y portFinal es la foto que el PORTE debe dejar.
  *
+ * Modo "backup" (campo "mode": "backup", pieza L-09): la
+ * pieza es la región de backup de src/services/zenStore.ts
+ * (exportBackupJson, importBackupJson con su
+ * findImportSizeViolation, restorePreviousStore y los dos
+ * conversores a formato legacy) en COMPOSICIÓN REAL sobre el
+ * storage.ts y el streak.ts del oráculo (extra_files los
+ * trae), como el modo store, cuyo mock registrable, reloj
+ * congelado por op, frontera de eventos por nombre, seedGen
+ * y modo "summary" se espejan aquí. Las ops son "export"
+ * {now} (el resultado es la CADENA exacta del export, pretty
+ * de 2 espacios incluido), "import" {now, rawText | rawGen,
+ * mode?} (el resultado es el objeto resultado del oráculo
+ * con los undefined ya caídos por el paso a JSON: la
+ * presencia de message/dropped es parte del observable),
+ * "importExported" {now, mode?} (importa la cadena que el
+ * export anterior DEL MISMO ESCENARIO produjo: la ida y
+ * vuelta entre motores queda fijada afirmando primero la
+ * cadena del export y después el import de esa misma
+ * cadena) y "restore" {now} (el bool). "rawGen" construye
+ * el texto de la copia programáticamente, idéntico en el
+ * runner y en el generador de tests: "histCount" {field,
+ * count} (una envoltura válida cuyo historial `field` trae
+ * `count` registros mínimos g<i>), "arrayField" {history,
+ * field, count} (un registro con el array `field` de
+ * `count` elementos) y "deepExtra" {depth} (un campo extra
+ * anidado a `depth` arrays dentro de data). Los bordes de
+ * tamaño (100000 registros / 1000 elementos) se fijan con
+ * rawGen: la violación en count+1 y la NO violación en
+ * count, esta última en modo summary cuando el historial es
+ * el de 100000. DESVIACIONES: como en store, el bloque
+ * "deviation" {finding, note, portOps, portFinal} viaja
+ * copiado con las referencias "@seed" resueltas; el único
+ * escenario de desviación de la pieza es el import de una
+ * copia anidada más allá del MAX_DEPTH de L-01 (el oráculo
+ * la importa; el porte la rechaza como JSON no válido sin
+ * tocar el backend).
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -1755,6 +1792,296 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`store: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "backup": export/import/restore del store (L-09) en
+// composición real sobre storage.ts. Ver la cabecera: el
+// mismo mock registrable y reloj que el modo store, con las
+// ops export/import/importExported/restore y el rawGen.
+// ---------------------------------------------------------------------
+if (spec.mode === 'backup') {
+  const BACKUP_RUNNER_CJS = `
+const fs = require('node:fs');
+// El mock registrable del modo store, espejado: setItem
+// coacciona con String() y su fallo es QuotaExceededError;
+// fallos por clave en get/set/remove y el de set de un solo
+// intento; el registro anota solo las escrituras EFECTIVAS.
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+const mod = require(process.argv[2]);
+const storageMod = require(process.argv[3]);
+const spec = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+for (const n of ['exportBackupJson', 'importBackupJson', 'restorePreviousStore']) {
+  if (typeof mod[n] !== 'function') { console.error('falta ' + n + ' (¿cambió el oráculo?)'); process.exit(1); }
+}
+const RealDate = Date;
+let frozenMs = 0;
+class FrozenDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [frozenMs])); }
+  static now() { return frozenMs; }
+}
+globalThis.Date = FrozenDate;
+let eventCounts = {};
+globalThis.CustomEvent = class {
+  constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; }
+};
+globalThis.window = {
+  dispatchEvent: (e) => {
+    if (e && e.type) eventCounts[e.type] = (eventCounts[e.type] || 0) + 1;
+    return true;
+  },
+};
+// Las plantillas del oráculo como texto, para las siembras
+// programáticas: espejo de las del modo store (la siembra
+// espejo deliberada que la crítica de L-07 dejó anotada:
+// los días del reto y las insignias en su forma
+// normalizada).
+function daysArray(completedDays) {
+  const days = [];
+  for (let d = 1; d <= 20; d++) {
+    const t = d <= 5 ? 15 : d <= 10 ? 30 : d <= 15 ? 45 : 60;
+    const o = { day: d, targetSec: t, completed: false };
+    const c = (completedDays || {})[d];
+    if (c) {
+      o.completed = true;
+      if (c.completedAt !== undefined) o.completedAt = c.completedAt;
+      if (c.actualSec !== undefined) o.actualSec = c.actualSec;
+    }
+    days.push(o);
+  }
+  return days;
+}
+const BADGE_DEFS = [
+  ['first_breath', 'badgeFirstBreath', 'badgeFirstBreathDesc', '\\u{1FAD1}', 'breathing'],
+  ['first_ice', 'badgeFirstIce', 'badgeFirstIceDesc', '\\u{2744}\\u{FE0F}', 'cold'],
+  ['retention_2m', 'badgeRetention2m', 'badgeRetention2mDesc', '\\u{23F1}\\u{FE0F}', 'breathing'],
+  ['retention_3m', 'badgeRetention3m', 'badgeRetention3mDesc', '\\u{1F31F}', 'breathing'],
+  ['pushup_apnea', 'badgePushUp', 'badgePushUpDesc', '\\u{1F4AA}', 'breathing'],
+  ['ice_plunge', 'badgeIcePlunge', 'badgeIcePlungeDesc', '\\u{1F9CA}', 'cold'],
+  ['streak_7', 'badgeStreak7', 'badgeStreak7Desc', '\\u{1F525}', 'streak'],
+  ['streak_21', 'badgeStreak21', 'badgeStreak21Desc', '\\u{1F3C6}', 'streak'],
+  ['challenge_week1', 'badgeChallengeW1', 'badgeChallengeW1Desc', '\\u{1F6E1}\\u{FE0F}', 'challenge'],
+  ['challenge_completed', 'badgeChallengeDone', 'badgeChallengeDoneDesc', '\\u{1F451}', 'challenge'],
+];
+function badgesArray(unlocked) {
+  return BADGE_DEFS.map(([id, tk, dk, icon, cat]) => {
+    const o = { id, titleKey: tk, descKey: dk, icon, category: cat, unlocked: false };
+    if (unlocked && id in unlocked) { o.unlocked = true; o.unlockedAt = unlocked[id]; }
+    return o;
+  });
+}
+const STORE_KEY = 'zen_wimhof_store';
+const BUBBLE_KEY = 'bubbleBreathingHistory';
+function expandSeed(sc) {
+  const seed = [];
+  for (const g of sc.seedGen || []) {
+    if (g.kind === 'storeSeries') {
+      const recs = [];
+      for (let i = 0; i < g.count; i++) {
+        recs.push({ id: 'g' + i, date: g.startMs + i * g.stepMs, rounds: 1, retentionTimes: [60], totalRetentionTime: 60, breathsPerRound: 30, pace: 'standard' });
+      }
+      const store = { version: 1, breathingHistory: recs, coldHistory: [], pushUpHistory: [], challengeDays: daysArray({}), badges: badgesArray({ first_breath: 1767225600000 }) };
+      seed.push([g.key || STORE_KEY, JSON.stringify(store)]);
+    } else if (g.kind === 'bubbleSeries') {
+      const recs = [];
+      for (let i = 0; i < g.count; i++) {
+        recs.push({ id: 'g' + i, date: g.startMs + i * g.stepMs, retentionSeconds: 10 });
+      }
+      seed.push([g.key || BUBBLE_KEY, JSON.stringify(recs)]);
+    } else if (g.kind === 'deepStore') {
+      const text = '{"version":1,"breathingHistory":[],"coldHistory":[],"pushUpHistory":[],"challengeDays":[],"badges":[],"extra":'
+        + '['.repeat(g.depth) + '1' + ']'.repeat(g.depth) + '}';
+      seed.push([g.key || STORE_KEY, text]);
+    } else {
+      console.error('seedGen desconocido: ' + g.kind);
+      process.exit(1);
+    }
+  }
+  for (const pair of sc.seed || []) seed.push(pair);
+  return seed;
+}
+// El texto crudo de un import: el literal del caso o el que
+// rawGen construye (idéntico en el generador de tests).
+const ENVELOPE_A = '{"appName":"Zen Wim Hof Method Suite","exportedAt":"2026-01-15T00:00:00.000Z","version":1,"data":{';
+function expandRaw(op) {
+  if (op.rawText !== undefined) return op.rawText;
+  const g = op.rawGen;
+  if (!g) { console.error('op import sin rawText ni rawGen'); process.exit(1); }
+  if (g.kind === 'histCount') {
+    const recs = [];
+    for (let i = 0; i < g.count; i++) {
+      recs.push('{"id":"g' + i + '","date":1767225600000,"pushUps":5,"retentionSeconds":30}');
+    }
+    const parts = { breathingHistory: '[]', coldHistory: '[]', pushUpHistory: '[]' };
+    parts[g.field] = '[' + recs.join(',') + ']';
+    return ENVELOPE_A + '"breathingHistory":' + parts.breathingHistory + ',"coldHistory":' + parts.coldHistory
+      + ',"pushUpHistory":' + parts.pushUpHistory + ',"challengeDays":[],"badges":[]}}';
+  }
+  if (g.kind === 'arrayField') {
+    const elem = g.field === 'sensations' ? '"x"' : '1';
+    const elems = [];
+    for (let i = 0; i < g.count; i++) elems.push(elem);
+    const recText = '{"id":"big","date":1767225600000,"' + g.field + '":[' + elems.join(',') + ']}';
+    const parts = { breathingHistory: '[]', coldHistory: '[]' };
+    parts[g.history] = '[' + recText + ']';
+    return ENVELOPE_A + '"breathingHistory":' + parts.breathingHistory + ',"coldHistory":' + parts.coldHistory
+      + ',"pushUpHistory":[],"challengeDays":[],"badges":[]}}';
+  }
+  if (g.kind === 'deepExtra') {
+    const deep = '['.repeat(g.depth) + '1' + ']'.repeat(g.depth);
+    return ENVELOPE_A + '"breathingHistory":[],"coldHistory":[],"pushUpHistory":[],"challengeDays":[],"badges":[],"extra":' + deep + '}}';
+  }
+  console.error('rawGen desconocido: ' + g.kind);
+  process.exit(1);
+}
+function runOp(sc, op, state) {
+  frozenMs = op.now !== undefined ? op.now : 0;
+  currentMock.log = [];
+  eventCounts = {};
+  let result;
+  switch (op.op) {
+    case 'export':
+      result = mod.exportBackupJson();
+      state.lastExport = result;
+      break;
+    case 'import':
+      result = mod.importBackupJson(expandRaw(op), op.mode || 'merge');
+      break;
+    case 'importExported':
+      if (state.lastExport === null) { console.error('importExported sin export previo en el escenario'); process.exit(1); }
+      result = mod.importBackupJson(state.lastExport, op.mode || 'merge');
+      break;
+    case 'restore':
+      result = mod.restorePreviousStore();
+      break;
+    default:
+      console.error('op de backup desconocida: ' + op.op);
+      process.exit(1);
+  }
+  const events = {
+    'zen-badge-unlocked': eventCounts['zen-badge-unlocked'] || 0,
+    'zen-sync': eventCounts['zen-sync'] || 0,
+    'zen-store-update': eventCounts['zen-store-update'] || 0,
+  };
+  const rec = { ...op };
+  if (sc.summary) {
+    rec.result = op.op === 'export' ? { len: result.length } : JSON.parse(JSON.stringify(result));
+    rec.writes = currentMock.log.map((w) =>
+      w[0] === 'set' ? { op: 'set', key: w[1], len: w[2].length } : { op: 'remove', key: w[1] });
+  } else {
+    rec.result = (op.op === 'import' || op.op === 'importExported')
+      ? JSON.parse(JSON.stringify(result))
+      : result;
+    rec.writes = currentMock.log.map((w) => [...w]);
+  }
+  rec.events = events;
+  return rec;
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  const seed = expandSeed(sc);
+  for (const [k, v] of seed) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  const state = { lastExport: null };
+  const ops = (sc.ops || []).map((op) => runOp(sc, op, state));
+  let deviation;
+  if (sc.deviation) {
+    const byKey = new Map(seed);
+    const resolveSeed = (v) => (v === '@seed' ? byKey.get('zen_wimhof_store') : v);
+    deviation = {
+      finding: sc.deviation.finding,
+      note: sc.deviation.note,
+      portOps: (sc.deviation.portOps || []).map((po) => ({
+        ...po,
+        writes: (po.writes || []).map((w) => (w[0] === 'set' ? ['set', w[1], resolveSeed(w[2])] : w)),
+      })),
+      portFinal: (sc.deviation.portFinal || []).map(([k, v]) => [k, resolveSeed(v)]),
+    };
+  }
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    ...(sc.seedGen ? { seedGen: sc.seedGen } : {}),
+    ...(sc.summary ? { summary: true } : {}),
+    ...(deviation ? { deviation } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: sc.summary
+      ? [...mock.map.entries()].map(([k, v]) => [k, v.length])
+      : [...mock.map.entries()],
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedBackup = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const storageEmitted = path.join(path.dirname(emittedBackup), '..', 'platform', 'storage.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-backup-'));
+  const runnerPath = path.join(dir, 'backup-runner.cjs');
+  fs.writeFileSync(runnerPath, BACKUP_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedBackup, storageEmitted, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'backup',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo backup: TS real del oráculo en composición — zenStore sobre storage.ts — en proceso hijo con TZ fijada y reloj congelado por op; mock registrable con inyección de fallos y frontera de eventos contada por nombre; el export se afirma como cadena exacta)',
+    tz,
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`backup: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

@@ -1,0 +1,350 @@
+/// Pieza U-01 de la fase UI de Zen-Blood: Confirmar salida
+/// (ExitConfirmModal) — réplica en Blood 0.0.26 de la story
+/// «Pantallas/Modales/Confirmar salida — Abierto» del oráculo
+/// (Zen-refresh @ 57bf2eb3) y su captura headless a PNG.
+///
+/// Lienzo canónico de la puerta: 412×915 pt, tema oscuro, español.
+/// En ese lienzo el oráculo fija 1rem = clamp(13px, 3.2vmin, 16px) =
+/// 13.184px (hub.css); todas las medidas salen de esa rem y de los
+/// barridos de píxel sobre la captura del oráculo (ficha U-01).
+///
+/// Convención de hogar de la fase UI (la fija esta pieza): cada
+/// pantalla es un paquete Blood independiente en `ui/<slug>/` del
+/// repo, con su `package.blood` (entry `<slug>.main`), su
+/// `main.blood` y la captura nombrada por el id de su story; el
+/// binario se ejecuta con CWD = `captures/blood/` para que el PNG
+/// caiga allí. La lógica de `src/` no se toca: `blood test` de la
+/// raíz no desciende a `ui/`.
+///
+/// Correcciones de Neon aplicadas (auditoría del spike U-00):
+/// 1) borde de tarjeta casi invisible (pre-mezcla sRGB medida),
+/// 2) radio de tarjeta 29px (--radius-3xl del tema), 3) fila de
+/// botones alineada con cuerpos de igual altura (el anillo ya no
+/// entra en el layout: desborda centrado en un stack), 4) radio de
+/// botón 0.75rem con squircle, 5) foco en doble contorno (borde
+/// interior de 1px en --ring pleno + anillo exterior de 3px en
+/// ring al 50% pre-mezclado), 6) anchos simétricos, 7–9) textos
+/// re-medidos, 10) fondo ambiental con sus dos lavados radiales.
+namespace exit_confirm
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_SYNE_SEMI: u8 = 18u8
+
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+// Color final (opaco) de un punto del fondo ambiental a distancia
+// normalizada t del centro de un lavado radial: base #11131A con el
+// lavado encima y el velo negro al 10% del overlay del diálogo sobre
+// todo, pre-mezclado en sRGB (CSS compone en sRGB; Blood, en lineal:
+// ver hallazgo de pila nº 1 del arnés).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = (17.0 * (1.0 - a) + wr * a) * 0.9
+    let g = (19.0 * (1.0 - a) + wg * a) * 0.9
+    let b = (26.0 * (1.0 - a) + wb * a) * 0.9
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+// Un lavado radial como abanico de triángulos con color por vértice
+// (la pila no tiene gradiente radial; el lineal de Style no sirve).
+// Elipse de radios (rx, ry) centrada en (cx, cy); anillos a
+// t = 0, .14, .28, .42, .55 (el degradado CSS muere al 55%).
+fn wash(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32) {
+    // cos/sin de 16 segmentos (cada 22.5°), el 17 cierra el círculo.
+    let cs: Vec<f32> = [1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0, 0.38268, 0.70711, 0.92388, 1.0]
+    let sn: Vec<f32> = [0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    let ink0 = wash_color(0.0, wr, wg, wb, a0)
+    // Abanico central: centro -> anillo 1.
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+    }
+    // Bandas entre anillos.
+    for band in 1..4 {
+        let t_in = ts[band]
+        let t_out = ts[band + 1]
+        let ink_in = wash_color(t_in, wr, wg, wb, a0)
+        let ink_out = wash_color(t_out, wr, wg, wb, a0)
+        for j in 0..16 {
+            let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+            let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+            let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+            let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+            ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+            ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+        }
+    }
+}
+
+// --zen-bg-ambient (tokens.css del oráculo): dos radiales sobre
+// la base. La fuerza efectiva medida en la captura del oráculo es
+// ~0,85× la nominal CSS (Chromium rasteriza el degradado con su
+// propia cuantización): 0.06 -> 0.051 y 0.05 -> 0.0425 dejan el
+// barrido a ≤1 nivel del oráculo en todo el lienzo.
+// CADA lavado va en su propio canvas: el límite de la pila es de
+// 128 triángulos por llamada y un abanico usa 112; con los dos en
+// un solo canvas, el segundo perdía sus bandas (medido: solo se
+// pintaba su abanico central, con un borde duro en la esquina).
+fn paint_wash1(mut ctx: ui.canvas.Ctx) {
+    // radial 120% 90% en (85%, -10%), salvia (165,212,139).
+    wash(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.051)
+}
+
+fn paint_wash2(mut ctx: ui.canvas.Ctx) {
+    // radial 110% 85% en (-10%, 105%), menta (133,215,174).
+    wash(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.0425)
+}
+
+// Halo central de la tarjeta: la superficie del oráculo no es
+// plana — su popover al 80 % deja ver el fondo ambiental, más
+// claro tras el centro de la tarjeta (medido: (32,35,45) en el
+// centro frente a (30,32,42) del relleno en los bordes, +2–3
+// niveles). Como la pre-mezcla opaca solo es exacta sobre fondo
+// uniforme, el halo se pinta como un radial propio dentro de la
+// tarjeta: elipse de radios (115, 42) centrada en (193, 69) del
+// lienzo de la tarjeta, del color central al color del relleno
+// en el borde (costura invisible).
+fn paint_halo(mut ctx: ui.canvas.Ctx) {
+    let cs: Vec<f32> = [1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0, 0.38268, 0.70711, 0.92388, 1.0]
+    let sn: Vec<f32> = [0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0]
+    let cx = 193.0
+    let cy = 69.0
+    let rx = 115.0
+    let ry = 42.0
+    let ink0 = ui.Color.from_rgb(pack(32.0, 35.0, 45.0), 1.0)
+    let ink1 = ui.Color.from_rgb(pack(31.0, 34.0, 44.0), 1.0)
+    let ink2 = ui.Color.from_rgb(pack(30.0, 32.0, 42.0), 1.0)
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j], y: cy + ry * 0.5 * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j + 1], y: cy + ry * 0.5 * sn[j + 1] }
+        ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+    }
+    for j in 0..16 {
+        let p00 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j], y: cy + ry * 0.5 * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j + 1], y: cy + ry * 0.5 * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * cs[j], y: cy + ry * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * cs[j + 1], y: cy + ry * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink1, ink2, ink2, 0u32)
+        ctx.tri(p00, p11, p01, ink1, ink2, ink1, 0u32)
+    }
+}
+
+fn draw(_s: State, mut v: ui.View<Msg>) {
+    // Fondo: base ambiental ya velada (15,17,23), medida en la
+    // captura del oráculo; los lavados van en el canvas encima.
+    let ambient = v.style(ui.Style { bg: .Some(c(0x0F1117, 1.0)) })
+    // Tarjeta: el oráculo pinta DOS filas perimetrales (un filete
+    // exterior claro ~(30,32,38) y el borde (27,29,39)) sobre el
+    // relleno popover@80% pre-mezclado (30,32,42). Se replica con
+    // una caja exterior de filete y la tarjeta dentro, a 1px.
+    // CALIBRACIÓN DE RADIOS DE LA PILA (medida por perfiles de
+    // esquina sobre las capturas): el radio pintado es ~0,72× el
+    // nominal (29 nominales pintaban ~21). Para pintar los 29px
+    // del oráculo se piden 40 nominales; ídem botones (0,75rem
+    // CSS -> 6.9 nominales pintan ~5) y anillo (9.9 -> ~7).
+    let rim = v.style(ui.Style {
+        bg: .Some(c(0x202228, 1.0)),
+        radius: 38.5,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card = v.style(ui.Style {
+        bg: .Some(c(0x1E202A, 1.0)),
+        radius: 37.5,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x1D1F29, 1.0)),
+    })
+    // La rasterización de texto de la pila dibuja los glifos ~5-7 %
+    // más anchos que Chromium al mismo tamaño nominal (hallazgo de
+    // pila nº 4): los tamaños de texto se calibran a la baja para
+    // igualar el ancho medido del oráculo (título 213px, descripción
+    // ~316px) aceptando su altura resultante.
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        text_align: .Some(ui.TextAlign.Center),
+        font: ui.Font { face: FACE_SYNE_SEMI, explicit_face: true, size_pt: 15.5, line_height: 1.75 * REM, align: ui.TextAlign.Center },
+    })
+    // La descripción va en Inter regular (CSS 400). Su tinta sale
+    // +27 % más pesada que la de Chromium y NO hay mitigación por
+    // registro: medir la instancia 300 contra la 400 dio capturas
+    // idénticas al píxel — el anfitrión ignora el peso registrado
+    // para la Inter variable y rasteriza siempre la misma
+    // instancia. Es el hallazgo de pila nº 4 en estado puro.
+    let desc_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        text_align: .Some(ui.TextAlign.Center),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.15, line_height: 15.98, align: ui.TextAlign.Center },
+    })
+    // Las etiquetas van con v.text centrado: su centroide de tinta
+    // queda ~2px por debajo del del oráculo y su tinta +6-16 % —
+    // suelo de la métrica tipográfica de la pila (la caja de línea
+    // propia de v.text no admite line_height útil: medido
+    // inoperante; y text_box rompe el centrado horizontal de la
+    // etiqueta, medido también). Se deja constancia en la ficha.
+    let btn_text = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 0.875 * REM, align: ui.TextAlign.Center },
+    })
+    let btn_text_red = v.style(ui.Style {
+        color: .Some(c(0xF07A70, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 0.875 * REM, align: ui.TextAlign.Center },
+    })
+    // Foco en doble contorno: anillo exterior de 3px en ring/50
+    // pre-mezclado sobre la tarjeta (97,121,91) — vive en una celda
+    // de cuerpo+6 y desborda sin tocar el layout — y borde interior
+    // de 1px en el propio botón. El CSS usa --ring pleno
+    // (#A5D48B), pero sus píxeles efectivos en el oráculo quedan
+    // en ~(122..139, 156..177, 108..120) por el antialias
+    // fraccionario, y el de la pila reparte el borde a ~0,75×:
+    // se pinta (155,200,131) — 0,94× del pleno — para que el
+    // borde efectivo aterrice en el rango medido del oráculo.
+    // (Con el pleno, Neon lo leyó demasiado brillante; con
+    // 0,84×, demasiado apagado: es la varianza del antialias
+    // fraccionario de un trazo de 1px, suelo de la pila.)
+    let ring = v.style(ui.Style {
+        radius: 9.9,
+        corners: ui.CornerShape.Squircle,
+        border_w: 3.0,
+        border: .Some(c(0x61795B, 1.0)),
+    })
+    let btn_outline = v.style(ui.Style {
+        bg: .Some(c(0x23262F, 1.0)),
+        radius: 6.9,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x93BC7D, 1.0)),
+    })
+    let btn_destructive = v.style(ui.Style {
+        bg: .Some(c(0x473137, 1.0)),
+        radius: 6.9,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x473137, 1.0)),
+    })
+
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1", ui.Size { w: W, h: H }, paint_wash1)
+        v.canvas_static("wash2", ui.Size { w: W, h: H }, paint_wash2)
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.stack("cardwrap", ui.Box { w: .Fixed(388.0), h: .Fixed(154.0) }) { mut v =>
+                v.col("rim", ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+                v.col("card-inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                    v.col("card", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
+                        v.stack("cardstack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                            v.canvas_static("halo", ui.Size { w: 386.0, h: 152.0 }, paint_halo)
+                            v.col("card-content", ui.Box { w: .Fill, h: .Fill, gap: REM, pad: ui.Insets { left: 17.0, top: 19.78, right: 18.0, bottom: 17.2, specified: true } }) { mut v =>
+                        // El texto vive en la zona de contenido CSS
+                        // (x34..378); la fila de botones cuelga de la
+                        // tarjeta con 3px menos de margen lateral
+                        // para que el anillo de foco — que en CSS es
+                        // box-shadow y desborda el cuerpo sin tocar
+                        // el layout — caiga donde cae en el oráculo.
+                        // La pila no centra hijos sobredimensionados
+                        // en un stack ni admite paddings negativos
+                        // (medido en v1/v2), así que el desborde se
+                        // construye con geometría fija: celda del
+                        // anillo = cuerpo+6 en ambos ejes, cuerpo
+                        // centrado dentro, «Salir» centrado en
+                        // vertical por la fila.
+                        v.col("title-wrap", ui.Box { w: .Fill, pad: ui.Insets { left: 4.0, top: 0.0, right: 3.0, bottom: 0.0, specified: true } }) { mut v =>
+                            v.text_box("title", "¿Salir de la sesión activa?", .Fill, .Fixed(1.75 * REM), title_st)
+                        }
+                        // El camino de ajuste de línea (wrap) de
+                        // Blood 0.0.26 ignora TextAlign.Center: las
+                        // líneas envueltas salen a la izquierda. La
+                        // descripción se parte en sus dos líneas del
+                        // lienzo (el corte es el que el propio
+                        // oráculo produce a 412px con Inter a
+                        // 0.875rem) y cada línea, de una en una, sí
+                        // se centra.
+                        v.col("desc", ui.Box { w: .Fill, pad: ui.Insets { left: 4.0, top: 0.0, right: 3.0, bottom: 0.0, specified: true } }) { mut v =>
+                            v.text_box("desc-1", "Tienes un ejercicio en curso. ¿Deseas cancelarlo y volver al", .Fill, .Fixed(15.98), desc_st)
+                            v.text_box("desc-2", "Hub?", .Fill, .Fixed(13.98), desc_st)
+                        }
+                        v.row("buttons", ui.Box { w: .Fill, gap: 8.0, align: ui.Align.Center }) { mut v =>
+                            v.stack("cell-continue", ui.Box { w: .Fixed(174.0), h: .Fixed(2.25 * REM + 5.0), align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                                v.col("ring", ui.Box { w: .Fill, h: .Fill, style: ring }) { _v => }
+                                v.col("btn-pad", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 3.5, top: 3.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                    v.col("btn-continue", ui.Box { w: .Fixed(168.0), h: .Fixed(2.25 * REM - 1.0), align: ui.Align.Center, justify: ui.Justify.Start, style: btn_outline }) { mut v =>
+                                        v.col("lbl-continue", ui.Box { w: .Fill, h: .Fixed(2.25 * REM - 3.0), align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                                            v.text("t-continue", "Continuar", btn_text)
+                                        }
+                                    }
+                                }
+                            }
+                            v.col("cell-exit", ui.Box { w: .Fixed(166.0), h: .Fixed(2.25 * REM + 6.0), pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                v.col("btn-exit", ui.Box { w: .Fill, h: .Fixed(28.0), align: ui.Align.Center, justify: ui.Justify.Start, style: btn_destructive }) { mut v =>
+                                    v.col("lbl-exit", ui.Box { w: .Fill, h: .Fixed(2.25 * REM - 3.0), align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                                        v.text("t-exit", "Salir", btn_text_red)
+                                    }
+                                }
+                            }
+                        }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        // El lienzo de la puerta es 412×915 px a escala 1: el modo
+        // Headless arranca a escala 2 por defecto y hay que pedir
+        // BackingScale.Scale1x al abrir (1 pt = 1 px).
+        let sh = ui.Window.open(W, H, "exit_confirm", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+        if !sh.is_open() {
+            return 2
+        }
+        // Las mismas tipografías empaquetadas del oráculo, resueltas por
+        // fontconfig desde ~/.fonts/zen (woff2 de src/assets/fonts).
+        let _ = sh.font(FACE_INTER, "Inter", 4u8)
+        let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+        let _ = sh.font(FACE_SYNE_SEMI, "Syne", 6u8)
+        let w = ui.Scene.open<Msg>(64u64, W, H)
+        w.prefer(.Instant)
+        let s = State {}
+        let kind = w.step_host_with(s, mut sh, draw)
+        let _ = sh.present_offscreen(mut w, kind, true)
+        if sh.screenshot("pantallas-modales-confirmar-salida--abierto.png") {
+            0
+        } else {
+            3
+        }
+    }
+}

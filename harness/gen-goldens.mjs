@@ -645,6 +645,63 @@
  * portOps, portFinal} declarado en el caso y copiado al
  * dorado).
  *
+ * Modo "challengesession" (campo "mode": "challengesession",
+ * pieza S-03): la pieza es el motor de sesión del reto de
+ * frío que vive DENTRO de la pantalla
+ * src/components/ChallengesScreen.tsx (844 líneas: no es un
+ * hook) en COMPOSICIÓN REAL sobre zenStore.ts
+ * (loadWimHofStore / updateChallengeDay / recordColdSession /
+ * resetChallenge) y platform/storage.ts, traídos por
+ * extra_files. Es el único llamante de recordColdSession de
+ * todo el oráculo (verificado en la crítica de S-02). La
+ * cáscara se reduce como en los modos de sesión, con las
+ * diferencias de esta pieza:
+ * - El componente se ejecuta con el mismo doble de React con
+ *   slots; el árbol JSX devuelto se materializa con un stub
+ *   de react/jsx-runtime que produce objetos {type, props}
+ *   sin invocar los componentes de UI (stub por módulo:
+ *   ui/*, BreathingSphere, ExitConfirmModal, HexagonEmblem,
+ *   lucide-react), y las ops de usuario BUSCAN el control en
+ *   el árbol del último render y disparan su onClick real
+ *   (el botón Continuar del héroe, las celdas de día, Entrar
+ *   ya, la esfera, el ✕, el modal de salida, el reset con su
+ *   window.confirm inyectado por la op): los manejadores que
+ *   corren son los del fuente, con sus cierres de render.
+ * - El tiempo: DOS relojes inyectados por op — el "perf"
+ *   (performance.now(): el motor deriva el transcurrido de
+ *   marcas monotónicas por etapa, con acumulador y segmento
+ *   vivo; la pausa PLIEGA el segmento y conserva el resto
+ *   sub-segundo) y el "now" (Date congelado: el completedAt
+ *   de updateChallengeDay y la fecha/id del recordColdSession
+ *   del cierre). La op "frame" vacía la tanda de rAF a la
+ *   marca de la op, como en breathingsession.
+ * - El audio (services/zenAudioService) y el servicio nativo
+ *   (services/nativeService: keep-awake y háptica) se
+ *   interceptan en UN solo registro de señales ordenado: las
+ *   DECISIONES son salida del motor; su renderización, no.
+ * - window cuenta 'zen-session-state' y 'zen-session-active'
+ *   (los dos despachos de la pantalla) más el trío del store
+ *   ('zen-store-update', 'zen-sync', 'zen-badge-unlocked';
+ *   'subapp-sync' queda a cero: nada en esta composición lo
+ *   despacha) y captura el listener del guardia
+ *   'zen-pause-session' para la op "guard".
+ * La foto por op se lee de los SLOTS del doble (los diez
+ * useState y los nueve useRef del componente, en su orden de
+ * declaración) más el día derivado (currentDayItem) y el
+ * conteo de completados: es el estado observable de la
+ * máquina sin pasar por el render. El fichero de casos
+ * declara escenarios {name, seed, faults, deviation, ops}:
+ * la primera op registrada es el montaje y las demás son
+ * selectDay {day} / pressStart / ackSafety / cancelSafety /
+ * frame / togglePlayPause / skipPrep / togglePacing /
+ * requestExit / confirmExit / cancelExit / guard {pause|exit}
+ * / resetChallenge {confirm}, cada una con su perf y su now.
+ * El dorado guarda, POR OPERACIÓN, la foto, la lista de
+ * señales, los contadores de eventos, el REGISTRO de
+ * escrituras efectivas y, al final, la foto ordenada del
+ * almacén. DESVIACIONES: el mismo formato que en
+ * breathingsession ({finding, note, portOps, portFinal}).
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -4079,6 +4136,476 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`hydrosession: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "challengesession": el motor de sesión del reto
+// dentro de ChallengesScreen.tsx (ver la cabecera). El
+// andamiaje de los modos de sesión — doble de React con
+// slots, dos relojes inyectados, mock registrable — con el
+// árbol JSX materializado por un stub de jsx-runtime y las
+// ops disparando los onClick reales del árbol.
+// ---------------------------------------------------------------------
+if (spec.mode === 'challengesession') {
+  const CS_RUNNER_CJS = `
+const fs = require('node:fs');
+const Module = require('node:module');
+// El mock registrable de los modos de sesión, espejado.
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+// --- Las fronteras de señal: audio y servicio nativo
+// comparten UN registro ordenado (las decisiones del motor
+// son salida; su renderización, cáscara).
+let cueLog = [];
+const cueStub = new Proxy({}, {
+  get: (t, prop) => {
+    if (typeof prop !== 'string') return undefined;
+    return (...args) => { cueLog.push([prop, ...args]); };
+  },
+});
+// --- Los componentes de UI: identidades estables que el
+// stub de jsx-runtime coloca en el árbol sin invocarlos.
+function StubBadge() { return null; }
+function StubButton() { return null; }
+function StubCard() { return null; }
+function StubCardContent() { return null; }
+function StubProgress() { return null; }
+function StubSphere() { return null; }
+function StubExitModal() { return null; }
+function StubHex() { return null; }
+const lucideCache = {};
+const lucideStub = new Proxy({}, {
+  get: (t, prop) => {
+    if (typeof prop !== 'string') return undefined;
+    if (!lucideCache[prop]) lucideCache[prop] = function LucideIcon() { return null; };
+    return lucideCache[prop];
+  },
+});
+const jsxStub = {
+  jsx: (type, props) => ({ __el: true, type, props: props || {} }),
+  jsxs: (type, props) => ({ __el: true, type, props: props || {} }),
+  Fragment: 'zen-fragment',
+};
+// --- El doble de React (el de los modos de sesión).
+let slots = [];
+let hookIndex = 0;
+let viewTree = null;
+let renderDirty = false;
+const depsEqual = (a, b) =>
+  Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+  a.every((v, i) => Object.is(v, b[i]));
+const fakeReact = {
+  useState: (init) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'state', value: typeof init === 'function' ? init() : init };
+      slots[idx] = slot;
+    }
+    const set = (v) => {
+      const nv = typeof v === 'function' ? v(slot.value) : v;
+      if (!Object.is(nv, slot.value)) {
+        slot.value = nv;
+        renderDirty = true;
+      }
+    };
+    return [slot.value, set];
+  },
+  useRef: (init) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'ref', current: init };
+      slots[idx] = slot;
+    }
+    return slot;
+  },
+  useCallback: (fn, deps) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot || !depsEqual(slot.deps, deps)) {
+      slot = { kind: 'callback', deps, fn };
+      slots[idx] = slot;
+    }
+    return slot.fn;
+  },
+  useEffect: (fn, deps) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'effect', deps: undefined, cleanup: null, nextFn: null, nextDeps: undefined };
+      slots[idx] = slot;
+    }
+    slot.nextFn = fn;
+    slot.nextDeps = deps;
+  },
+};
+const origLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === 'react') return fakeReact;
+  if (request === 'react/jsx-runtime') return jsxStub;
+  if (request === 'lucide-react') return lucideStub;
+  if (request.endsWith('services/zenAudioService')) return cueStub;
+  if (request.endsWith('services/nativeService')) return cueStub;
+  if (request.endsWith('/ui/badge')) return { Badge: StubBadge };
+  if (request.endsWith('/ui/button')) return { Button: StubButton };
+  if (request.endsWith('/ui/card')) return { Card: StubCard, CardContent: StubCardContent };
+  if (request.endsWith('/ui/progress')) return { Progress: StubProgress };
+  if (request.endsWith('/BreathingSphere')) return { BreathingSphere: StubSphere };
+  if (request.endsWith('/ExitConfirmModal')) return { ExitConfirmModal: StubExitModal };
+  if (request.endsWith('/HexagonEmblem')) return { HexagonEmblem: StubHex };
+  return origLoad.call(this, request, parent, isMain);
+};
+const mod = require(process.argv[2]);
+const storageMod = require(process.argv[3]);
+const spec = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+if (typeof mod.ChallengesScreen !== 'function') {
+  console.error('falta ChallengesScreen (¿cambió el oráculo?)');
+  process.exit(1);
+}
+// Los dos relojes inyectados por op.
+const RealDate = Date;
+let frozenMs = 0;
+class FrozenDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [frozenMs])); }
+  static now() { return frozenMs; }
+}
+globalThis.Date = FrozenDate;
+let perfNow = 0;
+globalThis.performance = { now: () => perfNow };
+let rafSeq = 1;
+let rafPending = new Map();
+globalThis.requestAnimationFrame = (cb) => {
+  const id = rafSeq++;
+  rafPending.set(id, cb);
+  return id;
+};
+globalThis.cancelAnimationFrame = (id) => { rafPending.delete(id); };
+// La ventana: despachos contados, listeners capturados y
+// el confirm que la op de reset inyecta.
+let eventCounts = {};
+let listeners = {};
+let confirmResult = true;
+globalThis.CustomEvent = class {
+  constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; }
+};
+globalThis.window = {
+  dispatchEvent: (e) => {
+    if (e && e.type) eventCounts[e.type] = (eventCounts[e.type] || 0) + 1;
+    return true;
+  },
+  addEventListener: (type, fn) => { listeners[type] = fn; },
+  removeEventListener: (type) => { delete listeners[type]; },
+  confirm: () => confirmResult,
+};
+function render() {
+  hookIndex = 0;
+  viewTree = mod.ChallengesScreen({ langDict: {} });
+}
+function flushEffects() {
+  for (const slot of slots) {
+    if (!slot || slot.kind !== 'effect') continue;
+    if (slot.deps === undefined || !depsEqual(slot.deps, slot.nextDeps)) {
+      if (slot.cleanup) {
+        const c = slot.cleanup;
+        slot.cleanup = null;
+        c();
+      }
+      slot.deps = slot.nextDeps;
+      const cl = slot.nextFn();
+      slot.cleanup = typeof cl === 'function' ? cl : null;
+    }
+  }
+}
+function settle() {
+  let guard = 0;
+  do {
+    renderDirty = false;
+    render();
+    flushEffects();
+    guard += 1;
+    if (guard > 100) {
+      console.error('el settle no converge');
+      process.exit(1);
+    }
+  } while (renderDirty);
+}
+function resetHook() {
+  slots = [];
+  viewTree = null;
+  renderDirty = false;
+  rafPending = new Map();
+  listeners = {};
+}
+// --- El árbol: búsqueda de controles por su firma en el
+// render (los manejadores son los del fuente).
+function* walk(node) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const n of node) yield* walk(n);
+    return;
+  }
+  if (node.__el) {
+    yield node;
+    yield* walk(node.props && node.props.children);
+  }
+}
+function hasExactText(node, t) {
+  if (node === t) return true;
+  if (Array.isArray(node)) return node.some((n) => hasExactText(n, t));
+  if (node && node.__el) return hasExactText(node.props && node.props.children, t);
+  return false;
+}
+function textOf(node) {
+  if (node === null || node === undefined) return '';
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (node.__el) return textOf(node.props && node.props.children);
+  return '';
+}
+// La celda de un día en la rejilla: un button cuyo hijo
+// span trae el texto "D<n>" (el JSX lo parte en "D" y el
+// número: se compara el texto concatenado del span).
+function isDayCell(el, day) {
+  if (el.type !== 'button') return false;
+  const kids = Array.isArray(el.props.children) ? el.props.children : [el.props.children];
+  return kids.some((k) => k && k.__el && textOf(k) === 'D' + day);
+}
+function findEl(pred, what) {
+  for (const el of walk(viewTree)) if (pred(el)) return el;
+  console.error('no se encontró el control: ' + what);
+  process.exit(1);
+}
+// La foto: los slots del doble en el orden de declaración
+// del componente — estados 0..9 (storeData, selectedDay,
+// pendingSafetyDay, isSessionActive, isPlaying,
+// sessionStage, prepCountdown, timeLeft, isPacingActive,
+// showExitConfirm) y refs 12..18 (stage, segmentStart,
+// prepAccumMs, coldAccumMs, lastMilestoneSec, lastPrepSec,
+// lastCountdownSec) — más lo derivado del render.
+function snapshot() {
+  const storeData = slots[0].value;
+  const days = storeData.challengeDays;
+  const currentDay = days.find((d) => d.day === slots[1].value) || days[0];
+  return JSON.parse(JSON.stringify({
+    selectedDay: slots[1].value,
+    pendingSafetyDay: slots[2].value ? slots[2].value.day : null,
+    isSessionActive: slots[3].value,
+    isPlaying: slots[4].value,
+    sessionStage: slots[5].value,
+    stageRef: slots[12].current,
+    prepCountdown: slots[6].value,
+    timeLeft: slots[7].value,
+    isPacingActive: slots[8].value,
+    showExitConfirm: slots[9].value,
+    segmentStart: slots[13].current,
+    prepAccumMs: slots[14].current,
+    coldAccumMs: slots[15].current,
+    lastMilestoneSec: slots[16].current,
+    lastPrepSec: slots[17].current,
+    lastCountdownSec: slots[18].current,
+    currentDay,
+    completedCount: days.filter((d) => d.completed).length,
+    challengeDays: days,
+  }));
+}
+function runOp(op) {
+  if (op.now !== undefined) frozenMs = op.now;
+  if (op.perf !== undefined) perfNow = op.perf;
+  currentMock.log = [];
+  eventCounts = {};
+  cueLog = [];
+  let threw = null;
+  try {
+    switch (op.op) {
+      case 'mount':
+        break;
+      case 'selectDay':
+        findEl((el) => isDayCell(el, op.day), 'celda del día ' + op.day).props.onClick();
+        break;
+      case 'pressStart':
+        findEl(
+          (el) => el.type === StubButton && el.props.size === 'lg-pill-bold',
+          'botón Continuar del héroe',
+        ).props.onClick();
+        break;
+      case 'ackSafety':
+        findEl(
+          (el) => el.type === StubButton && el.props.size === 'pill-bold',
+          'botón Entendido del aviso de seguridad',
+        ).props.onClick();
+        break;
+      case 'cancelSafety':
+        findEl(
+          (el) => el.type === StubButton && el.props.variant === 'outline',
+          'botón Continuar del aviso de seguridad',
+        ).props.onClick();
+        break;
+      case 'frame': {
+        const cbs = [...rafPending.values()];
+        rafPending.clear();
+        for (const cb of cbs) cb();
+        break;
+      }
+      case 'togglePlayPause':
+        findEl((el) => el.type === StubSphere, 'la esfera (play/pausa)').props.onClick();
+        break;
+      case 'skipPrep':
+        findEl(
+          (el) => el.type === 'button' && hasExactText(el, 'Entrar ya'),
+          'botón Entrar ya',
+        ).props.onClick();
+        break;
+      case 'togglePacing':
+        findEl(
+          (el) => el.type === 'button' &&
+            el.props.title === 'Ritmo 4s/6s activo para calmar el reflejo de jadeo',
+          'interruptor de ritmo 4s/6s',
+        ).props.onClick();
+        break;
+      case 'requestExit':
+        findEl(
+          (el) => el.type === 'button' && el.props.title === '¿Salir de la sesión activa?',
+          'botón ✕ de salida guardada',
+        ).props.onClick();
+        break;
+      case 'confirmExit':
+        findEl((el) => el.type === StubExitModal, 'modal de salida').props.onConfirm();
+        break;
+      case 'cancelExit':
+        findEl((el) => el.type === StubExitModal, 'modal de salida').props.onCancel();
+        break;
+      case 'guard': {
+        const fn = listeners['zen-pause-session'];
+        if (!fn) {
+          console.error('la op guard llegó sin listener del guardia registrado');
+          process.exit(1);
+        }
+        fn(new CustomEvent('zen-pause-session', {
+          detail: op.exit ? { exit: true } : { pause: true },
+        }));
+        break;
+      }
+      case 'resetChallenge': {
+        confirmResult = op.confirm !== false;
+        findEl(
+          (el) => el.type === 'button' && hasExactText(el, 'Reiniciar Reto al Día 1'),
+          'botón de reinicio del reto',
+        ).props.onClick();
+        break;
+      }
+      default:
+        console.error('op desconocida: ' + op.op);
+        process.exit(1);
+    }
+    settle();
+  } catch (e) {
+    threw = (e && e.name) || 'Error';
+    try { render(); } catch { /* ni el render sale: queda el último */ }
+  }
+  const events = {
+    'zen-session-state': eventCounts['zen-session-state'] || 0,
+    'zen-session-active': eventCounts['zen-session-active'] || 0,
+    'subapp-sync': eventCounts['subapp-sync'] || 0,
+    'zen-sync': eventCounts['zen-sync'] || 0,
+    'zen-badge-unlocked': eventCounts['zen-badge-unlocked'] || 0,
+    'zen-store-update': eventCounts['zen-store-update'] || 0,
+  };
+  return {
+    ...op,
+    result: threw !== null ? { threw } : snapshot(),
+    cues: cueLog.map((c) => [...c]),
+    events,
+    writes: currentMock.log.map((w) => [...w]),
+  };
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  resetHook();
+  const mountOp = { op: 'mount', perf: sc.perf || 0, now: sc.now !== undefined ? sc.now : 0 };
+  const ops = [mountOp, ...(sc.ops || [])].map((op) => runOp(op));
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    ...(sc.deviation ? { deviation: sc.deviation } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: [...mock.map.entries()],
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedScreen = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const storageEmitted = path.join(path.dirname(emittedScreen), '..', 'platform', 'storage.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-cs-'));
+  const runnerPath = path.join(dir, 'cs-runner.cjs');
+  fs.writeFileSync(runnerPath, CS_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedScreen, storageEmitted, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'challengesession',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo challengesession: TSX real del oráculo en composición — ChallengesScreen sobre zenStore/storage — en proceso hijo con TZ fijada; la cáscara reducida a un doble de React con slots y efectos por dependencias, el árbol JSX materializado por un stub de jsx-runtime con los componentes de UI sustituidos por identidades, dos relojes inyectados por op — performance.now() para el motor por marcas y Date congelado —, el audio y el servicio nativo interceptados como un solo registro de señales, la ventana como contadora de eventos con el listener del guardia capturado y el confirm inyectado; mock registrable con inyección de fallos)',
+    tz,
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`challengesession: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

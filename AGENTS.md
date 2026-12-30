@@ -1,6 +1,6 @@
 # Zen-Blood — Manual mínimo
 
-Banco de pruebas: reescritura de Zen en **Blood nativo 0.0.26**, función a función y elemento a elemento, con **paridad por dorados** contra el Zen publicado. El Zen publicado (`marodriguezd/Zen`, fijado en \`d332084\` para los dorados; el generador verifica el pin contra el HEAD real y falla si no coincide) es el oráculo y **no se toca**.
+Banco de pruebas: reescritura de Zen en **Blood nativo 0.0.26**, función a función y elemento a elemento, con **paridad por dorados** contra el Zen publicado. El Zen publicado (`marodriguezd/Zen`, fijado en \`04ac279\` para los dorados; el generador verifica el pin contra el HEAD real y falla si no coincide) es el oráculo y **no se toca**.
 
 ## Lectura obligada antes de cada PR
 

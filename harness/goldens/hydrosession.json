@@ -3,7 +3,7 @@
   "mode": "hydrosession",
   "source": "src/components/hydro/useHydroSession.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "d332084fe1961ab97af14804f00a248c0aaf2ee9",
+  "oracle_sha": "04ac27970e89648d4cb63938ca44baf67e8dd47d",
   "generated_by": "harness/gen-goldens.mjs (modo hydrosession: TS real del oráculo en composición — useHydroSession sobre config/history/historyStore/storage/streak/translations — en proceso hijo con TZ fijada; la cáscara reducida a un doble de React con slots y efectos por dependencias, dos relojes inyectados por op — performance.now() para el bucle por marcas y Date congelado —, el intervalo reducido a disparos de la op tick, el audio interceptado como registrador de señales con promesas y la ventana como contadora de eventos con el listener del guardia capturado; mock registrable con inyección de fallos)",
   "tz": "Europe/Madrid",
   "scenarios": [

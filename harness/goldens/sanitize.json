@@ -3,7 +3,7 @@
   "mode": "sanitize",
   "source": "src/services/zenStore.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "d332084fe1961ab97af14804f00a248c0aaf2ee9",
+  "oracle_sha": "04ac27970e89648d4cb63938ca44baf67e8dd47d",
   "generated_by": "harness/gen-goldens.mjs (modo sanitize: TS real del oráculo en proceso hijo con TZ fijada; internos de saneado vía shim sobre la salida transpilada)",
   "tz": "Europe/Madrid",
   "groups": {

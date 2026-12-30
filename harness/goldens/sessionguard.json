@@ -3,7 +3,7 @@
   "mode": "sessionguard",
   "source": "src/App.tsx",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "d332084fe1961ab97af14804f00a248c0aaf2ee9",
+  "oracle_sha": "04ac27970e89648d4cb63938ca44baf67e8dd47d",
   "generated_by": "harness/gen-goldens.mjs (modo sessionguard: la App real del oráculo en composición con la BreathingApp, la HydroApp y la ChallengesScreen reales sobre UN bus de ventana síncrono y total, en proceso hijo con TZ fijada; cuatro raíces con un doble de React de slots por raíz y asiento hijos-antes-que-el-padre, los hijos de cáscara reducidos a identidades cuyos props son los manejadores reales, dos relojes inyectados por op, el servicio nativo capturado (keep-awake en el registro de efectos de cáscara y el manejador del botón atrás invocable), las escrituras y el estado final filtrados de las claves de la cáscara de tema/zoom/config; mock registrable con inyección de fallos)",
   "tz": "Europe/Madrid",
   "scenarios": [

@@ -1,0 +1,396 @@
+/// Insignias y racha del store unificado (pieza L-08): el porte
+/// de `computeStoreStreak`, `evaluateBadges` y
+/// `evaluateAndPersistBadges` de src/services/zenStore.ts del
+/// oráculo. Se porta ANTES que la persistencia del store (L-07)
+/// porque load/record del oráculo llaman a
+/// evaluateAndPersistBadges en cada operación: esta pieza deja
+/// esas funciones listas para componer.
+///
+/// REPRESENTACIÓN: el store es el Json saneado de L-06 (la
+/// salida de normalizeStoreData): un objeto con version,
+/// breathingHistory, coldHistory, pushUpHistory, challengeDays
+/// y badges, con los registros en el orden de campos de los
+/// sanitizers. El oráculo muta el store en sitio y devuelve
+/// solo el bool `changed`; los valores de Blood son propios,
+/// así que aquí la mutación VIAJA en el retorno:
+/// evaluate_badges y evaluate_and_persist_badges devuelven
+/// (store, changed). Las plantillas de insignias NO se
+/// duplican: viven en sanitize.blood (L-06) y esta pieza opera
+/// sobre el array `badges` que el store ya trae, buscándolas
+/// por id con la semántica de Array.find (la primera
+/// coincidencia manda).
+///
+/// EL RELOJ SE INYECTA (now_ms, el ms entero de Date.now()):
+/// es el instante que el oráculo lee dos veces — el Date.now()
+/// de evaluateBadges (el unlockedAt de todo lo que se desbloquee
+/// en la llamada) y el new Date() con el que computeStreaks
+/// ancla la racha dentro de computeStoreStreak —. Dos lecturas
+/// del mismo reloj; con el reloj inyectado son el mismo valor
+/// por construcción. Por eso compute_store_streak recibe
+/// now_ms aunque el computeStoreStreak del oráculo solo recibe
+/// el store: su racha se ancla en «ahora» y ese ahora tiene que
+/// entrar por la frontera, como en L-03 y L-05.
+///
+/// LA ZONA SE INYECTA (offset_at: (f64) -> f64): mapea un
+/// instante UTC en ms a su desplazamiento local EN MINUTOS en
+/// ese instante, con el signo de «local = UTC + offset» — es
+/// -Date.getTimezoneOffset() del oráculo, el mismo valor que
+/// L-03 congela por instante en StreakInstant —. El resolvedor
+/// de L-06 va en segundos porque Date.parse trata con
+/// desplazamientos históricos de sub-minuto; el día civil solo
+/// ve minutos enteros (getTimezoneOffset los devuelve enteros),
+/// con la ventana LMT ya declarada en L-03.
+///
+/// ORDEN DE CAMPOS AL DESBLOQUEAR (lo fijan los dorados): la
+/// asignación de propiedades de JS conserva la posición de una
+/// clave existente y AÑADE AL FINAL una clave ausente. En una
+/// insignia saneada, `unlocked` siempre existe y cambia en su
+/// sitio; `unlockedAt` solo existe si el raw traía una fecha
+/// válida (sanitizeBadges lo emite aunque unlocked sea false):
+/// si existe, el now lo sustituye en su sitio; si no existe,
+/// nace AL FINAL del objeto — tras `unlocked`, que es el último
+/// campo que emite el sanitizer —. badge_obj_set reproduce esa
+/// semántica tal cual.
+///
+/// VERDAD DE JS: `unlocked` y `completed` se leen con la
+/// truthiness del oráculo (`!b.unlocked`, el filter de
+/// challengeDays): un 1 o una cadena no vacía cuentan como
+/// cierto. El store saneado trae booleanos, pero la semántica
+/// queda espejada sobre la representación, no supuesta.
+///
+/// LA RETENCIÓN MÁXIMA: reduce con la semántica de Math.max —
+/// cada tiempo se coacciona con Number() (js_number_of_value de
+/// L-06, la misma coerción que aplica Math.max a sus
+/// argumentos) y un NaN ENVENENA el máximo (los umbrales 120/180
+/// dan false, como en JS) —. Una sesión sin retentionTimes o con
+/// el array vacío cuenta como [0], el literal del oráculo. El
+/// reduce nunca es un spread: el comentario del oráculo advierte
+/// que Math.max(...times) lanzaría RangeError con arrays
+/// enormes; aquí el bucle es la única forma posible.
+///
+/// FECHAS EN compute_store_streak: solo se recogen las fechas
+/// Json.Num (la representación saneada garantiza ms numéricos)
+/// que sean un instante de Date VÁLIDO — finito y dentro del
+/// rango ±8640000000000000 —, que es el filtro del oráculo: los
+/// new Date(b.date) con getTime() NaN nunca llegan a
+/// computeStreaks. Aplicarlo al recoger deja al resolvedor de
+/// offsets solo instantes válidos, como la cáscara real. El
+/// otro NaN del oráculo (el día local válido cuya
+/// re-codificación cae fuera de rango) sí llega a
+/// computeStreaks y lo filtra el day_number_or_none de L-03, en
+/// ambos lados. Una fecha que no sea Num queda fuera del
+/// contrato de la representación (el oráculo la pasaría por el
+/// parser de Date; declarado, como L-06 declaró las instancias
+/// Date).
+///
+/// evaluate_and_persist_badges: si la racha no viene dada, la
+/// calcula con compute_store_streak. Si evaluate cambia algo,
+/// escribe PRIMERO la clave de insignias y DESPUÉS el store
+/// entero, e incrementa el contador de eventos (la frontera del
+/// CustomEvent 'zen-badge-unlocked': un contador observable,
+/// como el sync_count de L-05, en el struct BadgeEvents). Los
+/// bool de la fachada se IGNORAN, como el oráculo ignora los de
+/// safeSetJson: con cambio, ambas escrituras se intentan
+/// siempre — aunque la primera falle — y la función devuelve
+/// `changed`, no el éxito de la persistencia. Sin cambio no se
+/// escribe nada ni se despacha nada.
+///
+/// LECTURAS DEFENSIVAS (fuera de contrato, no pueden ocurrir
+/// tras L-06): un historial ausente o que no sea array se lee
+/// como vacío (computeStoreStreak lo hace explícitamente con
+/// Array.isArray; evaluateBadges supone el store tipado y el
+/// porte lee igual), y un store sin array `badges` se devuelve
+/// intacto (ningún unlock puede encontrar su insignia). El
+/// oráculo no lee defensivamente: ante esas mismas formas —
+/// una entrada null o no objeto dentro de badges,
+/// challengeDays o los historiales, o badges ausente o no
+/// array — evaluateBadges LANZA TypeError (las lecturas .id,
+/// .completed, .retentionTimes, .find y .reduce van sin
+/// guarda) y la operación entera cae; el porte elige en su
+/// lugar el no-op declarado de arriba.
+namespace zenblood
+
+/// Las claves del store unificado que esta pieza escribe
+/// (STORAGE_KEYS.BADGES y STORAGE_KEYS.STORE del oráculo).
+priv const ZEN_BADGES_KEY: str = "zen_badges"
+priv const ZEN_STORE_KEY: str = "zen_wimhof_store"
+
+/// El contador de la frontera de eventos: cada llamada a
+/// evaluate_and_persist_badges que desbloquea algo despacha UN
+/// evento 'zen-badge-unlocked' en el oráculo (con el array de
+/// insignias en el detalle, que es dato del store y no de la
+/// frontera); aquí se cuenta, y la cáscara futura conectará el
+/// contador a su bus.
+@derive(Copy)
+pub struct BadgeEvents {
+    count: u64
+}
+
+/// Un contador de eventos a cero.
+pub fn BadgeEvents.new() -> BadgeEvents {
+    BadgeEvents { count: 0 }
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes sobre la representación
+// ---------------------------------------------------------------------
+
+/// El array de un campo del store; [] si el campo falta o no
+/// es un array.
+priv fn badge_arr(store: Json, key: str) -> Vec<Json> {
+    match json_get(store, key) {
+        .Some(Json.Arr(items)) => items.clone()
+        _ => []
+    }
+}
+
+/// La verdad de JS de un valor (la de `if (x)`, `!x` y el
+/// filter por `d.completed`): null y ausente son false; un
+/// número es false si es 0 o NaN; una cadena, si es vacía;
+/// arrays y objetos son siempre true.
+priv fn badge_js_truthy(v: Json) -> bool {
+    match v {
+        Json.Null => false
+        Json.Bool(x) => x
+        Json.Num(n) => n != 0.0 && n == n
+        Json.Str(s) => !s.is_empty()
+        Json.Arr(_) => true
+        Json.Obj(_) => true
+    }
+}
+
+/// Math.max de JS: el mayor de los dos, y NaN si alguno lo es
+/// (el NaN se propaga y apaga los umbrales que lo comparan).
+priv fn badge_js_max(a: f64, b: f64) -> f64 {
+    if a != a || b != b { return nan_f64() }
+    if a >= b { a } else { b }
+}
+
+/// La asignación de una propiedad de JS sobre los campos de un
+/// objeto: si la clave ya está, su valor cambia CONSERVANDO la
+/// posición (solo la primera aparición: un objeto de JS no
+/// repite claves); si no está, la clave se añade AL FINAL.
+priv fn badge_obj_set(fields: Vec<JsonField>, key: str, value: Json) -> Vec<JsonField> {
+    let out: Vec<JsonField> = Vec.new()
+    let done = false
+    for f in fields {
+        if !done && f.key == key {
+            out.push(JsonField { key: f.key.clone(), value: value.clone() })
+            done = true
+        } else {
+            out.push(f.clone())
+        }
+    }
+    if !done {
+        out.push(JsonField { key: key.clone(), value: value.clone() })
+    }
+    out
+}
+
+/// El `unlock` del oráculo sobre la lista de insignias: busca
+/// la PRIMERA cuya id coincide (Array.find — si esa ya está
+/// desbloqueada, las duplicadas posteriores ni se miran —) y,
+/// si su `unlocked` no es truthy, lo pone a true en su posición
+/// y asigna unlockedAt = now (en su posición si la clave ya
+/// estaba; al final del objeto si nace aquí). Devuelve la lista
+/// resultante y si cambió algo.
+priv fn badge_unlock(badges: Vec<Json>, id: str, now_ms: i64) -> (Vec<Json>, bool) {
+    let out: Vec<Json> = Vec.new()
+    let done = false
+    let changed = false
+    for b in badges {
+        let is_match = !done && str_field(b, "id") == .Some(id.clone())
+        if is_match {
+            done = true
+            if !badge_js_truthy(get_or_null(b, "unlocked")) {
+                match b {
+                    Json.Obj(fields) => {
+                        let f1 = badge_obj_set(fields, "unlocked", Json.Bool(true))
+                        let f2 = badge_obj_set(f1, "unlockedAt", Json.Num(now_ms.to_f64()))
+                        out.push(Json.Obj(f2))
+                        changed = true
+                    }
+                    _ => out.push(b.clone())
+                }
+            } else {
+                out.push(b.clone())
+            }
+        } else {
+            out.push(b.clone())
+        }
+    }
+    (out, changed)
+}
+
+// ---------------------------------------------------------------------
+// computeStoreStreak
+// ---------------------------------------------------------------------
+
+/// La racha actual del store: recoge las fechas (ms) de los
+/// tres historiales y delega en el algoritmo de días civiles de
+/// L-03, devolviendo SOLO la racha actual (el longest que
+/// compute_streaks también calcula se descarta, como hace el
+/// oráculo). `now_ms` es el instante de anclaje (el new Date()
+/// del computeStreaks del oráculo) y `offset_at` aporta el
+/// desplazamiento de cada instante (ver la cabecera).
+pub fn compute_store_streak(store: Json, now_ms: i64, offset_at: (f64) -> f64) -> i64 {
+    let instants: Vec<StreakInstant> = Vec.new()
+    let keys: Vec<str> = ["breathingHistory", "coldHistory", "pushUpHistory"]
+    for key in keys {
+        for rec in badge_arr(store, key) {
+            match json_get(rec, "date") {
+                .Some(Json.Num(ms)) => {
+                    if js_is_finite(ms) && ms <= 8640000000000000.0 && ms >= -8640000000000000.0 {
+                        instants.push(StreakInstant { ms: ms, tz_offset_min: offset_at(ms) })
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let now_f = now_ms.to_f64()
+    let now = StreakInstant { ms: now_f, tz_offset_min: offset_at(now_f) }
+    compute_streaks(instants, now).0
+}
+
+// ---------------------------------------------------------------------
+// evaluateBadges
+// ---------------------------------------------------------------------
+
+/// Evalúa las diez reglas de insignias sobre el store y
+/// desbloquea las que se cumplen, en el orden del oráculo (el
+/// orden no se observa entre insignias distintas, pero el now
+/// es UNO solo para toda la llamada: el Date.now() capturado al
+/// entrar). Devuelve el store resultante y si algo cambió.
+pub fn evaluate_badges(store: Json, current_streak: i64, now_ms: i64) -> (Json, bool) {
+    let had_badges = match json_get(store, "badges") {
+        .Some(Json.Arr(_)) => true
+        _ => false
+    }
+    let badges = badge_arr(store, "badges")
+    let changed = false
+
+    if badge_arr(store, "breathingHistory").len() > 0 {
+        let (nb, c) = badge_unlock(badges, "first_breath", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+    if badge_arr(store, "coldHistory").len() > 0 {
+        let (nb, c) = badge_unlock(badges, "first_ice", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+
+    // La retención máxima de todas las sesiones de respiración:
+    // el reduce del oráculo, con [0] para la sesión sin tiempos
+    // o con el array vacío.
+    let max_retention = 0.0
+    for s in badge_arr(store, "breathingHistory") {
+        let times: Vec<Json> = match json_get(s, "retentionTimes") {
+            .Some(Json.Arr(ts)) => if ts.len() > 0 { ts.clone() } else { [Json.Num(0.0)] }
+            _ => [Json.Num(0.0)]
+        }
+        let highest = 0.0
+        for t in times {
+            highest = badge_js_max(highest, js_number_of_value(t))
+        }
+        max_retention = badge_js_max(max_retention, highest)
+    }
+    if max_retention >= 120.0 {
+        let (nb, c) = badge_unlock(badges, "retention_2m", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+    if max_retention >= 180.0 {
+        let (nb, c) = badge_unlock(badges, "retention_3m", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+
+    if badge_arr(store, "pushUpHistory").len() > 0 {
+        let (nb, c) = badge_unlock(badges, "pushup_apnea", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+
+    let has_ice_bath = false
+    for c in badge_arr(store, "coldHistory") {
+        if str_field(c, "type") == .Some("ice_bath") {
+            has_ice_bath = true
+        }
+    }
+    if has_ice_bath {
+        let (nb, c) = badge_unlock(badges, "ice_plunge", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+
+    if current_streak >= 7 {
+        let (nb, c) = badge_unlock(badges, "streak_7", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+    if current_streak >= 21 {
+        let (nb, c) = badge_unlock(badges, "streak_21", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+
+    let completed_count: i64 = 0
+    for d in badge_arr(store, "challengeDays") {
+        if badge_js_truthy(get_or_null(d, "completed")) {
+            completed_count += 1
+        }
+    }
+    if completed_count >= 5 {
+        let (nb, c) = badge_unlock(badges, "challenge_week1", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+    if completed_count >= 20 {
+        let (nb, c) = badge_unlock(badges, "challenge_completed", now_ms)
+        badges = nb
+        if c { changed = true }
+    }
+
+    if !had_badges {
+        return (store.clone(), changed)
+    }
+    match store {
+        Json.Obj(fields) => (Json.Obj(badge_obj_set(fields, "badges", Json.Arr(badges))), changed)
+        _ => (store.clone(), changed)
+    }
+}
+
+// ---------------------------------------------------------------------
+// evaluateAndPersistBadges
+// ---------------------------------------------------------------------
+
+/// evaluateBadges + persistencia inmediata si algo cambió:
+/// escribe la clave de insignias y después el store entero por
+/// la fachada de L-04 (los bool se ignoran, como en el
+/// oráculo) y cuenta UN evento de desbloqueo en `events` (la
+/// frontera). Sin cambio no escribe ni despacha nada. Devuelve
+/// el store resultante y el `changed` de evaluate — nunca el
+/// éxito de las escrituras —.
+pub fn evaluate_and_persist_badges<B: StorageBackend>(
+    store: Json,
+    mut b: B,
+    current_streak: Option<i64>,
+    now_ms: i64,
+    offset_at: (f64) -> f64,
+    mut events: BadgeEvents,
+) -> (Json, bool) {
+    let streak = match current_streak {
+        .Some(s) => s
+        .None => compute_store_streak(store, now_ms, offset_at)
+    }
+    let (new_store, changed) = evaluate_badges(store, streak, now_ms)
+    if changed {
+        let badges = json_get(new_store, "badges") ?? Json.Arr([])
+        let _badges_ok = storage_set_json(mut b, ZEN_BADGES_KEY, badges)
+        let _store_ok = storage_set_json(mut b, ZEN_STORE_KEY, new_store.clone())
+        events.count += 1
+    }
+    (new_store, changed)
+}

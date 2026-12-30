@@ -1,0 +1,885 @@
+/// Pieza U-03 de la fase UI de Zen-Blood: Acerca de (AboutModal)
+/// — réplica en Blood 0.0.26 de la story «Pantallas/Modales/
+/// Acerca de — Abierto» del oráculo (Zen-refresh @ 57bf2eb3) y su
+/// captura headless a PNG.
+///
+/// Lienzo canónico de la puerta: 412×915 pt, tema oscuro, español.
+/// En ese lienzo el oráculo fija 1rem = clamp(13px, 3.2vmin, 16px)
+/// = 13.184px (hub.css); las medidas salen de esa rem y de los
+/// barridos de píxel sobre la captura del oráculo (ficha U-03).
+///
+/// Hogar (convención de U-01): paquete Blood independiente en
+/// `ui/about/`; el binario se ejecuta con CWD = `captures/blood/`
+/// y escribe el PNG nombrado por el id de su story. La lógica de
+/// `src/` no se toca.
+///
+/// La pantalla es un diálogo con SCROLL: la story lo abre con
+/// `useState(true)`, sin desplazamiento fijado — el estado
+/// capturado es el inicial (offset 0) y la puerta es ese viewport
+/// (el contenido bajo el pliegue se construye entero pero queda
+/// recortado por la caja del scroll, como en el oráculo; medido:
+/// el corte cae entre la línea 1 y la 2 de «Creado con…»).
+///
+/// La IMAGEN de la insignia: el oráculo sirve
+/// `/assets/zen-icon.svg`, que es un raster PNG 512×512 incrustado
+/// en base64 (extraído byte a byte a `ui/about/zen-icon.png`). En
+/// Blood se decodifica con el paquete `image`, se le aplica la
+/// máscara hexagonal del clip-path CSS a 512 y se reduce por
+/// área ponderada por alfa directamente a 41×41 (el reescalado
+/// por área de Chromium, medido en la ficha); `pkg/ui` lo pinta
+/// con `upload_image` + `v.image` (sonda 1 de la ficha).
+///
+/// Los ICONOS Lucide se trazan con las primitivas de trazo
+/// nativas del canvas (`line`/`quad_bezier`/`cubic_bezier`/`arc`
+/// con `StrokeStyle.caps = 1`, extremos redondos como Lucide):
+/// la sonda 2 de la ficha midió que esos trazos SÍ llevan
+/// antialias (~1px de pluma), a diferencia de los triángulos del
+/// canvas (sin AA y con culling por winding). El corazón va
+/// relleno (es `fill-destructive`): spans por scanline a 0,5px.
+///
+/// Los textos son literales del diccionario L-13 (es) y de
+/// `src/translations.ts` del oráculo @ 57bf2eb3 (verificados
+/// contra el componente `AboutModal.tsx`: la story pasa el
+/// `esDict` real): `zenTitle`, `zenSubtitle`, `aboutDesc`,
+/// `aboutPillar{1..4}{Title,Desc}`, `aboutOfflineLabel`,
+/// `safetyWarningTitle`, `safetyWarningFull`, `aboutLicenseLabel`,
+/// `aboutCreatedWith`, `aboutForCommunity`,
+/// `aboutIndependentLabel` y `zoomClose` («Listo»). La versión de
+/// la insignia es la de `package.json` del pin: 1.3.1.
+namespace about
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {
+    img: ui.ImageId,
+}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_INTER_BOLD: u8 = 18u8
+const FACE_SYNE_BOLD: u8 = 19u8
+
+// --- Utilidades de relleno en canvas ---------------------------
+
+// Rectángulo eje-alineado con dos triángulos de winding horario
+// en pantalla (el que la pila rasteriza; el inverso se descarta
+// por culling, medido en la sonda 2).
+fn quad(mut ctx: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
+    let a = ui.canvas.Pt { x: x0, y: y0 }
+    let b = ui.canvas.Pt { x: x1, y: y0 }
+    let cc = ui.canvas.Pt { x: x1, y: y1 }
+    let d = ui.canvas.Pt { x: x0, y: y1 }
+    ctx.tri(a, b, cc, ink, ink, ink, 0u32)
+    ctx.tri(a, cc, d, ink, ink, ink, 0u32)
+}
+
+// Disco de radio r en 12 segmentos (abanico horario).
+fn disc12(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, r: f32, ink: ui.Color) {
+    let cs: Vec<f32> = [1.0, 0.86603, 0.5, 0.0, -0.5, -0.86603, -1.0, -0.86603, -0.5, 0.0, 0.5, 0.86603, 1.0]
+    let sn: Vec<f32> = [0.0, 0.5, 0.86603, 1.0, 0.86603, 0.5, 0.0, -0.5, -0.86603, -1.0, -0.86603, -0.5, 0.0]
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    for j in 0..12 {
+        let a1 = ui.canvas.Pt { x: cx + r * cs[j], y: cy + r * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + r * cs[j + 1], y: cy + r * sn[j + 1] }
+        ctx.tri(center, a1, a2, ink, ink, ink, 0u32)
+    }
+}
+
+// Rectángulo redondeado relleno: 3 rectángulos + 4 discos de
+// esquina (la unión es el rectángulo redondeado).
+fn rrect(mut ctx: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, ink: ui.Color) {
+    quad(mut ctx, x0 + r, y0, x1 - r, y1, ink)
+    quad(mut ctx, x0, y0 + r, x0 + r, y1 - r, ink)
+    quad(mut ctx, x1 - r, y0 + r, x1, y1 - r, ink)
+    disc12(mut ctx, x0 + r, y0 + r, r, ink)
+    disc12(mut ctx, x1 - r, y0 + r, r, ink)
+    disc12(mut ctx, x1 - r, y1 - r, r, ink)
+    disc12(mut ctx, x0 + r, y1 - r, r, ink)
+}
+
+// Halo central de la tarjeta: tras el cristal (popover al 80 %
+// con blur de fondo) se transparenta el botón lanzador de la
+// story, centrado en el lienzo (206, 457,5): la superficie medida
+// del oráculo sube a (32,34,44) en una mancha de ~200×54. Radial
+// propio dentro de la tarjeta (lienzo 386×778, origen en (13,69)
+// del lienzo global): centro (193, 388,5).
+fn paint_halo(mut ctx: ui.canvas.Ctx) {
+    let cs: Vec<f32> = [1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0, 0.38268, 0.70711, 0.92388, 1.0]
+    let sn: Vec<f32> = [0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0]
+    let cx = 193.0
+    let cy = 388.5
+    let rx = 100.0
+    let ry = 27.0
+    let ink0 = ui.Color.from_rgb(pack(32.0, 34.0, 44.0), 1.0)
+    let ink1 = ui.Color.from_rgb(pack(31.0, 33.0, 43.0), 1.0)
+    let ink2 = ui.Color.from_rgb(pack(30.0, 32.0, 42.0), 1.0)
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j], y: cy + ry * 0.5 * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j + 1], y: cy + ry * 0.5 * sn[j + 1] }
+        ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+    }
+    for j in 0..16 {
+        let p00 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j], y: cy + ry * 0.5 * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j + 1], y: cy + ry * 0.5 * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * cs[j], y: cy + ry * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * cs[j + 1], y: cy + ry * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink1, ink2, ink2, 0u32)
+        ctx.tri(p00, p11, p01, ink1, ink2, ink1, 0u32)
+    }
+}
+
+// Insignia hexagonal 46×46: fondo con el gradiente CSS 135°
+// de las variables del tema oscuro (--zen-teal-primary
+// #A5D48B -> --zen-teal-deep #295017, tokens.css; el teal
+// #00A896 del fallback no aplica en oscuro) como
+// abanico de 6 triángulos con color por vértice proyectado sobre
+// el eje del gradiente, y el clip-path hexagonal (50% 0, 100%
+// 25%, 100% 75%, 50% 100%, 0 75%, 0 25%).
+fn paint_badge(mut ctx: ui.canvas.Ctx) {
+    let center = ui.canvas.Pt { x: 23.0, y: 23.0 }
+    let inkc = ui.Color.from_rgb(pack(103.0, 146.0, 81.0), 1.0)
+    let xs: Vec<f32> = [23.0, 46.0, 46.0, 23.0, 0.0, 0.0, 23.0]
+    let ys: Vec<f32> = [0.0, 11.5, 34.5, 46.0, 34.5, 11.5, 0.0]
+    let rs: Vec<f32> = [134.0, 88.0, 57.0, 72.0, 119.0, 150.0, 134.0]
+    let gs: Vec<f32> = [179.0, 130.0, 97.0, 113.0, 163.0, 196.0, 179.0]
+    let bs: Vec<f32> = [110.0, 67.0, 38.0, 52.0, 96.0, 125.0, 110.0]
+    for j in 0..6 {
+        let a1 = ui.canvas.Pt { x: xs[j], y: ys[j] }
+        let a2 = ui.canvas.Pt { x: xs[j + 1], y: ys[j + 1] }
+        let i1 = ui.Color.from_rgb(pack(rs[j], gs[j], bs[j]), 1.0)
+        let i2 = ui.Color.from_rgb(pack(rs[j + 1], gs[j + 1], bs[j + 1]), 1.0)
+        ctx.tri(center, a1, a2, inkc, i1, i2, 0u32)
+    }
+}
+
+// Capas del botón «Listo» (medidas por barrido de píxel sobre
+// la captura del oráculo en la ronda 5 de auditoría; el anillo
+// solo, de la ronda 1, se quedaba corto):
+// 1. Banda exterior de sombra (79,99,77): un rrect 1px mayor
+//    que el anillo por arriba e izquierda (fila y=794 global,
+//    x=338..374 maciza; columna x=330 en (84,105,80)) — es el
+//    resto visible del box-shadow del botón.
+// 2. Anillo de foco --ring al 50 % pre-mezclado (97,121,91),
+//    PLANO sin desenfoque: global (331..381, 795..828).
+// 3. Marco interior claro (141,180,122): el borde propio del
+//    botón dentro del anillo — global (333..378, 797..825);
+//    el relleno del árbol (335..377, 799..824) lo deja ver
+//    2px arriba/izquierda y 1px derecha/abajo, como en A.
+// Se pintan los tres rrect en canvas y el relleno del árbol
+// tapa el interior. Coordenadas en tarjeta-local.
+fn paint_ring(mut ctx: ui.canvas.Ctx) {
+    rrect(mut ctx, 317.0, 725.0, 370.0, 760.0, 8.0, ui.Color.from_rgb(pack(79.0, 99.0, 77.0), 1.0))
+    // Resto inferior de la sombra: en A la fila y=829 global
+    // lleva un tramo suave (46,54,54) de x=343..368 (el
+    // desenfoque del box-shadow bajo el botón); se pinta como
+    // una línea suelta bajo la banda, en tarjeta-local.
+    quad(mut ctx, 330.0, 760.0, 355.0, 761.0, ui.Color.from_rgb(pack(46.0, 54.0, 54.0), 1.0))
+    rrect(mut ctx, 318.0, 726.0, 369.0, 760.0, 7.5, ui.Color.from_rgb(pack(97.0, 121.0, 91.0), 1.0))
+    rrect(mut ctx, 320.0, 728.0, 366.0, 757.0, 5.5, ui.Color.from_rgb(pack(141.0, 180.0, 122.0), 1.0))
+}
+
+// --- Iconos Lucide (trazos nativos; ver cabecera) ---------------
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+// Color final (opaco) de un punto del fondo ambiental a distancia
+// normalizada t del centro de un lavado radial: base #11131A con el
+// lavado encima y el velo negro al 10% del overlay del diálogo sobre
+// todo, pre-mezclado en sRGB (CSS compone en sRGB; Blood, en lineal:
+// ver hallazgo de pila nº 1 del arnés).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = (17.0 * (1.0 - a) + wr * a) * 0.9
+    let g = (19.0 * (1.0 - a) + wg * a) * 0.9
+    let b = (26.0 * (1.0 - a) + wb * a) * 0.9
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+// Un lavado radial como abanico de triángulos con color por vértice
+// (la pila no tiene gradiente radial; el lineal de Style no sirve).
+// Elipse de radios (rx, ry) centrada en (cx, cy); anillos a
+// t = 0, .14, .28, .42, .55 (el degradado CSS muere al 55%).
+fn wash(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32) {
+    // cos/sin de 16 segmentos (cada 22.5°), el 17 cierra el círculo.
+    let cs: Vec<f32> = [1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0, 0.38268, 0.70711, 0.92388, 1.0]
+    let sn: Vec<f32> = [0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    let ink0 = wash_color(0.0, wr, wg, wb, a0)
+    // Abanico central: centro -> anillo 1.
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+    }
+    // Bandas entre anillos.
+    for band in 1..4 {
+        let t_in = ts[band]
+        let t_out = ts[band + 1]
+        let ink_in = wash_color(t_in, wr, wg, wb, a0)
+        let ink_out = wash_color(t_out, wr, wg, wb, a0)
+        for j in 0..16 {
+            let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+            let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+            let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+            let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+            ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+            ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+        }
+    }
+}
+
+// --zen-bg-ambient (tokens.css del oráculo): dos radiales sobre
+// la base. La fuerza efectiva medida en la captura del oráculo es
+// ~0,85× la nominal CSS: 0.06 -> 0.051 y 0.05 -> 0.0425 dejan el
+// barrido a ≤1 nivel del oráculo en todo el lienzo (verificado en
+// U-01; el decorador de Storybook es el mismo).
+// CADA lavado va en su propio canvas: el límite de la pila es de
+// 128 triángulos por llamada y un abanico usa 112.
+fn paint_wash1(mut ctx: ui.canvas.Ctx) {
+    // radial 120% 90% en (85%, -10%), salvia (165,212,139).
+    wash(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.051)
+}
+
+fn paint_wash2(mut ctx: ui.canvas.Ctx) {
+    // radial 110% 85% en (-10%, 105%), menta (133,215,174).
+    wash(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.0425)
+}
+
+// Halo central de la tarjeta: tras el cristal (popover al 80 %
+// con blur de fondo) se transparenta el botón lanzador de la
+// story, centrado en el lienzo: la superficie medida del
+// oráculo sube a (32,34,45) en una mancha suave de ~×190×50
+// centrada en (206, 462) frente al (30,32,42) del resto. Se
+// reproduce con un radial propio dentro de la tarjeta (la
+// pre-mezcla opaca no puede saber qué hay detrás; la mancha se
+// pinta como en U-01 con su halo). Coordenadas del lienzo de la
+fn icon_wind(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.200, ink: ink, caps: 1u32 }
+    ctx.arc(ui.canvas.Pt { x: 10.50, y: 13.50 }, 1.50, -1.5708, 2.2143, st)
+    ctx.line(ui.canvas.Pt { x: 10.50, y: 12.00 }, ui.canvas.Pt { x: 1.50, y: 12.00 }, st)
+    ctx.arc(ui.canvas.Pt { x: 14.62, y: 7.12 }, 1.88, -2.4981, 1.5708, st)
+    ctx.line(ui.canvas.Pt { x: 14.62, y: 9.00 }, ui.canvas.Pt { x: 1.50, y: 9.00 }, st)
+    ctx.arc(ui.canvas.Pt { x: 8.25, y: 4.50 }, 1.50, -2.2143, 1.5708, st)
+    ctx.line(ui.canvas.Pt { x: 8.25, y: 6.00 }, ui.canvas.Pt { x: 1.50, y: 6.00 }, st)
+}
+
+fn icon_snowflake(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.200, ink: ink, caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 7.50, y: 15.00 }, ui.canvas.Pt { x: 6.56, y: 13.12 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.56, y: 13.12 }, ui.canvas.Pt { x: 4.50, y: 13.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.50, y: 3.00 }, ui.canvas.Pt { x: 6.56, y: 4.88 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.56, y: 4.88 }, ui.canvas.Pt { x: 4.50, y: 4.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.50, y: 15.00 }, ui.canvas.Pt { x: 11.44, y: 13.12 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.44, y: 13.12 }, ui.canvas.Pt { x: 13.50, y: 13.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.50, y: 3.00 }, ui.canvas.Pt { x: 11.44, y: 4.88 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.44, y: 4.88 }, ui.canvas.Pt { x: 13.50, y: 4.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.75, y: 15.75 }, ui.canvas.Pt { x: 10.50, y: 11.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.50, y: 11.25 }, ui.canvas.Pt { x: 7.50, y: 11.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.75, y: 2.25 }, ui.canvas.Pt { x: 10.50, y: 6.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.50, y: 6.75 }, ui.canvas.Pt { x: 11.62, y: 9.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 1.50, y: 9.00 }, ui.canvas.Pt { x: 6.38, y: 9.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.38, y: 9.00 }, ui.canvas.Pt { x: 7.50, y: 6.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 15.00, y: 7.50 }, ui.canvas.Pt { x: 13.88, y: 9.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 13.88, y: 9.00 }, ui.canvas.Pt { x: 15.00, y: 10.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 16.50, y: 9.00 }, ui.canvas.Pt { x: 11.62, y: 9.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.62, y: 9.00 }, ui.canvas.Pt { x: 10.50, y: 11.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.00, y: 7.50 }, ui.canvas.Pt { x: 4.12, y: 9.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.12, y: 9.00 }, ui.canvas.Pt { x: 3.00, y: 10.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.25, y: 15.75 }, ui.canvas.Pt { x: 7.50, y: 11.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.50, y: 11.25 }, ui.canvas.Pt { x: 6.38, y: 9.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.25, y: 2.25 }, ui.canvas.Pt { x: 7.50, y: 6.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.50, y: 6.75 }, ui.canvas.Pt { x: 10.50, y: 6.75 }, st)
+}
+
+fn icon_flame(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.200, ink: ink, caps: 1u32 }
+    ctx.quad_bezier(ui.canvas.Pt { x: 9.00, y: 2.25 }, ui.canvas.Pt { x: 9.75, y: 5.25 }, ui.canvas.Pt { x: 12.00, y: 7.12 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 12.00, y: 7.12 }, ui.canvas.Pt { x: 14.25, y: 9.00 }, ui.canvas.Pt { x: 14.25, y: 11.25 }, st)
+    ctx.arc(ui.canvas.Pt { x: 9.00, y: 11.25 }, 5.25, 0.0000, 3.1416, st)
+    ctx.arc(ui.canvas.Pt { x: 7.50, y: 11.25 }, 3.75, 3.1416, 3.7851, st)
+    ctx.arc(ui.canvas.Pt { x: 6.38, y: 9.00 }, 1.88, 0.0000, 3.1416, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 8.25, y: 9.00 }, ui.canvas.Pt { x: 8.25, y: 7.50 }, ui.canvas.Pt { x: 7.12, y: 6.75 }, ui.canvas.Pt { x: 7.12, y: 5.25 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 7.12, y: 5.25 }, ui.canvas.Pt { x: 7.12, y: 3.75 }, ui.canvas.Pt { x: 9.00, y: 2.25 }, st)
+}
+
+fn icon_trophy(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.300, ink: ink, caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 7.37, y: 11.12 }, ui.canvas.Pt { x: 7.37, y: 12.97 }, st)
+    ctx.arc(ui.canvas.Pt { x: 6.55, y: 12.97 }, 0.81, 0.0000, 1.5708, st)
+    ctx.arc(ui.canvas.Pt { x: 6.55, y: 15.36 }, 1.61, -3.1416, -1.5708, st)
+    ctx.line(ui.canvas.Pt { x: 4.91, y: 15.36 }, ui.canvas.Pt { x: 4.91, y: 16.95 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.63, y: 11.12 }, ui.canvas.Pt { x: 10.63, y: 12.97 }, st)
+    ctx.arc(ui.canvas.Pt { x: 11.45, y: 12.97 }, 0.81, 1.5708, 3.1416, st)
+    ctx.arc(ui.canvas.Pt { x: 11.45, y: 15.36 }, 1.61, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 13.09, y: 15.36 }, ui.canvas.Pt { x: 13.09, y: 16.95 }, st)
+    ctx.line(ui.canvas.Pt { x: 13.84, y: 7.41 }, ui.canvas.Pt { x: 15.13, y: 7.41 }, st)
+    ctx.arc(ui.canvas.Pt { x: 15.13, y: 5.42 }, 2.02, 0.0000, 1.5708, st)
+    ctx.line(ui.canvas.Pt { x: 17.18, y: 5.42 }, ui.canvas.Pt { x: 17.18, y: 3.43 }, st)
+    ctx.arc(ui.canvas.Pt { x: 16.36, y: 3.43 }, 0.81, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 16.36, y: 2.64 }, ui.canvas.Pt { x: 13.91, y: 2.64 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.46, y: 16.95 }, ui.canvas.Pt { x: 15.54, y: 16.95 }, st)
+    ctx.arc(ui.canvas.Pt { x: 9.00, y: 6.62 }, 4.84, 0.0000, 3.1416, st)
+    ctx.line(ui.canvas.Pt { x: 13.91, y: 6.62 }, ui.canvas.Pt { x: 13.91, y: 1.84 }, st)
+    ctx.arc(ui.canvas.Pt { x: 13.09, y: 1.84 }, 0.81, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 13.09, y: 1.05 }, ui.canvas.Pt { x: 4.91, y: 1.05 }, st)
+    ctx.arc(ui.canvas.Pt { x: 4.91, y: 1.84 }, 0.81, -3.1416, -1.5708, st)
+    ctx.line(ui.canvas.Pt { x: 4.09, y: 1.84 }, ui.canvas.Pt { x: 4.09, y: 6.62 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.16, y: 7.41 }, ui.canvas.Pt { x: 2.87, y: 7.41 }, st)
+    ctx.arc(ui.canvas.Pt { x: 2.87, y: 5.42 }, 2.02, 1.5708, 3.1416, st)
+    ctx.line(ui.canvas.Pt { x: 0.82, y: 5.42 }, ui.canvas.Pt { x: 0.82, y: 3.43 }, st)
+    ctx.arc(ui.canvas.Pt { x: 1.64, y: 3.43 }, 0.81, 3.1416, 4.7124, st)
+    ctx.line(ui.canvas.Pt { x: 1.64, y: 2.64 }, ui.canvas.Pt { x: 4.09, y: 2.64 }, st)
+}
+
+fn icon_shield_check(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.333, ink: ink, caps: 1u32 }
+    ctx.cubic_bezier(ui.canvas.Pt { x: 16.67, y: 10.83 }, ui.canvas.Pt { x: 16.67, y: 15.00 }, ui.canvas.Pt { x: 13.75, y: 17.08 }, ui.canvas.Pt { x: 10.28, y: 18.29 }, st)
+    ctx.arc(ui.canvas.Pt { x: 10.02, y: 17.50 }, 0.83, 1.2441, 1.9274, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 9.72, y: 18.28 }, ui.canvas.Pt { x: 6.25, y: 17.08 }, ui.canvas.Pt { x: 3.33, y: 15.00 }, ui.canvas.Pt { x: 3.33, y: 10.83 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.33, y: 10.83 }, ui.canvas.Pt { x: 3.33, y: 5.00 }, st)
+    ctx.arc(ui.canvas.Pt { x: 4.17, y: 5.00 }, 0.83, 3.1416, 4.7124, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 4.17, y: 4.17 }, ui.canvas.Pt { x: 5.83, y: 4.17 }, ui.canvas.Pt { x: 7.92, y: 3.17 }, ui.canvas.Pt { x: 9.37, y: 1.90 }, st)
+    ctx.arc(ui.canvas.Pt { x: 10.00, y: 2.64 }, 0.97, -2.2778, -0.8638, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 10.63, y: 1.90 }, ui.canvas.Pt { x: 12.09, y: 3.18 }, ui.canvas.Pt { x: 14.17, y: 4.17 }, ui.canvas.Pt { x: 15.83, y: 4.17 }, st)
+    ctx.arc(ui.canvas.Pt { x: 15.83, y: 5.00 }, 0.83, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 16.67, y: 5.00 }, ui.canvas.Pt { x: 16.67, y: 10.83 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.50, y: 10.00 }, ui.canvas.Pt { x: 9.17, y: 11.67 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.17, y: 11.67 }, ui.canvas.Pt { x: 12.50, y: 8.33 }, st)
+}
+
+fn icon_shield_alert(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.133, ink: ink, caps: 1u32 }
+    ctx.cubic_bezier(ui.canvas.Pt { x: 14.17, y: 9.21 }, ui.canvas.Pt { x: 14.17, y: 12.75 }, ui.canvas.Pt { x: 11.69, y: 14.52 }, ui.canvas.Pt { x: 8.74, y: 15.55 }, st)
+    ctx.arc(ui.canvas.Pt { x: 8.51, y: 14.88 }, 0.71, 1.2441, 1.9274, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 8.27, y: 15.54 }, ui.canvas.Pt { x: 5.31, y: 14.52 }, ui.canvas.Pt { x: 2.83, y: 12.75 }, ui.canvas.Pt { x: 2.83, y: 9.21 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.83, y: 9.21 }, ui.canvas.Pt { x: 2.83, y: 4.25 }, st)
+    ctx.arc(ui.canvas.Pt { x: 3.54, y: 4.25 }, 0.71, 3.1416, 4.7124, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 3.54, y: 3.54 }, ui.canvas.Pt { x: 4.96, y: 3.54 }, ui.canvas.Pt { x: 6.73, y: 2.69 }, ui.canvas.Pt { x: 7.96, y: 1.61 }, st)
+    ctx.arc(ui.canvas.Pt { x: 8.50, y: 2.25 }, 0.83, -2.2778, -0.8638, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 9.04, y: 1.61 }, ui.canvas.Pt { x: 10.28, y: 2.70 }, ui.canvas.Pt { x: 12.04, y: 3.54 }, ui.canvas.Pt { x: 13.46, y: 3.54 }, st)
+    ctx.arc(ui.canvas.Pt { x: 13.46, y: 4.25 }, 0.71, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 14.17, y: 4.25 }, ui.canvas.Pt { x: 14.17, y: 9.21 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.50, y: 5.67 }, ui.canvas.Pt { x: 8.50, y: 8.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.50, y: 11.33 }, ui.canvas.Pt { x: 8.51, y: 11.33 }, st)
+}
+
+fn icon_heart(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    quad(mut ctx, 2.62, 1.50, 3.47, 2.00, ink)
+    quad(mut ctx, 3.48, 1.50, 4.76, 2.00, ink)
+    quad(mut ctx, 8.24, 1.50, 9.39, 2.00, ink)
+    quad(mut ctx, 9.74, 1.50, 10.38, 2.00, ink)
+    quad(mut ctx, 1.47, 2.00, 2.84, 2.50, ink)
+    quad(mut ctx, 2.92, 2.00, 5.89, 2.50, ink)
+    quad(mut ctx, 7.11, 2.00, 10.00, 2.50, ink)
+    quad(mut ctx, 10.29, 2.00, 11.53, 2.50, ink)
+    quad(mut ctx, 0.87, 2.50, 2.21, 3.00, ink)
+    quad(mut ctx, 2.36, 2.50, 10.62, 3.00, ink)
+    quad(mut ctx, 10.84, 2.50, 12.13, 3.00, ink)
+    quad(mut ctx, 0.49, 3.00, 1.58, 3.50, ink)
+    quad(mut ctx, 1.80, 3.00, 11.23, 3.50, ink)
+    quad(mut ctx, 11.40, 3.00, 12.51, 3.50, ink)
+    quad(mut ctx, 0.26, 3.50, 0.95, 4.00, ink)
+    quad(mut ctx, 1.24, 3.50, 11.84, 4.00, ink)
+    quad(mut ctx, 11.95, 3.50, 12.74, 4.00, ink)
+    quad(mut ctx, 0.13, 4.00, 0.32, 4.50, ink)
+    quad(mut ctx, 0.68, 4.00, 12.46, 4.50, ink)
+    quad(mut ctx, 12.50, 4.00, 12.87, 4.50, ink)
+    quad(mut ctx, 0.12, 4.50, 12.89, 5.00, ink)
+    quad(mut ctx, 0.20, 5.00, 12.80, 5.50, ink)
+    quad(mut ctx, 0.39, 5.50, 12.61, 6.00, ink)
+    quad(mut ctx, 0.70, 6.00, 12.30, 6.50, ink)
+    quad(mut ctx, 1.11, 6.50, 11.88, 7.00, ink)
+    quad(mut ctx, 1.63, 7.00, 11.36, 7.50, ink)
+    quad(mut ctx, 2.22, 7.50, 10.78, 8.00, ink)
+    quad(mut ctx, 2.81, 8.00, 10.19, 8.50, ink)
+    quad(mut ctx, 3.40, 8.50, 9.60, 9.00, ink)
+    quad(mut ctx, 3.99, 9.00, 9.01, 9.50, ink)
+    quad(mut ctx, 4.58, 9.50, 8.42, 10.00, ink)
+    quad(mut ctx, 5.17, 10.00, 7.83, 10.50, ink)
+    quad(mut ctx, 5.76, 10.50, 7.24, 11.00, ink)
+    quad(mut ctx, 6.35, 11.00, 6.65, 11.50, ink)
+}
+fn paint_icon_wind(mut ctx: ui.canvas.Ctx) {
+    icon_wind(mut ctx, c(0x85D7AE, 1.0))
+}
+
+fn paint_icon_snow(mut ctx: ui.canvas.Ctx) {
+    icon_snowflake(mut ctx, c(0xA5D48B, 1.0))
+}
+
+fn paint_icon_flame(mut ctx: ui.canvas.Ctx) {
+    icon_flame(mut ctx, c(0xFFB86A, 1.0))
+}
+
+fn paint_icon_trophy(mut ctx: ui.canvas.Ctx) {
+    icon_trophy(mut ctx, c(0xA5D48B, 1.0))
+}
+
+fn paint_icon_shield_check(mut ctx: ui.canvas.Ctx) {
+    icon_shield_check(mut ctx, c(0xA5D48B, 1.0))
+}
+
+fn paint_icon_shield_alert(mut ctx: ui.canvas.Ctx) {
+    icon_shield_alert(mut ctx, c(0xF07A70, 1.0))
+}
+
+fn paint_icon_heart(mut ctx: ui.canvas.Ctx) {
+    icon_heart(mut ctx, c(0xF07A70, 1.0))
+}
+
+// Punto dentro del hexágono CSS (50% 0, 100% 25%, 100% 75%,
+// 50% 100%, 0 75%, 0 25%) en espacio 512×512 (sonda 1).
+fn in_hex(x: f32, y: f32) -> bool {
+    if y < 128.0 {
+        let t = y / 128.0
+        let lx = 256.0 * (1.0 - t)
+        let rx = 256.0 + 256.0 * t
+        return x >= lx && x <= rx
+    }
+    if y > 384.0 {
+        let t = (y - 384.0) / 128.0
+        let lx = 256.0 * t
+        let rx = 512.0 - 256.0 * t
+        return x >= lx && x <= rx
+    }
+    return true
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    // Fondo: base ambiental ya velada (15,17,23), medida en la
+    // captura del oráculo; los lavados van en el canvas encima.
+    let ambient = v.style(ui.Style { bg: .Some(c(0x0F1117, 1.0)) })
+    // Tarjeta: filete exterior (36,39,43) y tarjeta dentro a 1px
+    // con el relleno popover@80% pre-mezclado (30,32,42) y su
+    // borde (29,31,41), como en U-01/U-02 (radio nominal 38/37
+    // squircle: el pintado es ~0,72× el nominal).
+    let rim = v.style(ui.Style {
+        bg: .Some(c(0x212429, 1.0)),
+        radius: 39.5,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card = v.style(ui.Style {
+        bg: .Some(c(0x1E202A, 1.0)),
+        radius: 38.5,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x1C1E27, 1.0)),
+    })
+    // Insignia de versión: Badge variant=secondary, fondo
+    // --secondary plano y texto --secondary-foreground.
+    let ver_bg = v.style(ui.Style {
+        bg: .Some(c(0x85D7AE, 1.0)),
+        radius: 20.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Caja de descripción: bg muted/50 pre-mezclado (29,31,41),
+    // borde --border (51,52,61), rounded-xl (18,5px pintados ->
+    // nominal 25).
+    let desc_box = v.style(ui.Style {
+        bg: .Some(c(0x1D1F29, 1.0)),
+        radius: 26.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x33343D, 1.0)),
+    })
+    // Caja offline: bg primary/10 sobre la tarjeta (44,52,53) y
+    // borde primary/25 ya compuesto sobre su fondo (74,91,74).
+    let off_box = v.style(ui.Style {
+        bg: .Some(c(0x2C3435, 1.0)),
+        radius: 20.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x4A5B4A, 1.0)),
+    })
+    // Caja de seguridad: bg destructive/10 (50,41,49) y borde
+    // destructive/30 compuesto (107,65,66).
+    let safe_box = v.style(ui.Style {
+        bg: .Some(c(0x322931, 1.0)),
+        radius: 24.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x6B4142, 1.0)),
+    })
+    let listo_fill = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 5.5,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0xA5D48B, 1.0)),
+    })
+    // La rasterización de texto de la pila dibuja los glifos
+    // ~3-5 % más anchos que Chromium al mismo tamaño nominal
+    // (hallazgo de pila nº 4): los tamaños pt se calibran a la
+    // baja desde el CSS (entre paréntesis) igualando el ancho
+    // medido del oráculo, aceptando su altura resultante.
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 16.8, line_height: 21.0, align: ui.TextAlign.Left },
+    })
+    let ver_st = v.style(ui.Style {
+        color: .Some(c(0x08301C, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 9.5, align: ui.TextAlign.Center },
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.4, line_height: 15.0, align: ui.TextAlign.Left },
+    })
+    // Cuerpo del scroll: 0,86rem = 11,34px CSS, leading-normal
+    // (pitch 17,0 medido). El <strong> va en --foreground y el
+    // resto del pilar en --muted-foreground.
+    let body_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.0, line_height: 17.0, align: ui.TextAlign.Left },
+    })
+    let body_muted_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.0, line_height: 17.0, align: ui.TextAlign.Left },
+    })
+    let bold_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.0, line_height: 17.0, align: ui.TextAlign.Left },
+    })
+    let off_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.2, line_height: 15.85, align: ui.TextAlign.Left },
+    })
+    let safe_title_st = v.style(ui.Style {
+        color: .Some(c(0xF07A70, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.3, line_height: 16.6, align: ui.TextAlign.Left },
+    })
+    let safe_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 9.8, line_height: 15.42, align: ui.TextAlign.Left },
+    })
+    let license_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 9.4, line_height: 14.64, align: ui.TextAlign.Center },
+    })
+    let foot_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 9.4, line_height: 14.64, align: ui.TextAlign.Left },
+    })
+    // Etiqueta de independencia: muted-foreground con opacity-75
+    // pre-mezclada sobre la tarjeta.
+    let ind_st = v.style(ui.Style {
+        color: .Some(c(0x9CA49F, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 8.7, line_height: 12.33, align: ui.TextAlign.Center },
+    })
+    let listo_st = v.style(ui.Style {
+        color: .Some(c(0x123802, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 11.2, align: ui.TextAlign.Center },
+    })
+
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1", ui.Size { w: W, h: H }, paint_wash1)
+        v.canvas_static("wash2", ui.Size { w: W, h: H }, paint_wash2)
+        v.stack("cardlayer", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 12.0, top: 68.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.stack("cardwrap", ui.Box { w: .Fixed(388.0), h: .Fixed(780.0) }) { mut v =>
+                v.col("rim", ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+                v.col("card-inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                    v.col("card", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
+                        v.stack("cardstack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                            v.canvas_static("halo", ui.Size { w: 386.0, h: 778.0 }, paint_halo)
+                            v.canvas_static("ring", ui.Size { w: 386.0, h: 778.0 }, paint_ring)
+                            v.col("content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 20.0, top: 20.0, right: 20.0, bottom: 20.0, specified: true } }) { mut v =>
+                                // Cabecera: insignia 46×46 y textos.
+                                v.row("header", ui.Box { w: .Fill, h: .Fixed(46.0), gap: 11.54, align: ui.Align.Center }) { mut v =>
+                                    v.stack("badge", ui.Box { w: .Fixed(46.0), h: .Fixed(46.0) }) { mut v =>
+                                        v.canvas_static("badgehex", ui.Size { w: 46.0, h: 46.0 }, paint_badge)
+                                        v.col("badgeimg", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(2.0) }) { mut v =>
+                                            v.image("iconimg", ui.Size { w: 41.0, h: 41.0 }, s.img)
+                                        }
+                                    }
+                                    v.col("head-texts", ui.Box { w: .Fill }) { mut v =>
+                                        v.row("titlerow", ui.Box { w: .Fill, h: .Fixed(21.0), gap: 0.0, align: ui.Align.Center }) { mut v =>
+                                            v.text_box("title", "Zen", .Fixed(42.5), .Fixed(21.0), title_st)
+                                            v.col("verbadge", ui.Box { w: .Fixed(40.0), h: .Fixed(16.0), style: ver_bg, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                                                v.text("vertxt", "v1.3.1", ver_st)
+                                            }
+                                        }
+                                        v.col("subgap", ui.Box { w: .Fill, h: .Fixed(1.65) }) { _v => }
+                                        v.text_box("subtitle", "Hub de Bienestar y Vitalidad", .Fill, .Fixed(15.0), sub_st)
+                                    }
+                                }
+                                v.col("gap-h", ui.Box { w: .Fill, h: .Fixed(11.68) }) { _v => }
+                                // Scroll: viewport medido 636,4px;
+                                // el contenido (677px) queda
+                                // recortado sin scrollbar pintada.
+                                v.scroll("scr", ui.Box { w: .Fill, h: .Fixed(636.4) }) { mut v =>
+                                    v.col("scrollcol", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 3.3, bottom: 0.0, specified: true } }) { mut v =>
+                                        v.col("descbox", ui.Box { w: .Fill, h: .Fixed(111.0), style: desc_box, pad: ui.Insets { left: 11.54, top: 12.54, right: 11.54, bottom: 11.54, specified: true } }) { mut v =>
+                                            v.text_box("d1", "Zen es una plataforma libre y open source diseñada para la", .Fill, .Fixed(17.0), body_st)
+                                            v.text_box("d2", "maestría de la respiración consciente y la exposición", .Fill, .Fixed(17.0), body_st)
+                                            v.text_box("d3", "progresiva al agua fría inspirada en el Método Wim Hof.", .Fill, .Fixed(17.0), body_st)
+                                            v.text_box("d4", "Todo funciona 100% offline en tu dispositivo con", .Fill, .Fixed(17.0), body_st)
+                                            v.text_box("d5", "privacidad total.", .Fill, .Fixed(17.0), body_st)
+                                        }
+                                        v.col("g1", ui.Box { w: .Fill, h: .Fixed(12.78) }) { _v => }
+                                        v.col("pillars", ui.Box { w: .Fill, gap: 8.24 }) { mut v =>
+                                            v.row("p1", ui.Box { w: .Fill, h: .Fixed(51.0), gap: 8.24 }) { mut v =>
+                                                v.col("p1-icon", ui.Box { w: .Fixed(18.0), h: .Fill, pad: ui.Insets { left: 0.0, top: 1.65, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.canvas_static("ic-wind", ui.Size { w: 18.0, h: 18.0 }, paint_icon_wind)
+                                                }
+                                                v.col("p1-lines", ui.Box { w: .Fill }) { mut v =>
+                                                    v.row("p1l1", ui.Box { w: .Fill, h: .Fixed(17.0) }) { mut v =>
+                                                        v.text_box("p1l1b", "Bubble Breathing:", .Fixed(102.2), .Fixed(17.0), bold_st)
+                                                        v.text_box("p1l1r", "Respiración profunda rítmica, apnea de", .Fill, .Fixed(17.0), body_muted_st)
+                                                    }
+                                                    v.text_box("p1l2", "retención y recuperación con geometría sagrada", .Fill, .Fixed(17.0), body_muted_st)
+                                                    v.text_box("p1l3", "hexagonal.", .Fill, .Fixed(17.0), body_muted_st)
+                                                }
+                                            }
+                                            v.row("p2", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 8.24 }) { mut v =>
+                                                v.col("p2-icon", ui.Box { w: .Fixed(18.0), h: .Fill, pad: ui.Insets { left: 0.0, top: 1.65, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.canvas_static("ic-snow", ui.Size { w: 18.0, h: 18.0 }, paint_icon_snow)
+                                                }
+                                                v.col("p2-lines", ui.Box { w: .Fill }) { mut v =>
+                                                    v.row("p2l1", ui.Box { w: .Fill, h: .Fixed(17.0) }) { mut v =>
+                                                        v.text_box("p2l1b", "HydroCycle:", .Fixed(72.2), .Fixed(17.0), bold_st)
+                                                        v.text_box("p2l1r", "Terapia de contraste y adaptación al frío con", .Fill, .Fixed(17.0), body_muted_st)
+                                                    }
+                                                    v.text_box("p2l2", "avisos de audio 432Hz y respuesta háptica táctil.", .Fill, .Fixed(17.0), body_muted_st)
+                                                }
+                                            }
+                                            v.row("p3", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 8.24 }) { mut v =>
+                                                v.col("p3-icon", ui.Box { w: .Fixed(18.0), h: .Fill, pad: ui.Insets { left: 0.0, top: 1.65, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.canvas_static("ic-flame", ui.Size { w: 18.0, h: 18.0 }, paint_icon_flame)
+                                                }
+                                                v.col("p3-lines", ui.Box { w: .Fill }) { mut v =>
+                                                    v.row("p3l1", ui.Box { w: .Fill, h: .Fixed(17.0) }) { mut v =>
+                                                        v.text_box("p3l1b", "Reto de 20 Días:", .Fixed(93.0), .Fixed(17.0), bold_st)
+                                                        v.text_box("p3l1r", "4 semanas de adaptación progresiva a", .Fill, .Fixed(17.0), body_muted_st)
+                                                    }
+                                                    v.text_box("p3l2", "duchas frías de 15s a 60s con registro diario.", .Fill, .Fixed(17.0), body_muted_st)
+                                                }
+                                            }
+                                            v.row("p4", ui.Box { w: .Fill, h: .Fixed(51.0), gap: 8.24 }) { mut v =>
+                                                v.col("p4-icon", ui.Box { w: .Fixed(18.0), h: .Fill, pad: ui.Insets { left: 0.0, top: 1.65, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.canvas_static("ic-trophy", ui.Size { w: 18.0, h: 18.0 }, paint_icon_trophy)
+                                                }
+                                                v.col("p4-lines", ui.Box { w: .Fill }) { mut v =>
+                                                    v.row("p4l1", ui.Box { w: .Fill, h: .Fixed(17.0) }) { mut v =>
+                                                        v.text_box("p4l1b", "Progreso & Flexiones:", .Fixed(123.2), .Fixed(17.0), bold_st)
+                                                        v.text_box("p4l1r", "Test de flexiones en apnea, mapa", .Fill, .Fixed(17.0), body_muted_st)
+                                                    }
+                                                    v.text_box("p4l2", "de calor de 28 días y 10 insignias hexagonales", .Fill, .Fixed(17.0), body_muted_st)
+                                                    v.text_box("p4l3", "coleccionables.", .Fill, .Fixed(17.0), body_muted_st)
+                                                }
+                                            }
+                                        }
+                                        v.col("g2", ui.Box { w: .Fill, h: .Fixed(13.78) }) { _v => }
+                                        v.col("offbox", ui.Box { w: .Fill, h: .Fixed(53.0), style: off_box, pad: ui.Insets { left: 10.89, top: 0.0, right: 9.89, bottom: 0.0, specified: true }, justify: ui.Justify.Center }) { mut v =>
+                                            v.row("offrow", ui.Box { w: .Fill, gap: 8.24, align: ui.Align.Center }) { mut v =>
+                                                v.canvas_static("ic-shieldcheck", ui.Size { w: 20.0, h: 20.0 }, paint_icon_shield_check)
+                                                v.col("offlines", ui.Box { w: .Fill }) { mut v =>
+                                                    v.text_box("off1", "100% Offline-first. Sin telemetría, sin cuentas requeridas y", .Fill, .Fixed(15.85), off_st)
+                                                    v.text_box("off2", "sin anuncios.", .Fill, .Fixed(15.85), off_st)
+                                                }
+                                            }
+                                        }
+                                        v.col("g3", ui.Box { w: .Fill, h: .Fixed(13.18) }) { _v => }
+                                        v.col("safebox", ui.Box { w: .Fill, h: .Fixed(185.4), style: safe_box, pad: ui.Insets.all(11.54) }) { mut v =>
+                                            v.row("saferow", ui.Box { w: .Fill, h: .Fixed(16.6), gap: 6.27, align: ui.Align.Center }) { mut v =>
+                                                v.col("sa-ic-wrap", ui.Box { w: .Fixed(18.0), h: .Fixed(19.0), pad: ui.Insets { left: 1.0, top: 2.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.canvas_static("ic-shieldalert", ui.Size { w: 17.0, h: 17.0 }, paint_icon_shield_alert)
+                                                }
+                                                v.col("safetitle-p", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.text_box("safetitle", "Aviso de salud y seguridad", .Fill, .Fixed(14.6), safe_title_st)
+                                                }
+                                            }
+                                            v.col("safegap", ui.Box { w: .Fill, h: .Fixed(6.94) }) { _v => }
+                                            v.text_box("sf1", "Las técnicas de hiperventilación, apnea y exposición al agua fría", .Fill, .Fixed(15.42), safe_st)
+                                            v.text_box("sf2", "generan efectos fisiológicos intensos. Nunca practiques retención", .Fill, .Fixed(15.42), safe_st)
+                                            v.text_box("sf3", "de aire dentro del agua (piscinas, bañeras), conduciendo, de pie o", .Fill, .Fixed(15.42), safe_st)
+                                            v.text_box("sf4", "manejando maquinaria. Nunca practiques inmersión en frío en", .Fill, .Fixed(15.42), safe_st)
+                                            v.text_box("sf5", "solitario en aguas abiertas; sal del frío y respira con normalidad si", .Fill, .Fixed(15.42), safe_st)
+                                            v.text_box("sf6", "sientes mareo, entumecimiento o malestar. Consulta a un médico", .Fill, .Fixed(15.42), safe_st)
+                                            v.text_box("sf7", "antes de comenzar si padeces afecciones cardiovasculares,", .Fill, .Fixed(15.42), safe_st)
+                                            v.text_box("sf8", "epilepsia o estás en período de embarazo. Estas técnicas no", .Fill, .Fixed(15.42), safe_st)
+                                            v.text_box("sf9", "constituyen tratamiento médico.", .Fill, .Fixed(15.42), safe_st)
+                                        }
+                                        v.col("g4", ui.Box { w: .Fill, h: .Fixed(15.82) }) { _v => }
+                                        // Pie del scroll. La fila
+                                        // «Creado con» del oráculo
+                                        // envuelve AMBOS nodos de
+                                        // texto (la fila flex
+                                        // desborda): «con» y
+                                        // «consciente.» caen a una
+                                        // segunda línea que el
+                                        // viewport recorta. Se
+                                        // reproduce por posición
+                                        // absoluta medida (ficha).
+                                        v.col("footer", ui.Box { w: .Fill }) { mut v =>
+                                            v.text_box("license", "Licencia GPL-3.0 • Código Abierto", .Fill, .Fixed(14.64), license_st)
+                                            v.col("footgap2", ui.Box { w: .Fill, h: .Fixed(4.94) }) { _v => }
+                                            v.stack("created", ui.Box { w: .Fill, h: .Fixed(29.28) }) { mut v =>
+                                                v.col("cr1p", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.text_box("cr1", "Creado", .Fixed(40.0), .Fixed(14.64), foot_st)
+                                                }
+                                                v.col("cr2p", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 10.0, top: 15.64, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.text_box("cr2", "con", .Fixed(40.0), .Fixed(14.64), foot_st)
+                                                }
+                                                v.col("crhp", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 56.9, top: 9.06, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.canvas_static("ic-heart", ui.Size { w: 13.0, h: 13.0 }, paint_icon_heart)
+                                                }
+                                                v.col("cr3p", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 99.5, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.text_box("cr3", "para la comunidad de biohacking y respiración", .Fixed(225.0), .Fixed(14.64), foot_st)
+                                                }
+                                                v.col("cr4p", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 99.5, top: 15.64, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                                    v.text_box("cr4", "consciente.", .Fixed(100.0), .Fixed(14.64), foot_st)
+                                                }
+                                            }
+                                            v.col("footgap3", ui.Box { w: .Fill, h: .Fixed(4.94) }) { _v => }
+                                            v.text_box("ind1", "Proyecto independiente sin afiliación con Innerfire B.V. ni Wim Hof. Práctica bajo", .Fill, .Fixed(12.33), ind_st)
+                                            v.text_box("ind2", "tu propia responsabilidad.", .Fill, .Fixed(12.33), ind_st)
+                                        }
+                                    }
+                                }
+                                v.col("gap-b", ui.Box { w: .Fill, h: .Fixed(14.18) }) { _v => }
+                                v.row("btnrow", ui.Box { w: .Fill, h: .Fixed(29.66), justify: ui.Justify.End, align: ui.Align.Center }) { mut v =>
+                                    // Relleno medido del oráculo:
+                                    // (334..378, 798..825); el
+                                    // anillo de foco va en canvas
+                                    // (paint_ring) y desborda la
+                                    // fila por la derecha, como
+                                    // el box-shadow CSS.
+                                    v.stack("listo", ui.Box { w: .Fixed(45.0), h: .Fixed(28.0), pad: ui.Insets { left: 1.0, top: 1.0, right: 0.0, bottom: 1.0, specified: true } }) { mut v =>
+                                        v.col("listo-fill", ui.Box { w: .Fill, h: .Fill, style: listo_fill }) { _v => }
+                                        v.col("listo-txt", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                                            v.text_box("t-listo", "Listo", .Fixed(30.0), .Fixed(14.5), listo_st)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            // Activo de la insignia: el PNG 512×512 extraído del
+            // SVG del oráculo, versionado junto al paquete. El CWD
+            // de captura es captures/blood.
+            let bytes: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/about/zen-icon.png")? } catch { std.sys.IoError { .. } => [] }
+            if bytes.len() == 0u64 {
+                return 10
+            }
+            let img = try { image.decode(bytes, image.Caps.default())? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => image.Image { w: 0u32, h: 0u32, pixels: [] } }
+            if img.w == 0u32 {
+                return 11
+            }
+            let w = img.w.to_u64()
+            let bpp = img.pixels.len() / (w * img.h.to_u64())
+            if bpp != 3u64 && bpp != 4u64 {
+                return 12
+            }
+            // RGBA 41×41: máscara hexagonal a 512 y reducción
+            // por ÁREA ponderada por alfa directamente al
+            // tamaño de pantalla (512 -> 41). Medido en la
+            // ficha: el reescalado por área de Chromium funde
+            // las líneas finas de la ilustración con el fondo
+            // teal; una caja 4×4 a 128 + el muestreo del
+            // rasterizador las preservaba demasiado brillantes.
+            let out_dim = 41u64
+            let cell = 512.0f32 / 41.0f32
+            let rgba: Vec<u8> = []
+            for ty in 0..out_dim {
+                for tx in 0..out_dim {
+                    let x0 = tx.to_f32() * cell
+                    let x1 = x0 + cell
+                    let y0 = ty.to_f32() * cell
+                    let y1 = y0 + cell
+                    let px0 = x0.floor().to_u64()
+                    let py0 = y0.floor().to_u64()
+                    let sa = 0.0f32
+                    let sr = 0.0f32
+                    let sg = 0.0f32
+                    let sb = 0.0f32
+                    for py in py0..(py0 + 14u64) {
+                        let fy = py.to_f32()
+                        let oy = (if y1 < fy + 1.0 { y1 } else { fy + 1.0 }) - (if y0 > fy { y0 } else { fy })
+                        if oy > 0.0 && py < 512u64 {
+                            for px in px0..(px0 + 14u64) {
+                                let fx = px.to_f32()
+                                let ox = (if x1 < fx + 1.0 { x1 } else { fx + 1.0 }) - (if x0 > fx { x0 } else { fx })
+                                if ox > 0.0 && px < 512u64 && in_hex(fx + 0.5, fy + 0.5) {
+                                    let idx = (py * w + px) * bpp
+                                    let a = if bpp == 4u64 { img.pixels[idx + 3].to_f32() / 255.0 } else { 1.0 }
+                                    let wgt = ox * oy * a
+                                    sa = sa + wgt
+                                    sr = sr + img.pixels[idx].to_f32() * wgt
+                                    sg = sg + img.pixels[idx + 1].to_f32() * wgt
+                                    sb = sb + img.pixels[idx + 2].to_f32() * wgt
+                                }
+                            }
+                        }
+                    }
+                    if sa > 0.0 {
+                        rgba.push((sr / sa).round().to_u8())
+                        rgba.push((sg / sa).round().to_u8())
+                        rgba.push((sb / sa).round().to_u8())
+                        rgba.push((sa / (cell * cell) * 255.0).round().to_u8())
+                    } else {
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                    }
+                }
+            }
+            // El lienzo de la puerta es 412×915 px a escala 1:
+            // el modo Headless arranca a escala 2 por defecto y
+            // hay que pedir BackingScale.Scale1x al abrir.
+            let sh = ui.Window.open(W, H, "about", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+            if !sh.is_open() {
+                return 2
+            }
+            // Las mismas tipografías empaquetadas del oráculo,
+            // resueltas por fontconfig desde ~/.fonts/zen.
+            let _ = sh.font(FACE_INTER, "Inter", 4u8)
+            let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+            let _ = sh.font(FACE_INTER_BOLD, "Inter", 7u8)
+            let _ = sh.font(FACE_SYNE_BOLD, "Syne", 7u8)
+            let id = sh.upload_image(rgba, out_dim, out_dim)
+            let w2 = ui.Scene.open<Msg>(64u64, W, H)
+            w2.prefer(.Instant)
+            let s = State { img: id }
+            let kind = w2.step_host_with(s, mut sh, draw)
+            let _ = sh.present_offscreen(mut w2, kind, true)
+            if sh.screenshot("pantallas-modales-acerca-de--abierto.png") {
+                0
+            } else {
+                3
+            }
+        }
+    }
+}

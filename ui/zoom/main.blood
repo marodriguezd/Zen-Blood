@@ -1,0 +1,570 @@
+/// Pieza U-02 de la fase UI de Zen-Blood: Zoom (ZoomModal) —
+/// réplica en Blood 0.0.26 de la story «Pantallas/Modales/Zoom —
+/// Abierto» del oráculo (Zen-refresh @ 57bf2eb3) y su captura
+/// headless a PNG.
+///
+/// Lienzo canónico de la puerta: 412×915 pt, tema oscuro, español.
+/// En ese lienzo el oráculo fija 1rem = clamp(13px, 3.2vmin, 16px)
+/// = 13.184px (hub.css); todas las medidas salen de esa rem y de
+/// los barridos de píxel sobre la captura del oráculo (ficha U-02).
+///
+/// Hogar (convención de U-01): paquete Blood independiente en
+/// `ui/zoom/`; el binario se ejecuta con CWD = `captures/blood/`
+/// y escribe el PNG nombrado por el id de su story. La lógica de
+/// `src/` no se toca.
+///
+/// La story abre el modal al 125 %: el preset 125 va activo
+/// (variante default), el 150 lleva su ★ en terciario sin estar
+/// activo, y el primer control enfocable del diálogo — el botón
+/// de disminuir — lleva el foco visible (borde en --ring y anillo
+/// exterior de 3px en ring/50), como midió la captura del
+/// oráculo y como ya pasaba en U-01 con el primer botón.
+///
+/// Los textos son literales que coinciden exactamente con el
+/// diccionario L-13 (es) y con `src/translations.ts` del oráculo
+/// @ 57bf2eb3 (verificados): `zoomLabel` «Escala / Zoom»,
+/// `zoomDesc` «Ajusta el tamaño visual de la aplicación.»,
+/// `zoomReset` «Restablecer», `zoomClose` «Listo». Las etiquetas
+/// de presets y el «125%» central salen de los valores de la
+/// story (presets [100,125,150,175,200], zoom inicial 125).
+namespace zoom
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_SYNE_SEMI: u8 = 18u8
+const FACE_SYNE_BOLD: u8 = 19u8
+
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+// Color final (opaco) de un punto del fondo ambiental a distancia
+// normalizada t del centro de un lavado radial: base #11131A con el
+// lavado encima y el velo negro al 10% del overlay del diálogo sobre
+// todo, pre-mezclado en sRGB (CSS compone en sRGB; Blood, en lineal:
+// ver hallazgo de pila nº 1 del arnés).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = (17.0 * (1.0 - a) + wr * a) * 0.9
+    let g = (19.0 * (1.0 - a) + wg * a) * 0.9
+    let b = (26.0 * (1.0 - a) + wb * a) * 0.9
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+// Un lavado radial como abanico de triángulos con color por vértice
+// (la pila no tiene gradiente radial; el lineal de Style no sirve).
+// Elipse de radios (rx, ry) centrada en (cx, cy); anillos a
+// t = 0, .14, .28, .42, .55 (el degradado CSS muere al 55%).
+fn wash(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32) {
+    // cos/sin de 16 segmentos (cada 22.5°), el 17 cierra el círculo.
+    let cs: Vec<f32> = [1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0, 0.38268, 0.70711, 0.92388, 1.0]
+    let sn: Vec<f32> = [0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    let ink0 = wash_color(0.0, wr, wg, wb, a0)
+    // Abanico central: centro -> anillo 1.
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+    }
+    // Bandas entre anillos.
+    for band in 1..4 {
+        let t_in = ts[band]
+        let t_out = ts[band + 1]
+        let ink_in = wash_color(t_in, wr, wg, wb, a0)
+        let ink_out = wash_color(t_out, wr, wg, wb, a0)
+        for j in 0..16 {
+            let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+            let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+            let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+            let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+            ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+            ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+        }
+    }
+}
+
+// --zen-bg-ambient (tokens.css del oráculo): dos radiales sobre
+// la base. La fuerza efectiva medida en la captura del oráculo es
+// ~0,85× la nominal CSS: 0.06 -> 0.051 y 0.05 -> 0.0425 dejan el
+// barrido a ≤1 nivel del oráculo en todo el lienzo (verificado en
+// U-01; el decorador de Storybook es el mismo).
+// CADA lavado va en su propio canvas: el límite de la pila es de
+// 128 triángulos por llamada y un abanico usa 112.
+fn paint_wash1(mut ctx: ui.canvas.Ctx) {
+    // radial 120% 90% en (85%, -10%), salvia (165,212,139).
+    wash(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.051)
+}
+
+fn paint_wash2(mut ctx: ui.canvas.Ctx) {
+    // radial 110% 85% en (-10%, 105%), menta (133,215,174).
+    wash(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.0425)
+}
+
+// Halo central de la tarjeta: tras el cristal (popover al 80 %
+// con blur de fondo) se transparenta el botón lanzador de la
+// story, centrado en el lienzo: la superficie medida del
+// oráculo sube a (32,34,45) en una mancha suave de ~×190×50
+// centrada en (206, 462) frente al (30,32,42) del resto. Se
+// reproduce con un radial propio dentro de la tarjeta (la
+// pre-mezcla opaca no puede saber qué hay detrás; la mancha se
+// pinta como en U-01 con su halo). Coordenadas del lienzo de la
+// tarjeta (386×274, origen en (13, 321) del lienzo global).
+fn paint_halo(mut ctx: ui.canvas.Ctx) {
+    let cs: Vec<f32> = [1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0, 0.38268, 0.70711, 0.92388, 1.0]
+    let sn: Vec<f32> = [0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0]
+    let cx = 193.0
+    let cy = 141.0
+    let rx = 100.0
+    let ry = 27.0
+    let ink0 = ui.Color.from_rgb(pack(32.0, 34.0, 45.0), 1.0)
+    let ink1 = ui.Color.from_rgb(pack(31.0, 33.0, 44.0), 1.0)
+    let ink2 = ui.Color.from_rgb(pack(30.0, 32.0, 42.0), 1.0)
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j], y: cy + ry * 0.5 * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j + 1], y: cy + ry * 0.5 * sn[j + 1] }
+        ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+    }
+    for j in 0..16 {
+        let p00 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j], y: cy + ry * 0.5 * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j + 1], y: cy + ry * 0.5 * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * cs[j], y: cy + ry * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * cs[j + 1], y: cy + ry * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink1, ink2, ink2, 0u32)
+        ctx.tri(p00, p11, p01, ink1, ink2, ink1, 0u32)
+    }
+}
+
+// --- Primitivas de trazo para los iconos Lucide (la pila solo
+// --- ofrece triángulos en canvas; cada trazo es un quad).
+
+// Segmento de (x1,y1) a (x2,y2) con grosor w centrado.
+fn seg(mut ctx: ui.canvas.Ctx, x1: f32, y1: f32, x2: f32, y2: f32, w: f32, ink: ui.Color) {
+    let dx = x2 - x1
+    let dy = y2 - y1
+    let len = (dx * dx + dy * dy).sqrt()
+    let nx = -dy / len * w * 0.5
+    let ny = dx / len * w * 0.5
+    let a = ui.canvas.Pt { x: x1 + nx, y: y1 + ny }
+    let b = ui.canvas.Pt { x: x2 + nx, y: y2 + ny }
+    let cc = ui.canvas.Pt { x: x2 - nx, y: y2 - ny }
+    let d = ui.canvas.Pt { x: x1 - nx, y: y1 - ny }
+    ctx.tri(a, b, cc, ink, ink, ink, 0u32)
+    ctx.tri(a, cc, d, ink, ink, ink, 0u32)
+}
+
+// Disco de radio r centrado en (cx, cy): abanico de 20 segmentos.
+fn disc(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, r: f32, ink: ui.Color) {
+    let cs: Vec<f32> = [1.0, 0.95106, 0.80902, 0.58779, 0.30902, 0.0, -0.30902, -0.58779, -0.80902, -0.95106, -1.0, -0.95106, -0.80902, -0.58779, -0.30902, 0.0, 0.30902, 0.58779, 0.80902, 0.95106, 1.0]
+    let sn: Vec<f32> = [0.0, 0.30902, 0.58779, 0.80902, 0.95106, 1.0, 0.95106, 0.80902, 0.58779, 0.30902, 0.0, -0.30902, -0.58779, -0.80902, -0.95106, -1.0, -0.95106, -0.80902, -0.58779, -0.30902, 0.0]
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    for j in 0..20 {
+        let a1 = ui.canvas.Pt { x: cx + r * cs[j], y: cy + r * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + r * cs[j + 1], y: cy + r * sn[j + 1] }
+        ctx.tri(center, a1, a2, ink, ink, ink, 0u32)
+    }
+}
+
+// Anillo entre r_in y r_out, de a0 a a1 grados (pantalla: y hacia
+// abajo; 0° = este, 90° = sur), en pasos de 15°.
+fn ring_arc(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, r_out: f32, r_in: f32, a0: f32, a1: f32, ink: ui.Color) {
+    // cos/sin cada 15° para ángulos 0..360.
+    let cs: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let sn: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    // Índices (en pasos de 15°) del rango [a0, a1] recorridos en
+    // sentido creciente de índice módulo 24; el llamante pasa
+    // índices ya resueltos.
+    let i0 = (a0 / 15.0).round().to_i32()
+    let i1 = (a1 / 15.0).round().to_i32()
+    let i = i0
+    while i < i1 {
+        let j0 = (((i % 24) + 24) % 24).to_u64()
+        let j1 = ((((i + 1) % 24) + 24) % 24).to_u64()
+        let o0 = ui.canvas.Pt { x: cx + r_out * cs[j0], y: cy + r_out * sn[j0] }
+        let o1 = ui.canvas.Pt { x: cx + r_out * cs[j1], y: cy + r_out * sn[j1] }
+        let n0 = ui.canvas.Pt { x: cx + r_in * cs[j0], y: cy + r_in * sn[j0] }
+        let n1 = ui.canvas.Pt { x: cx + r_in * cs[j1], y: cy + r_in * sn[j1] }
+        ctx.tri(o0, o1, n1, ink, ink, ink, 0u32)
+        ctx.tri(o0, n1, n0, ink, ink, ink, 0u32)
+        i = i + 1
+    }
+}
+
+// Iconos de cabecera y de la fila final + la estrella del preset
+// 150, en coordenadas del lienzo de la tarjeta (origen (13,321)).
+// Presupuesto: ~92 triángulos (límite 128 por canvas).
+fn paint_icons_a(mut ctx: ui.canvas.Ctx) {
+    let ink_icon = ui.Color.from_rgb(0xC4EEB2, 1.0)
+    let ink_fg = ui.Color.from_rgb(0xEDF2E9, 1.0)
+    let ink_star = ui.Color.from_rgb(0xFFB86A, 1.0)
+    // ZoomIn (Lucide, caja 22px en (40,349) abs; escala 22/24):
+    // círculo r7 trazo 2, asa a (21,21), más interior.
+    ring_arc(mut ctx, 37.5, 39.2, 8.3, 6.5, 0.0, 360.0, ink_icon)
+    seg(mut ctx, 43.5, 45.0, 46.6, 48.1, 2.2, ink_icon)
+    seg(mut ctx, 33.9, 39.2, 41.1, 39.2, 1.6, ink_icon)
+    seg(mut ctx, 37.5, 35.6, 37.5, 42.8, 1.6, ink_icon)
+    // RotateCcw (Lucide, caja 16px en (74,552) abs; escala 16/24):
+    // arco r9 trazo ~1.3 casi cerrado (de 180° a 225° pasando por
+    // el sur, el este y el norte), línea al (3,8) y punta en (3,3).
+    ring_arc(mut ctx, 69.0, 239.0, 5.5, 4.4, 225.0, 540.0, ink_fg)
+    seg(mut ctx, 63.5, 239.0, 63.5, 237.1, 1.1, ink_fg)
+    seg(mut ctx, 63.5, 234.0, 63.5, 237.1, 1.1, ink_fg)
+    seg(mut ctx, 63.5, 234.0, 66.6, 234.0, 1.1, ink_fg)
+    // Estrella ★ del preset 150 (centro (220.5,517) abs):
+    // 5 puntas, 8×6 px medidos en el oráculo.
+    let cx = 207.5
+    let cy = 197.2
+    // Vértices alternos exterior/interior cada 36°.
+    let vx: Vec<f32> = [0.0, 1.43, 4.62, 2.32, 2.87, 0.0, -2.87, -2.32, -4.62, -1.43, 0.0]
+    let vy: Vec<f32> = [-4.0, -1.61, -1.24, 0.62, 3.24, 2.0, 3.24, 0.62, -1.24, -1.61, -4.0]
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    for j in 0..10 {
+        let a1 = ui.canvas.Pt { x: cx + vx[j], y: cy + vy[j] }
+        let a2 = ui.canvas.Pt { x: cx + vx[j + 1], y: cy + vy[j + 1] }
+        ctx.tri(center, a1, a2, ink_star, ink_star, ink_star, 0u32)
+    }
+}
+
+// Controles del slider en coordenadas del lienzo de la tarjeta:
+// pista y rango, thumb, y los signos − / + (los cuerpos de los
+// botones son cajas del árbol; los glifos van en canvas).
+fn paint_icons_b(mut ctx: ui.canvas.Ctx) {
+    let ink_fg = ui.Color.from_rgb(0xEDF2E9, 1.0)
+    let ink_green = ui.Color.from_rgb(0xA5D48B, 1.0)
+    let ink_track = ui.Color.from_rgb(0x1E1F27, 1.0)
+    let ink_white = ui.Color.from_rgb(0xFFFFFF, 1.0)
+    // Pista: y abs 475.7..478.9 -> rel 154.7..157.9; extremos
+    // medidos por Neon en el oráculo: abs 72..338 -> rel 59..325
+    // (los discos de extremo centran su radio dentro).
+    let y0 = 155.0
+    let y1 = 158.0
+    let tl = ui.canvas.Pt { x: 60.6, y: y0 }
+    let tr = ui.canvas.Pt { x: 147.0, y: y0 }
+    let br = ui.canvas.Pt { x: 147.0, y: y1 }
+    let bl = ui.canvas.Pt { x: 60.6, y: y1 }
+    ctx.tri(tl, tr, br, ink_green, ink_green, ink_green, 0u32)
+    ctx.tri(tl, br, bl, ink_green, ink_green, ink_green, 0u32)
+    disc(mut ctx, 60.6, 156.5, 1.5, ink_green)
+    let tl2 = ui.canvas.Pt { x: 147.0, y: y0 }
+    let tr2 = ui.canvas.Pt { x: 323.4, y: y0 }
+    let br2 = ui.canvas.Pt { x: 323.4, y: y1 }
+    let bl2 = ui.canvas.Pt { x: 147.0, y: y1 }
+    ctx.tri(tl2, tr2, br2, ink_track, ink_track, ink_track, 0u32)
+    ctx.tri(tl2, br2, bl2, ink_track, ink_track, ink_track, 0u32)
+    disc(mut ctx, 323.4, 156.5, 1.5, ink_track)
+    // Thumb: círculo blanco Ø ~8 con borde --ring de ~1px.
+    // Centro abs (160, 477.5) -> rel (147, 156.5).
+    disc(mut ctx, 147.0, 156.6, 5.0, ink_green)
+    disc(mut ctx, 147.0, 156.2, 3.6, ink_white)
+    disc(mut ctx, 147.0, 157.0, 3.6, ink_white)
+    // Signo − : caja 20px centrada en abs (47.5, 477.5).
+    seg(mut ctx, 31.0, 156.5, 39.0, 156.5, 1.8, ink_fg)
+    // Signo + : glifo compacto de 9×9 (medido en el oráculo),
+    // centrado en abs (363.5, 477.5), trazo ~2.
+    seg(mut ctx, 347.0, 157.0, 355.0, 157.0, 1.0, ink_fg)
+    seg(mut ctx, 351.0, 153.0, 351.0, 161.0, 1.0, ink_fg)
+}
+
+fn draw(_s: State, mut v: ui.View<Msg>) {
+    // Fondo: base ambiental ya velada (15,17,23), medida en la
+    // captura del oráculo; los lavados van en el canvas encima.
+    let ambient = v.style(ui.Style { bg: .Some(c(0x0F1117, 1.0)) })
+    // Tarjeta: el oráculo pinta DOS filas perimetrales (un filete
+    // exterior claro ~(30,32,38) y el borde (27,29,39)) sobre el
+    // relleno popover@80% pre-mezclado (30,32,42). Se replica con
+    // una caja exterior de filete y la tarjeta dentro, a 1px.
+    // CALIBRACIÓN DE RADIOS DE LA PILA (medida en U-01 por
+    // perfiles de esquina): el radio pintado es ~0,72× el nominal.
+    let rim = v.style(ui.Style {
+        bg: .Some(c(0x24272B, 1.0)),
+        radius: 38.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card = v.style(ui.Style {
+        bg: .Some(c(0x1E202A, 1.0)),
+        radius: 37.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x1D1F29, 1.0)),
+    })
+    // Baldosa del icono: primary-container (34,68,52), rounded-xl
+    // del tema (×1.4 = 18.5px pintados -> nominal 25).
+    let tile = v.style(ui.Style {
+        bg: .Some(c(0x224434, 1.0)),
+        radius: 25.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // La rasterización de texto de la pila dibuja los glifos
+    // ~5-7 % más anchos que Chromium al mismo tamaño nominal
+    // (hallazgo de pila nº 4): los tamaños se calibran a la baja
+    // para igualar el ancho medido del oráculo, aceptando su
+    // altura resultante (procedimiento de U-01).
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_SEMI, explicit_face: true, size_pt: 15.3, line_height: 15.0, align: ui.TextAlign.Left },
+    })
+    let desc_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.2, line_height: 15.0, align: ui.TextAlign.Left },
+    })
+    let value_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 30.0, align: ui.TextAlign.Center },
+    })
+    let value_box = v.style(ui.Style {
+        bg: .Some(c(0x1D1F29, 1.0)),
+        radius: 25.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x33343D, 1.0)),
+    })
+    // Botones outline sobre la tarjeta: relleno input/30
+    // pre-mezclado (36,38,47) y borde --input atenuado por el
+    // antialias fraccionario del oráculo a (42,43,51) efectivos.
+    let btn_outline = v.style(ui.Style {
+        bg: .Some(c(0x24262F, 1.0)),
+        radius: 10.5,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x32333C, 1.0)),
+    })
+    // El botón con foco: su borde va en --ring (los píxeles
+    // efectivos del oráculo oscilan (85..165) por el antialias;
+    // en U-01 el nominal (155,200,131) dejó el borde en rango) y
+    // el anillo exterior de 3px en ring/50 pre-mezclado
+    // (97,121,91) vive en una celda de cuerpo+6 que desborda sin
+    // tocar el layout, como en U-01.
+    let ring = v.style(ui.Style {
+        radius: 12.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 3.0,
+        border: .Some(c(0x61795B, 1.0)),
+    })
+    let btn_focus = v.style(ui.Style {
+        bg: .Some(c(0x24262F, 1.0)),
+        radius: 10.5,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0xA5D48B, 1.0)),
+    })
+    let preset_off = v.style(ui.Style {
+        bg: .Some(c(0x24262F, 1.0)),
+        radius: 6.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x32333C, 1.0)),
+    })
+    let preset_on = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 5.5,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0xA5D48B, 1.0)),
+    })
+    let btn_green = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 8.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0xA5D48B, 1.0)),
+    })
+    let btn_bottom = v.style(ui.Style {
+        bg: .Some(c(0x24262F, 1.0)),
+        radius: 8.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x32333C, 1.0)),
+    })
+    let lbl_light = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 10.2, align: ui.TextAlign.Center },
+    })
+    let lbl_dark = v.style(ui.Style {
+        color: .Some(c(0x123802, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 10.2, align: ui.TextAlign.Center },
+    })
+    let lbl_listo = v.style(ui.Style {
+        color: .Some(c(0x123802, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 11.2, align: ui.TextAlign.Center },
+    })
+
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1", ui.Size { w: W, h: H }, paint_wash1)
+        v.canvas_static("wash2", ui.Size { w: W, h: H }, paint_wash2)
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.stack("cardwrap", ui.Box { w: .Fixed(388.0), h: .Fixed(276.0) }) { mut v =>
+                v.col("rim", ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+                v.col("card-inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                    v.col("card", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
+                        v.stack("cardstack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                            v.canvas_static("halo", ui.Size { w: 386.0, h: 274.0 }, paint_halo)
+                            v.stack("controls", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                                v.row("minus-row", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 17.0, top: 139.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                    v.stack("minus-cell", ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }) { mut v =>
+                                        v.col("ring", ui.Box { w: .Fill, h: .Fill, style: ring }) { _v => }
+                                        v.col("btn-minus-pad", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 3.0, top: 3.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                            v.col("btn-minus", ui.Box { w: .Fixed(29.7), h: .Fixed(29.7), style: btn_focus }) { _v => }
+                                        }
+                                    }
+                                }
+                                v.row("plus-row", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 336.0, top: 142.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                    v.col("btn-plus", ui.Box { w: .Fixed(29.7), h: .Fixed(29.7), style: btn_outline }) { _v => }
+                                }
+                            }
+                            v.col("content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 20.0, top: 21.0, right: 20.0, bottom: 0.0, specified: true } }) { mut v =>
+                                // Cabecera: baldosa 36×36 y textos.
+                                v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 11.7, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                    v.col("tile-wrap", ui.Box { w: .Fixed(36.3), h: .Fill, pad: ui.Insets { left: 0.0, top: 1.5, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                        v.col("tile", ui.Box { w: .Fixed(36.3), h: .Fixed(36.0), style: tile }) { _v => }
+                                    }
+                                    v.col("head-texts", ui.Box { w: .Fill }) { mut v =>
+                                        v.text_box("title", "Escala / Zoom", .Fill, .Fixed(19.5), title_st)
+                                        v.col("desc-gap", ui.Box { w: .Fill, h: .Fixed(7.0) }) { _v => }
+                                        v.text_box("desc", "Ajusta el tamaño visual de la aplicación.", .Fill, .Fixed(14.0), desc_st)
+                                    }
+                                }
+                                v.col("gap1", ui.Box { w: .Fill, h: .Fixed(13.0) }) { _v => }
+                                // Caja del valor: 346×55. El «125%»
+                                // va por caracteres con gap negativo:
+                                // replica el tracking-tight (−0.025em)
+                                // del oráculo, que la pila no expone.
+                                v.col("valuebox", ui.Box { w: .Fill, h: .Fixed(55.0), style: value_box, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 2.0, specified: true } }) { mut v =>
+                                    v.row("value-row", ui.Box { w: .Fill, h: .Fill, gap: -3.4, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                                        v.text("v1", "1", value_st)
+                                        v.text("v2", "2", value_st)
+                                        v.text("v3", "5", value_st)
+                                        v.text("v4", "%", value_st)
+                                    }
+                                }
+                                v.col("gap2", ui.Box { w: .Fill, h: .Fixed(10.0) }) { _v => }
+                                // Fila del slider: solo el hueco en
+                                // el flujo; los cuerpos − / + y el
+                                // anillo viven en la capa «controls»
+                                // (el anillo desborda 2px a la
+                                // izquierda del contenido, como el
+                                // box-shadow CSS); la pista y el
+                                // thumb van en el canvas icons-b.
+                                v.col("sliderrow", ui.Box { w: .Fill, h: .Fixed(36.0) }) { _v => }
+                                v.col("gap3", ui.Box { w: .Fill, h: .Fixed(10.0) }) { _v => }
+                                // Presets: 5 botones de 64×24 aprox.
+                                v.row("presets", ui.Box { w: .Fill, h: .Fixed(23.0), gap: 5.5, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                                    v.col("p100", ui.Box { w: .Fixed(65.5), h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, style: preset_off }) { mut v =>
+                                        v.text("t100", "100%", lbl_light)
+                                    }
+                                    // El relleno verde del chip activo
+                                    // pinta en el oráculo rehundido 1px
+                                    // arriba/abajo y 1px a la derecha
+                                    // respecto a su caja: se replica
+                                    // con una pila y el relleno inset.
+                                    v.stack("p125", ui.Box { w: .Fixed(64.0), h: .Fill }) { mut v =>
+                                        v.col("p125-pad", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 1.0, right: 1.0, bottom: 1.0, specified: true } }) { mut v =>
+                                            v.col("p125-fill", ui.Box { w: .Fill, h: .Fill, style: preset_on }) { _v => }
+                                        }
+                                        v.col("p125-txt", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                                            v.text("t125", "125%", lbl_dark)
+                                        }
+                                    }
+                                    v.col("p150", ui.Box { w: .Fixed(65.0), h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, style: preset_off, pad: ui.Insets { left: 0.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true } }) { mut v =>
+                                        v.text("t150", "150%", lbl_light)
+                                    }
+                                    v.col("p175", ui.Box { w: .Fixed(65.0), h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, style: preset_off }) { mut v =>
+                                        v.text("t175", "175%", lbl_light)
+                                    }
+                                    v.col("p200", ui.Box { w: .Fixed(65.0), h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, style: preset_off }) { mut v =>
+                                        v.text("t200", "200%", lbl_light)
+                                    }
+                                }
+                                v.col("gap4", ui.Box { w: .Fill, h: .Fixed(17.0) }) { _v => }
+                                // Fila final: Restablecer / Listo.
+                                v.row("bottom", ui.Box { w: .Fill, h: .Fixed(29.0), gap: 11.0 }) { mut v =>
+                                    v.col("btn-reset", ui.Box { w: .Fixed(168.0), h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, style: btn_bottom }) { mut v =>
+                                        v.col("reset-lbl", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 58.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true }, justify: ui.Justify.Center }) { mut v =>
+                                            v.text_box("t-reset", "Restablecer", .Fixed(71.0), .Fixed(14.5), v.style(ui.Style {
+                                                color: .Some(c(0xEDF2E9, 1.0)),
+                                                font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 11.2, line_height: 16.0, align: ui.TextAlign.Center },
+                                            }))
+                                        }
+                                    }
+                                    // Igual que el chip activo: el
+                                    // relleno verde de «Listo» pinta
+                                    // rehundido 1px arriba/abajo.
+                                    v.stack("btn-listo", ui.Box { w: .Fixed(167.0), h: .Fill }) { mut v =>
+                                        v.col("listo-pad", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 1.0, specified: true } }) { mut v =>
+                                            v.col("listo-fill", ui.Box { w: .Fill, h: .Fill, style: btn_green }) { _v => }
+                                        }
+                                        v.col("listo-txt", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                                            v.text_box("t-listo", "Listo", .Fixed(60.0), .Fixed(14.5), lbl_listo)
+                                        }
+                                    }
+                                }
+                            }
+                            // Los iconos van ENCIMA del árbol de
+                            // cajas: sus trazos caen sobre la
+                            // baldosa y los cuerpos de botón ya
+                            // pintados (si el canvas va antes, el
+                            // relleno opaco de las cajas los tapa).
+                            v.canvas_static("icons-b", ui.Size { w: 386.0, h: 274.0 }, paint_icons_b)
+                            v.canvas_static("icons-a", ui.Size { w: 386.0, h: 274.0 }, paint_icons_a)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        // El lienzo de la puerta es 412×915 px a escala 1: el modo
+        // Headless arranca a escala 2 por defecto y hay que pedir
+        // BackingScale.Scale1x al abrir (1 pt = 1 px).
+        let sh = ui.Window.open(W, H, "zoom", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+        if !sh.is_open() {
+            return 2
+        }
+        // Las mismas tipografías empaquetadas del oráculo, resueltas por
+        // fontconfig desde ~/.fonts/zen (woff2 de src/assets/fonts).
+        let _ = sh.font(FACE_INTER, "Inter", 4u8)
+        let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+        let _ = sh.font(FACE_SYNE_SEMI, "Syne", 6u8)
+        let _ = sh.font(FACE_SYNE_BOLD, "Syne", 7u8)
+        let w = ui.Scene.open<Msg>(64u64, W, H)
+        w.prefer(.Instant)
+        let s = State {}
+        let kind = w.step_host_with(s, mut sh, draw)
+        let _ = sh.present_offscreen(mut w, kind, true)
+        if sh.screenshot("pantallas-modales-zoom--abierto.png") {
+            0
+        } else {
+            3
+        }
+    }
+}

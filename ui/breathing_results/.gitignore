@@ -1,2 +1,3 @@
 breathing_results
 *.png
+!emoji-*.png

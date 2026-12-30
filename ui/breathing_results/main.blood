@@ -811,11 +811,11 @@ pub fn main() -> u8 {
             // Activos emoji: PNG de los glifos Noto Color Emoji
             // extraídos de la fuente de la VM, versionados junto
             // al paquete. El CWD de captura es captures/blood.
-            let b1: Vec<u8> = try { std.sys.Fs.read("../../repo-u07/ui/breathing_results/emoji-sparkles.png")? } catch { std.sys.IoError { .. } => [] }
-            let b2: Vec<u8> = try { std.sys.Fs.read("../../repo-u07/ui/breathing_results/emoji-cloud.png")? } catch { std.sys.IoError { .. } => [] }
-            let b3: Vec<u8> = try { std.sys.Fs.read("../../repo-u07/ui/breathing_results/emoji-lotus.png")? } catch { std.sys.IoError { .. } => [] }
-            let b4: Vec<u8> = try { std.sys.Fs.read("../../repo-u07/ui/breathing_results/emoji-fire.png")? } catch { std.sys.IoError { .. } => [] }
-            let b5: Vec<u8> = try { std.sys.Fs.read("../../repo-u07/ui/breathing_results/emoji-bolt.png")? } catch { std.sys.IoError { .. } => [] }
+            let b1: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/breathing_results/emoji-sparkles.png")? } catch { std.sys.IoError { .. } => [] }
+            let b2: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/breathing_results/emoji-cloud.png")? } catch { std.sys.IoError { .. } => [] }
+            let b3: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/breathing_results/emoji-lotus.png")? } catch { std.sys.IoError { .. } => [] }
+            let b4: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/breathing_results/emoji-fire.png")? } catch { std.sys.IoError { .. } => [] }
+            let b5: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/breathing_results/emoji-bolt.png")? } catch { std.sys.IoError { .. } => [] }
             if b1.len() == 0u64 || b2.len() == 0u64 || b3.len() == 0u64 || b4.len() == 0u64 || b5.len() == 0u64 {
                 return 10
             }

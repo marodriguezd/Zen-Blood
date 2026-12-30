@@ -5,10 +5,12 @@
 /// fachada de L-04. Defaults como datos, load/save contra el
 /// backend inyectado, SPEED_SETTINGS y HYDRO_PRESETS,
 /// getConfigTimings, las dos estimaciones de sesión y
-/// normalizeLanguage (de translations.ts: la pieza de i18n
-/// L-13 lo reutilizará; se porta aquí porque los dos loaders
-/// dependen de él y su semántica queda fijada por dorados
-/// propios en esta pieza).
+/// normalizeLanguage (de translations.ts: se portó aquí
+/// porque los dos loaders dependen de él y su semántica
+/// quedó fijada por dorados propios en esta pieza; desde
+/// L-13 vive en src/i18n.blood, su hogar, sin cambiar el
+/// cuerpo — la batería de esta pieza es testigo del
+/// traslado).
 ///
 /// LA REPRESENTACIÓN: la config es un Json (el objeto que el
 /// loader construye, con sus campos en el orden del literal
@@ -242,29 +244,12 @@ priv fn cfg_js_add(a: Option<Json>, b: Option<Json>) -> Json {
 }
 
 // ---------------------------------------------------------------------
-// normalizeLanguage (translations.ts del oráculo; la pieza
-// de i18n L-13 lo reutilizará desde aquí)
+// normalizeLanguage vive desde L-13 en src/i18n.blood (es
+// función de translations.ts; L-10 lo tomó prestado aquí y
+// L-13 lo devolvió a su hogar sin cambiar el cuerpo). Los
+// loaders de abajo lo llaman igual: el paquete es un
+// espacio de nombres plano.
 // ---------------------------------------------------------------------
-
-/// El idioma si está en el dominio soportado (es, en, fr,
-/// de, it, zh — el SUPPORTED_LANGUAGES del oráculo, con su
-/// comparación exacta: «ES» y «es-ES» no están) y 'en' para
-/// todo lo demás: otro idioma, la cadena vacía, null, un
-/// número, lo que sea que no sea una cadena del dominio. El
-/// 'es' de los loaders NO sale de aquí: sale de su rama
-/// falsy (ver la cabecera).
-pub fn normalize_language(v: Json) -> str {
-    match v {
-        Json.Str(s) => {
-            if s == "es" || s == "en" || s == "fr" || s == "de" || s == "it" || s == "zh" {
-                s.clone()
-            } else {
-                "en"
-            }
-        }
-        _ => "en"
-    }
-}
 
 // El idioma compuesto de los dos loaders: raw.language ||
 // zen_language, normalizado si el combinado es truthy y

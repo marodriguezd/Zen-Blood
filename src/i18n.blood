@@ -1,0 +1,475 @@
+/// i18n (pieza L-13): src/translations.ts del oráculo — el
+/// diccionario HUB_TRANSLATIONS como datos, la lista cerrada
+/// SUPPORTED_LANGUAGES, normalizeLanguage, la fusión
+/// initAllTranslations y el lookup getActiveTranslation en
+/// composición sobre la fachada de L-04.
+///
+/// EL FICHERO DEL ORÁCULO, MAPEADO (2075 líneas): un solo
+/// diccionario, HUB_TRANSLATIONS, con 6 idiomas (es, en, fr,
+/// de, it, zh) y 326 claves por idioma — 1956 entradas,
+/// verificado contando sobre el módulo real: el conjunto de
+/// claves es IDÉNTICO en los seis idiomas (ninguna clave
+/// falta en ninguno), todos los valores son cadenas no
+/// vacías, y el ORDEN de claves por idioma es dato (fr, de,
+/// it y zh no enumeran en el mismo orden que es). Fuera del
+/// diccionario: SUPPORTED_LANGUAGES (['es','en','fr','de',
+/// 'it','zh'], en ese orden), normalizeLanguage,
+/// initAllTranslations y getActiveTranslation. No hay más
+/// superficie: ni nombres de idioma, ni RTL, ni plurales.
+///
+/// EL DATO: el diccionario vive como texto JSON compacto en
+/// src/i18n_data.blood (HUB_TRANSLATIONS_JSON, generado por
+/// harness/gen_i18n_data.mjs desde el dorado — extracción
+/// mecánica del módulo real, nunca transcripción a mano) y
+/// hub_translations() lo analiza con el parser de L-01. La
+/// batería afirma el texto byte a byte contra el dorado y
+/// recorre las 1956 entradas una a una por hub_translation.
+///
+/// normalizeLanguage VIVE AQUÍ desde esta pieza: es función
+/// de translations.ts y L-10 lo tomó prestado en
+/// configs.blood porque los loaders dependen de él; se mueve
+/// a su hogar sin cambiar el cuerpo, y la puerta de L-10
+/// (que lo ejercita por los loaders) es testigo del traslado.
+///
+/// LA FRONTERA: window. initAllTranslations lee y escribe
+/// los globales window.translations / bubbleTranslations /
+/// hydroTranslations — en el porte la fusión es la función
+/// pura init_all_translations(current, bubble, hydro) y la
+/// asignación al global es de la cáscara. getActive-
+/// Translation recibe el window.translations vigente como
+/// Option<Json>: .None modela «no hay window» (el
+/// `typeof window === 'undefined'` del oráculo, que devuelve
+/// el default SIN tocar el almacén) y .Some(v) una ventana
+/// con ese translations (Json.Null = ventana sin
+/// translations asignado). Los diccionarios de las sub-apps
+/// (bubble/hydro) ya no los instala nada en la app actual:
+/// son globales legados que la fusión sigue aceptando.
+///
+/// LA INTERPOLACIÓN NO VIVE AQUÍ: los valores llevan
+/// marcadores ({day} ×12, {seconds} ×48, {total} ×18,
+/// {count} ×12, {current} ×12, {round} ×6, {time} ×6,
+/// {n} ×6 en todo el diccionario) y quien los sustituye es
+/// el llamante, con String.replace sobre el valor devuelto
+/// (una sola ocurrencia por marcador; el helper tr de los
+/// text.ts de módulo es otra pieza). Los dorados fijan los
+/// valores con el marcador intacto.
+///
+/// DESVIACIONES DECLARADAS (fijadas en el corpus con sus
+/// portOps; las cuatro son la misma frontera: el acceso del
+/// oráculo es acceso a propiedades de JS y el del porte es
+/// a propiedades propias de un Json):
+/// - Prototipo: sobre un diccionario sin la clave,
+///   'toString'/'constructor' resuelven en el oráculo por la
+///   cadena de prototipos a funciones truthy y
+///   getActiveTranslation las DEVUELVE (el dorado lo
+///   registra como {other:function}); el porte cae al
+///   siguiente peldaño. La resolución puede ocurrir en
+///   CUALQUIER peldaño de la cadena — el diccionario de
+///   ventana, el del hub en el idioma activo y el del hub
+///   en español — y también en el acceso crudo
+///   hub_translation: sin ventana instalada, una clave
+///   'toString' resuelve por HUB_TRANSLATIONS.es, y
+///   '__proto__' resuelve a un objeto ({other:object});
+///   ningún peldaño del hub es un refugio frente a la
+///   familia, y el porte accede solo a propiedades propias
+///   en todos ellos, cayendo en última instancia al
+///   default. Las 326 claves reales son [a-zA-Z0-9_] y
+///   nunca colisionan con la familia.
+/// - Índices sobre cadena: si un diccionario-idioma es una
+///   cadena, el oráculo la indexa POR UNIDAD DE CÓDIGO
+///   UTF-16 ('0' -> su primera unidad — con un carácter
+///   astral al frente, el sustituto alto suelto, no el
+///   carácter —, 'length' -> su longitud en unidades,
+///   truthy ambos); el porte trata todo nivel que no es
+///   objeto como ausente.
+/// - Valor no-cadena: la cadena de suplentes del oráculo es
+///   un || sobre el valor crudo — un número truthy guardado
+///   en un diccionario se devuelve tal cual, contra el tipo
+///   declarado —; el porte solo acepta en cada peldaño una
+///   cadena no vacía (los diccionarios son
+///   Record<string, string> por contrato) y un valor vacío
+///   "" TAMPOCO cuenta en ninguno de los dos motores: el ||
+///   lo salta igual.
+/// - Spread de cadena en la fusión: al extender una cadena
+///   sobre el objeto destino, JS copia sus propiedades
+///   índice, que son por UNIDAD DE CÓDIGO UTF-16 — un
+///   carácter astral entra como dos campos con los
+///   sustitutos solitarios por valor —; el porte extiende
+///   por puntos de código (un campo por carácter). Ambas
+///   coinciden si y solo si la cadena es BMP pura; con
+///   contenido astral difieren el conteo de claves y los
+///   valores del fusionado, y los sustitutos solitarios
+///   del oráculo son irrepresentables en un str UTF-8 (la
+///   familia de L-01): la paridad total es imposible y el
+///   porte no la persigue.
+/// Y la heredada de L-01, que aquí se hace observable una
+/// vez más: json_get devuelve la PRIMERA aparición de una
+/// clave repetida y el acceso de JS daría la última; el
+/// idioma de la config de burbuja se lee con json_get sobre
+/// el texto analizado por L-01.
+namespace zenblood
+
+// ---------------------------------------------------------------------
+// La lista cerrada de idiomas y normalizeLanguage
+// ---------------------------------------------------------------------
+
+/// SUPPORTED_LANGUAGES del oráculo, en su orden: el conjunto
+/// cerrado ES, EN, FR, DE, IT y ZH simplificado.
+pub fn supported_languages() -> Vec<str> {
+    ["es", "en", "fr", "de", "it", "zh"]
+}
+
+/// El idioma si está en el dominio soportado (es, en, fr,
+/// de, it, zh — el SUPPORTED_LANGUAGES del oráculo, con su
+/// comparación exacta: «ES» y «es-ES» no están) y 'en' para
+/// todo lo demás: otro idioma, la cadena vacía, null, un
+/// número, lo que sea que no sea una cadena del dominio. El
+/// 'es' de los loaders NO sale de aquí: sale de su rama
+/// falsy (ver la cabecera).
+pub fn normalize_language(v: Json) -> str {
+    match v {
+        Json.Str(s) => {
+            if s == "es" || s == "en" || s == "fr" || s == "de" || s == "it" || s == "zh" {
+                s.clone()
+            } else {
+                "en"
+            }
+        }
+        _ => "en"
+    }
+}
+
+// ---------------------------------------------------------------------
+// El diccionario como datos
+// ---------------------------------------------------------------------
+
+/// HUB_TRANSLATIONS analizado: el texto de
+/// src/i18n_data.blood por el parser de L-01. El .None es
+/// imposible con el dato generado (la batería lo afirma
+/// byte a byte); si llegara, el diccionario vacío es el
+/// suelo que no rompe a los consumidores.
+pub fn hub_translations() -> Json {
+    match json_parse(HUB_TRANSLATIONS_JSON) {
+        .Some(v) => v
+        .None => Json.Obj([])
+    }
+}
+
+/// El acceso crudo al hub: HUB_TRANSLATIONS[lang][key] con
+/// idioma y clave exactos (sin normalizar: 'ES' no
+/// encuentra nada), solo propiedades propias, y el valor
+/// tal cual si es una cadena — incluida una cadena vacía,
+/// que el acceso crudo de JS también devolvería; la cadena
+/// de suplentes con su || es asunto de
+/// get_active_translation, no de este acceso.
+pub fn hub_translation(lang: str, key: str) -> Option<str> {
+    match json_get(hub_translations(), lang) {
+        .Some(dict) => {
+            match json_get(dict, key) {
+                .Some(Json.Str(s)) => .Some(s.clone())
+                _ => .None
+            }
+        }
+        .None => .None
+    }
+}
+
+// ---------------------------------------------------------------------
+// initAllTranslations: la fusión de diccionarios
+// ---------------------------------------------------------------------
+
+/// ¿Es la clave un índice de array de JS (la forma canónica
+/// de un entero entre 0 y 2^32 - 2: «0» o dígitos sin cero a
+/// la izquierda)? Esas claves se enumeran en un objeto de JS
+/// antes que las demás y en orden numérico, se inserten
+/// cuando se inserten.
+priv fn i18n_array_index(key: str) -> Option<u64> {
+    if key.is_empty() || key.len() > 10 { return .None }
+    let b = std.bytes.of_str(key)
+    let i: u64 = 0
+    let n: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c < '0' || c > '9' { return .None }
+        if i == 0 && c == '0' && b.len() > 1 { return .None }
+        n = n * 10 + (c - '0').to_u64()
+        i += 1
+    }
+    if n > 4294967294 { return .None }
+    .Some(n)
+}
+
+/// La asignación de una propiedad de JS al construir un
+/// objeto: una clave ya presente conserva su posición y
+/// cambia el valor; una nueva va al final. Es la semántica
+/// del spread sobre el objeto destino (el patrón funcional
+/// de store_fields_set_ordered de L-07: entra la lista y
+/// sale la lista nueva).
+priv fn i18n_set_field(fields: Vec<JsonField>, key: str, value: Json) -> Vec<JsonField> {
+    let out: Vec<JsonField> = Vec.new()
+    let done = false
+    for f in fields {
+        if !done && f.key == key {
+            out.push(JsonField { key: key.clone(), value: value.clone() })
+            done = true
+        } else {
+            out.push(f.clone())
+        }
+    }
+    if !done {
+        out.push(JsonField { key: key.clone(), value: value.clone() })
+    }
+    out
+}
+
+/// Un code point como cadena (la codificación UTF-8 de
+/// json.blood, espejada). Es la semántica DEL PORTE: el
+/// spread de una cadena en JS produce una entrada por
+/// unidad de código UTF-16, no por code point — la
+/// divergencia con contenido astral es la cuarta
+/// desviación declarada de la cabecera.
+priv fn i18n_char_str(cp: u32) -> str {
+    let bytes = std.bytes.Bytes.new()
+    if cp < 0x80 {
+        bytes.push_byte(cp.to_u8())
+    } else if cp < 0x800 {
+        bytes.push_byte((0xC0 + (cp >> 6)).to_u8())
+        bytes.push_byte((0x80 + (cp & 0x3F)).to_u8())
+    } else if cp < 0x10000 {
+        bytes.push_byte((0xE0 + (cp >> 12)).to_u8())
+        bytes.push_byte((0x80 + ((cp >> 6) & 0x3F)).to_u8())
+        bytes.push_byte((0x80 + (cp & 0x3F)).to_u8())
+    } else {
+        bytes.push_byte((0xF0 + ((cp >> 18) & 0x07)).to_u8())
+        bytes.push_byte((0x80 + ((cp >> 12) & 0x3F)).to_u8())
+        bytes.push_byte((0x80 + ((cp >> 6) & 0x3F)).to_u8())
+        bytes.push_byte((0x80 + (cp & 0x3F)).to_u8())
+    }
+    match try bytes.to_str() {
+        .Ok(s) => s
+        .Err(_) => ""
+    }
+}
+
+/// El índice entero como clave («0», «1», ...).
+priv fn i18n_index_key(i: u64) -> str {
+    let s = ""
+    std.text.push_u64(mut s, i)
+    s
+}
+
+/// Vuelca el spread de un valor sobre los campos: un
+/// objeto aporta sus campos en orden; un array, sus
+/// elementos por índice; una cadena, un campo por code
+/// point con su índice (el porte; JS copia los índices
+/// por unidad UTF-16 — la cuarta desviación de la
+/// cabecera); null, un número o un booleano no aportan
+/// nada (el {...null} y el {...5} de JS son {}).
+priv fn i18n_spread(move fields: Vec<JsonField>, v: Json) -> Vec<JsonField> {
+    let out = fields
+    match v {
+        Json.Obj(fs) => {
+            for f in fs {
+                out = i18n_set_field(out, f.key, f.value)
+            }
+        }
+        Json.Arr(items) => {
+            let i: u64 = 0
+            for item in items {
+                out = i18n_set_field(out, i18n_index_key(i), item)
+                i += 1
+            }
+        }
+        Json.Str(s) => {
+            let i: u64 = 0
+            for c in s.chars() {
+                out = i18n_set_field(out, i18n_index_key(i), Json.Str(i18n_char_str(c)))
+                i += 1
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// El spread del diccionario de un idioma de un global:
+/// el valor de dict[lang] si está, y nada si falta.
+priv fn i18n_spread_lang(move fields: Vec<JsonField>, dict: Json, lang: str) -> Vec<JsonField> {
+    match json_get(dict, lang) {
+        .Some(v) => i18n_spread(move fields, v)
+        .None => fields
+    }
+}
+
+/// El orden de enumeración de un objeto de JS ya
+/// construido: las claves índice primero, en orden
+/// numérico, y las demás en su orden de inserción. Se
+/// aplica al diccionario fusionado de cada idioma, que es
+/// donde la enumeración se hace observable (Object.keys,
+/// el stringify de la cáscara).
+priv fn i18n_js_key_order(fields: Vec<JsonField>) -> Vec<JsonField> {
+    let idx: Vec<JsonField> = Vec.new()
+    let out: Vec<JsonField> = Vec.new()
+    for f in fields {
+        match i18n_array_index(f.key) {
+            .Some(_) => idx.push(f.clone())
+            .None => out.push(f.clone())
+        }
+    }
+    // Las claves índice son únicas en el objeto (la
+    // asignación las deduplica), así que la ordenación no
+    // necesita estabilidad: cada valor numérico aparece
+    // una sola vez.
+    idx.sort_by { x, y => (i18n_array_index(x.key) ?? 0).cmp(i18n_array_index(y.key) ?? 0) }
+    let sorted: Vec<JsonField> = Vec.new()
+    for f in idx {
+        sorted.push(f.clone())
+    }
+    for f in out {
+        sorted.push(f.clone())
+    }
+    sorted
+}
+
+/// initAllTranslations del oráculo como función pura: por
+/// cada idioma del conjunto cerrado, el fusionado es
+/// {...bubble[lang], ...hydro[lang], ...current[lang],
+/// ...(HUB[lang] || HUB.es)} — el hub se extiende el ÚLTIMO
+/// y por tanto gana sobre los tres globales, y un idioma
+/// que ningún global trae sale entero del hub. Los idiomas
+/// fuera del conjunto que los globales traigan se caen: el
+/// fusionado tiene exactamente las seis claves, en el
+/// orden de SUPPORTED_LANGUAGES. La lectura de los
+/// globales y la asignación a window.translations son la
+/// frontera (ver la cabecera).
+pub fn init_all_translations(current: Json, bubble: Json, hydro: Json) -> Json {
+    let hub = hub_translations()
+    let out: Vec<JsonField> = Vec.new()
+    for lang in supported_languages() {
+        let fields: Vec<JsonField> = Vec.new()
+        fields = i18n_spread_lang(move fields, bubble, lang)
+        fields = i18n_spread_lang(move fields, hydro, lang)
+        fields = i18n_spread_lang(move fields, current, lang)
+        // HUB[lang] || HUB.es: el suplente entra si el del
+        // idioma falta o es falsy (un objeto siempre es
+        // truthy: en la práctica, si falta).
+        let hub_lang: Option<Json> = match json_get(hub, lang) {
+            .Some(v) => {
+                if badge_js_truthy(v) {
+                    .Some(v)
+                } else {
+                    json_get(hub, "es")
+                }
+            }
+            .None => json_get(hub, "es")
+        }
+        fields = match hub_lang {
+            .Some(v) => i18n_spread(move fields, v)
+            .None => fields
+        }
+        out.push(JsonField { key: lang.clone(), value: Json.Obj(i18n_js_key_order(fields)) })
+    }
+    Json.Obj(out)
+}
+
+// ---------------------------------------------------------------------
+// getActiveTranslation: el idioma activo y la cadena de suplentes
+// ---------------------------------------------------------------------
+
+/// El idioma activo, con la ruta del oráculo paso a paso:
+/// zen_language si es una cadena no vacía; si no (ausente,
+/// vacío o ilegible), el language de la config de burbuja
+/// analizada — un texto que no analiza, un JSON null (cuyo
+/// .language LANZA en JS y el try/catch se traga) o un
+/// valor que no es objeto dejan el idioma sin candidato —;
+/// y el candidato, si es truthy, pasa por
+/// normalizeLanguage; si no hay candidato o es falsy, el
+/// activo es 'es' (NO el 'en' de normalizeLanguage: el 'es'
+/// sale de esta rama, como en los loaders de L-10).
+priv fn i18n_active_lang<B: StorageBackend>(b: B) -> str {
+    let candidate: Option<Json> = match storage_get_item(b, "zen_language") {
+        .Some(s) => {
+            if s.is_empty() {
+                i18n_config_language(b)
+            } else {
+                .Some(Json.Str(s.clone()))
+            }
+        }
+        .None => i18n_config_language(b)
+    }
+    match candidate {
+        .Some(v) => {
+            if badge_js_truthy(v) { normalize_language(v) } else { "es" }
+        }
+        .None => "es"
+    }
+}
+
+/// El candidato a idioma de la config de burbuja:
+/// JSON.parse(texto || '{}')?.language, con el parseo y
+/// el acceso protegidos por el try/catch del oráculo (un
+/// texto ilegible y un JSON null — cuyo .language lanza —
+/// dejan el candidato ausente; un valor que no es objeto
+/// no tiene language que dar).
+priv fn i18n_config_language<B: StorageBackend>(b: B) -> Option<Json> {
+    let text = match storage_get_item(b, "bubbleBreathingConfig") {
+        .Some(t) => t
+        .None => "{}"
+    }
+    match json_parse(text) {
+        .Some(v) => json_get(v, "language")
+        .None => .None
+    }
+}
+
+/// Un peldaño de la cadena de suplentes: dict[lang][key]
+/// si es una cadena no vacía (el || del oráculo salta las
+/// vacías); cualquier otra cosa — nivel ausente, nivel que
+/// no es objeto, valor que no es cadena — es un peldaño
+/// sin valor (ver las desviaciones de la cabecera).
+priv fn i18n_chain_get(dict: Json, lang: str, key: str) -> Option<str> {
+    match json_get(dict, lang) {
+        .Some(level) => {
+            match json_get(level, key) {
+                .Some(Json.Str(s)) => {
+                    if s.is_empty() { .None } else { .Some(s.clone()) }
+                }
+                _ => .None
+            }
+        }
+        .None => .None
+    }
+}
+
+/// getActiveTranslation del oráculo: sin ventana
+/// (window_translations .None) devuelve el default sin
+/// tocar el almacén; con ventana, el idioma activo sale
+/// del almacén (i18n_active_lang) y la cadena es
+/// ventana[lang][key] || HUB[lang][key] || HUB.es[key] ||
+/// default, peldaño a peldaño con la regla de la cadena no
+/// vacía.
+pub fn get_active_translation<B: StorageBackend>(
+    b: B,
+    window_translations: Option<Json>,
+    key: str,
+    default_val: str,
+) -> str {
+    let win = match window_translations {
+        .Some(w) => w
+        .None => return default_val.clone()
+    }
+    let lang = i18n_active_lang(b)
+    match i18n_chain_get(win, lang, key) {
+        .Some(s) => return s
+        .None => {}
+    }
+    let hub = hub_translations()
+    match i18n_chain_get(hub, lang, key) {
+        .Some(s) => return s
+        .None => {}
+    }
+    match i18n_chain_get(hub_translations(), "es", key) {
+        .Some(s) => s
+        .None => default_val.clone()
+    }
+}

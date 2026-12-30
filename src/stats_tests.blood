@@ -6,7 +6,7 @@
 /// double that captures the object loadStats hands to setStats. Each test asserts,
 /// per op, the stats object (flat JSON form), the event counters and the exact write
 /// log of the internal load, plus the final backend state.
-/// Oracle: marodriguezd/Zen @ a482e1f51ba01fada1c61df091059b0c7993011f.
+/// Oracle: marodriguezd/Zen @ d332084fe1961ab97af14804f00a248c0aaf2ee9.
 namespace zenblood
 
 /// Compara dos fotos de estado (pares en orden de inserción).

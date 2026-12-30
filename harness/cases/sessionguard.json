@@ -1,0 +1,585 @@
+{
+ "extra_files": [
+  "src/translations.ts",
+  "src/hooks/useZenStats.ts",
+  "src/services/zenStore.ts",
+  "src/services/streak.ts",
+  "src/platform/storage.ts",
+  "src/platform/historyStore.ts",
+  "src/lib/format.ts",
+  "src/components/breathing/useBreathingSession.ts",
+  "src/components/breathing/config.ts",
+  "src/components/breathing/history.ts",
+  "src/components/breathing/text.ts",
+  "src/components/breathing/BreathingApp.tsx",
+  "src/components/breathing/BreathingSessionHeader.tsx",
+  "src/components/hydro/useHydroSession.ts",
+  "src/components/hydro/config.ts",
+  "src/components/hydro/history.ts",
+  "src/components/hydro/text.ts",
+  "src/components/hydro/HydroApp.tsx",
+  "src/components/ChallengesScreen.tsx"
+ ],
+ "fn": "App (session guard)",
+ "jsx": true,
+ "mode": "sessionguard",
+ "scenarios": [
+  {
+   "name": "sin sesiones: montar y navegar pasa directo, con su estela de efectos de cáscara",
+   "ops": [
+    {
+     "op": "selectTab",
+     "tab": "breathing"
+    },
+    {
+     "op": "selectTab",
+     "tab": "breathing"
+    },
+    {
+     "op": "selectTab",
+     "tab": "progress"
+    },
+    {
+     "op": "dashNav",
+     "tab": "hydro"
+    },
+    {
+     "op": "dashNav",
+     "tab": "hydro"
+    },
+    {
+     "op": "selectTab",
+     "tab": "hub"
+    },
+    {
+     "op": "back"
+    },
+    {
+     "op": "selectTab",
+     "tab": "challenges"
+    },
+    {
+     "op": "back"
+    },
+    {
+     "op": "back"
+    }
+   ],
+   "seed": []
+  },
+  {
+   "name": "la ventana del slot inmersivo único: hidro reinicia desde sus resultados con la retención viva, la navegación vuelve y la pestaña intercepta; confirmar descarta la sesión y navega",
+   "ops": [
+    {
+     "op": "selectTab",
+     "perf": 100,
+     "tab": "hydro"
+    },
+    {
+     "op": "hStart",
+     "perf": 1000
+    },
+    {
+     "op": "hFinishEarly",
+     "perf": 2000
+    },
+    {
+     "op": "selectTab",
+     "perf": 2500,
+     "tab": "breathing"
+    },
+    {
+     "op": "bStart",
+     "perf": 3000
+    },
+    {
+     "op": "bSkip",
+     "perf": 3500
+    },
+    {
+     "op": "hReset",
+     "perf": 4000
+    },
+    {
+     "op": "selectTab",
+     "perf": 4500,
+     "tab": "challenges"
+    },
+    {
+     "op": "frame",
+     "perf": 9000
+    },
+    {
+     "op": "modalConfirm",
+     "perf": 9500
+    }
+   ],
+   "seed": [
+    [
+     "bubbleBreathingConfig",
+     "{\"rounds\":1,\"breaths\":1}"
+    ],
+    [
+     "hydrocicleConfig",
+     "{\"rounds\":1,\"hotDuration\":30,\"coldDuration\":30}"
+    ]
+   ]
+  },
+  {
+   "name": "la misma ventana, cancelar: la retención se reanuda donde se plegó y la pestaña no cambia",
+   "ops": [
+    {
+     "op": "selectTab",
+     "perf": 100,
+     "tab": "hydro"
+    },
+    {
+     "op": "hStart",
+     "perf": 1000
+    },
+    {
+     "op": "hFinishEarly",
+     "perf": 2000
+    },
+    {
+     "op": "selectTab",
+     "perf": 2500,
+     "tab": "breathing"
+    },
+    {
+     "op": "bStart",
+     "perf": 3000
+    },
+    {
+     "op": "bSkip",
+     "perf": 3500
+    },
+    {
+     "op": "hReset",
+     "perf": 4000
+    },
+    {
+     "op": "selectTab",
+     "perf": 4500,
+     "tab": "challenges"
+    },
+    {
+     "op": "modalCancel",
+     "perf": 5000
+    },
+    {
+     "op": "frame",
+     "perf": 11000
+    }
+   ],
+   "seed": [
+    [
+     "bubbleBreathingConfig",
+     "{\"rounds\":1,\"breaths\":1}"
+    ],
+    [
+     "hydrocicleConfig",
+     "{\"rounds\":1,\"hotDuration\":30,\"coldDuration\":30}"
+    ]
+   ]
+  },
+  {
+   "name": "el botón atrás intercepta hacia el hub; cerrarlo con atrás no despacha nada y el pending queda obsoleto hasta que la siguiente intercepción lo sobrescribe",
+   "ops": [
+    {
+     "op": "selectTab",
+     "perf": 100,
+     "tab": "breathing"
+    },
+    {
+     "op": "bStart",
+     "perf": 1000
+    },
+    {
+     "op": "bSkip",
+     "perf": 1500
+    },
+    {
+     "op": "back",
+     "perf": 4000
+    },
+    {
+     "op": "back",
+     "perf": 5000
+    },
+    {
+     "op": "back",
+     "perf": 6000
+    },
+    {
+     "op": "modalConfirm",
+     "perf": 7000
+    }
+   ],
+   "seed": [
+    [
+     "bubbleBreathingConfig",
+     "{\"rounds\":1,\"breaths\":1}"
+    ]
+   ]
+  },
+  {
+   "name": "contaminación cruzada: la pausa pedida por hidro deja isPaused en la respiración en reposo, el cierre con atrás no la barre y la siguiente sesión de respiración nace pausada",
+   "ops": [
+    {
+     "op": "selectTab",
+     "perf": 100,
+     "tab": "hydro"
+    },
+    {
+     "op": "hStart",
+     "perf": 1000
+    },
+    {
+     "op": "back",
+     "perf": 2000
+    },
+    {
+     "op": "back",
+     "perf": 2500
+    },
+    {
+     "op": "hTogglePlaying",
+     "perf": 3000
+    },
+    {
+     "now": 100000,
+     "op": "hFinishEarly",
+     "perf": 100000
+    },
+    {
+     "op": "bStart",
+     "perf": 6000
+    },
+    {
+     "op": "frame",
+     "perf": 9000
+    },
+    {
+     "op": "bTogglePause",
+     "perf": 9500
+    },
+    {
+     "op": "frame",
+     "perf": 13000
+    }
+   ],
+   "seed": [
+    [
+     "bubbleBreathingConfig",
+     "{\"rounds\":1,\"breaths\":1}"
+    ],
+    [
+     "hydrocicleConfig",
+     "{\"rounds\":1,\"hotDuration\":30,\"coldDuration\":30}"
+    ]
+   ]
+  },
+  {
+   "name": "el reto no se reanuda por el bus: atrás intercepta su frío, cancelar despacha la reanudación y el reto la ignora",
+   "ops": [
+    {
+     "op": "selectTab",
+     "tab": "challenges",
+     "perf": 100
+    },
+    {
+     "op": "cSelectDay",
+     "day": 1,
+     "perf": 200
+    },
+    {
+     "op": "cPressStart",
+     "perf": 300
+    },
+    {
+     "op": "frame",
+     "perf": 6000
+    },
+    {
+     "op": "frame",
+     "perf": 7000
+    },
+    {
+     "op": "back",
+     "perf": 7500
+    },
+    {
+     "op": "modalCancel",
+     "perf": 8000
+    },
+    {
+     "op": "frame",
+     "perf": 12000
+    }
+   ],
+   "seed": [
+    [
+     "zen_safety_ack_cold",
+     "true"
+    ]
+   ]
+  },
+  {
+   "name": "el reto descartado por el bus: atrás intercepta y confirmar lo resetea sin tocar su etapa",
+   "ops": [
+    {
+     "op": "selectTab",
+     "tab": "challenges",
+     "perf": 100
+    },
+    {
+     "op": "cSelectDay",
+     "day": 1,
+     "perf": 200
+    },
+    {
+     "op": "cPressStart",
+     "perf": 300
+    },
+    {
+     "op": "frame",
+     "perf": 6000
+    },
+    {
+     "op": "frame",
+     "perf": 7000
+    },
+    {
+     "op": "back",
+     "perf": 7500
+    },
+    {
+     "op": "modalConfirm",
+     "perf": 8000
+    }
+   ],
+   "seed": [
+    [
+     "zen_safety_ack_cold",
+     "true"
+    ]
+   ]
+  },
+  {
+   "name": "el ✕ de la cabecera: su propio modal, sin navegación ni pending, y la cáscara ni se entera",
+   "ops": [
+    {
+     "op": "selectTab",
+     "perf": 100,
+     "tab": "breathing"
+    },
+    {
+     "op": "bStart",
+     "perf": 1000
+    },
+    {
+     "op": "bSkip",
+     "perf": 1500
+    },
+    {
+     "op": "headerRequest",
+     "perf": 4000
+    },
+    {
+     "op": "headerCancel",
+     "perf": 5000
+    },
+    {
+     "op": "frame",
+     "perf": 8000
+    },
+    {
+     "op": "headerRequest",
+     "perf": 9000
+    },
+    {
+     "op": "headerConfirm",
+     "perf": 10000
+    }
+   ],
+   "seed": [
+    [
+     "bubbleBreathingConfig",
+     "{\"rounds\":1,\"breaths\":1}"
+    ]
+   ]
+  },
+  {
+   "name": "la ducha pide salir: la petición de hidro entra por la vía guardada de la cáscara y confirmar la resetea y lleva al hub",
+   "ops": [
+    {
+     "op": "selectTab",
+     "perf": 100,
+     "tab": "hydro"
+    },
+    {
+     "op": "hStart",
+     "perf": 1000
+    },
+    {
+     "op": "hExitRequest",
+     "perf": 2000
+    },
+    {
+     "op": "modalConfirm",
+     "perf": 3000
+    }
+   ],
+   "seed": [
+    [
+     "hydrocicleConfig",
+     "{\"rounds\":1,\"hotDuration\":30,\"coldDuration\":30}"
+    ]
+   ]
+  },
+  {
+   "name": "el slot inmersivo sube y baja con las fases vivas de cada módulo, y la salida interna del reto lo baja sin tocar el bus",
+   "ops": [
+    {
+     "op": "selectTab",
+     "tab": "breathing",
+     "perf": 100
+    },
+    {
+     "op": "bStart",
+     "perf": 1000
+    },
+    {
+     "op": "bSkip",
+     "perf": 1500
+    },
+    {
+     "op": "bFinishRetention",
+     "perf": 2000
+    },
+    {
+     "op": "bFinishRecovery",
+     "perf": 2500
+    },
+    {
+     "op": "selectTab",
+     "tab": "challenges",
+     "perf": 3000
+    },
+    {
+     "op": "cSelectDay",
+     "day": 1,
+     "perf": 3100
+    },
+    {
+     "op": "cPressStart",
+     "perf": 3200
+    },
+    {
+     "op": "frame",
+     "perf": 8500
+    },
+    {
+     "op": "cRequestExit",
+     "perf": 9000
+    },
+    {
+     "op": "cConfirmExit",
+     "perf": 9500
+    },
+    {
+     "op": "selectTab",
+     "tab": "hydro",
+     "perf": 10000
+    },
+    {
+     "op": "hStart",
+     "perf": 10500
+    },
+    {
+     "op": "hFinishEarly",
+     "perf": 11000
+    }
+   ],
+   "seed": [
+    [
+     "bubbleBreathingConfig",
+     "{\"rounds\":1,\"breaths\":1}"
+    ],
+    [
+     "hydrocicleConfig",
+     "{\"rounds\":1,\"hotDuration\":30,\"coldDuration\":30}"
+    ],
+    [
+     "zen_safety_ack_cold",
+     "true"
+    ]
+   ]
+  },
+  {
+   "name": "sesión cerrada limpiamente y pantallas internas: nada de eso toca al guardia y la navegación posterior pasa directa",
+   "ops": [
+    {
+     "op": "selectTab",
+     "tab": "breathing",
+     "perf": 100
+    },
+    {
+     "op": "bStart",
+     "perf": 1000
+    },
+    {
+     "op": "frame",
+     "perf": 3300
+    },
+    {
+     "op": "bFinishRetention",
+     "perf": 3400
+    },
+    {
+     "op": "frame",
+     "perf": 5000
+    },
+    {
+     "op": "frame",
+     "perf": 7000
+    },
+    {
+     "op": "frame",
+     "perf": 9000
+    },
+    {
+     "op": "frame",
+     "perf": 11000
+    },
+    {
+     "op": "bShowStats",
+     "perf": 11100
+    },
+    {
+     "op": "bHideStats",
+     "perf": 11200
+    },
+    {
+     "op": "selectTab",
+     "tab": "progress",
+     "perf": 11300
+    },
+    {
+     "op": "selectTab",
+     "tab": "hub",
+     "perf": 11400
+    }
+   ],
+   "seed": [
+    [
+     "bubbleBreathingConfig",
+     "{\"rounds\":1,\"breaths\":1,\"recoveryDurationSec\":1}"
+    ]
+   ]
+  }
+ ],
+ "source": "src/App.tsx",
+ "tz": "Europe/Madrid"
+}

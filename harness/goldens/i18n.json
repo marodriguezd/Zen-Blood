@@ -3,7 +3,7 @@
   "mode": "i18n",
   "source": "src/translations.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "a482e1f51ba01fada1c61df091059b0c7993011f",
+  "oracle_sha": "d332084fe1961ab97af14804f00a248c0aaf2ee9",
   "generated_by": "harness/gen-goldens.mjs (modo i18n: TS real del oráculo en composición — translations.ts sobre storage.ts — en proceso hijo; el diccionario entero extraído del módulo real, mock registrable con inyección de fallos y la ventana instalada por escenario)",
   "hub": {
     "es": {
@@ -268,6 +268,7 @@
       "releaseAirInstruction": "Suelta el aire",
       "skipRecoveryBtn": "Saltar recuperación",
       "resultsTitle": "Resultados de la sesión",
+      "sessionCompletedKicker": "Sesión completada",
       "totalSessionLabel": "Total de la sesión",
       "totalRetentionLabel": "Total de apnea",
       "averageRetentionLabel": "Promedio de apnea",
@@ -316,13 +317,20 @@
       "hydroHotWaterLabel": "Agua caliente",
       "hydroColdWaterLabel": "Agua fría",
       "hydroSkipPhaseLabel": "Saltar fase",
+      "hydroHeaderSubHot": "Fase térmica de preparación",
+      "hydroHeaderSubCold": "Exposición activa · Respira profundo",
+      "hydroHintHot": "Relaja hombros · Respira suave",
+      "hydroHintCold": "Controla la exhalación · 6 s",
+      "hydroStopLabel": "Parar",
       "hydroSkipToColdBtn": "Saltar a Frío",
       "hydroSkipToHotBtn": "Saltar a Caliente",
       "hydroResultsTitle": "Resultados de la sesión",
+      "hydroExposureCompletedKicker": "Exposición completada",
       "hydroTotalTimeLabel": "Tiempo total",
       "hydroTotalColdTimeLabel": "Tiempo frío total",
       "hydroAverageLabel": "Promedio Frío",
       "hydroRoundLabel": "Ronda {round}",
+      "hydroRoundBreakdownTitle": "Desglose por ronda",
       "hydroAverageCold": "Frío Promedio",
       "hydroNewSessionBtn": "Nueva sesión",
       "hydroStatsTitle": "Mis Estadísticas",
@@ -596,6 +604,7 @@
       "releaseAirInstruction": "Release the air",
       "skipRecoveryBtn": "Skip recovery",
       "resultsTitle": "Session Results",
+      "sessionCompletedKicker": "Session completed",
       "totalSessionLabel": "Total session time",
       "totalRetentionLabel": "Total retention time",
       "averageRetentionLabel": "Average retention time",
@@ -644,13 +653,20 @@
       "hydroHotWaterLabel": "Hot water",
       "hydroColdWaterLabel": "Cold water",
       "hydroSkipPhaseLabel": "Skip phase",
+      "hydroHeaderSubHot": "Thermal preparation phase",
+      "hydroHeaderSubCold": "Active exposure · Breathe deeply",
+      "hydroHintHot": "Relax your shoulders · Breathe softly",
+      "hydroHintCold": "Control the exhale · 6 s",
+      "hydroStopLabel": "Stop",
       "hydroSkipToColdBtn": "Skip to Cold",
       "hydroSkipToHotBtn": "Skip to Hot",
       "hydroResultsTitle": "Session Results",
+      "hydroExposureCompletedKicker": "Cold exposure completed",
       "hydroTotalTimeLabel": "Total time",
       "hydroTotalColdTimeLabel": "Total cold time",
       "hydroAverageLabel": "Avg Cold Time",
       "hydroRoundLabel": "Round {round}",
+      "hydroRoundBreakdownTitle": "Breakdown by round",
       "hydroAverageCold": "Avg Cold Time",
       "hydroNewSessionBtn": "New Session",
       "hydroStatsTitle": "Your Statistics",
@@ -924,6 +940,7 @@
       "releaseAirInstruction": "Relâchez l'air",
       "skipRecoveryBtn": "Passer la récupération",
       "resultsTitle": "Résultats de la session",
+      "sessionCompletedKicker": "Séance terminée",
       "totalSessionLabel": "Temps total de la session",
       "totalRetentionLabel": "Temps total d'apnée",
       "averageRetentionLabel": "Temps d'apnée moyen",
@@ -972,13 +989,20 @@
       "hydroHotWaterLabel": "Eau chaude",
       "hydroColdWaterLabel": "Eau froide",
       "hydroSkipPhaseLabel": "Passer la phase",
+      "hydroHeaderSubHot": "Phase thermique de préparation",
+      "hydroHeaderSubCold": "Exposition active · Respirez profondément",
+      "hydroHintHot": "Relâchez les épaules · Respirez doucement",
+      "hydroHintCold": "Contrôlez l'expiration · 6 s",
+      "hydroStopLabel": "Arrêter",
       "hydroSkipToColdBtn": "Passer au Froid",
       "hydroSkipToHotBtn": "Passer au Chaud",
       "hydroResultsTitle": "Résultats de la Session",
+      "hydroExposureCompletedKicker": "Douche froide terminée",
       "hydroTotalTimeLabel": "Temps total",
       "hydroTotalColdTimeLabel": "Temps froid total",
       "hydroAverageLabel": "Moyenne Froid",
       "hydroRoundLabel": "Cycle {round}",
+      "hydroRoundBreakdownTitle": "Détail par cycle",
       "hydroAverageCold": "Moyenne Froid",
       "hydroNewSessionBtn": "Nouvelle Session",
       "hydroStatsTitle": "Vos Statistiques",
@@ -1252,6 +1276,7 @@
       "releaseAirInstruction": "Luft ablassen",
       "skipRecoveryBtn": "Erholung überspringen",
       "resultsTitle": "Session-Ergebnisse",
+      "sessionCompletedKicker": "Session abgeschlossen",
       "totalSessionLabel": "Gesamte Session-Zeit",
       "totalRetentionLabel": "Gesamte Apnoe-Zeit",
       "averageRetentionLabel": "Durchschnittliche Apnoe-Zeit",
@@ -1300,13 +1325,20 @@
       "hydroHotWaterLabel": "Warmes Wasser",
       "hydroColdWaterLabel": "Kaltes Wasser",
       "hydroSkipPhaseLabel": "Phase überspringen",
+      "hydroHeaderSubHot": "Thermische Vorbereitungsphase",
+      "hydroHeaderSubCold": "Aktive Exposition · Tief atmen",
+      "hydroHintHot": "Schultern entspannen · Sanft atmen",
+      "hydroHintCold": "Ausatmung kontrollieren · 6 s",
+      "hydroStopLabel": "Stopp",
       "hydroSkipToColdBtn": "Zur kalten Dusche springen",
       "hydroSkipToHotBtn": "Zur warmen Dusche springen",
       "hydroResultsTitle": "Sitzungsergebnisse",
+      "hydroExposureCompletedKicker": "Wechseldusche abgeschlossen",
       "hydroTotalTimeLabel": "Gesamtzeit",
       "hydroTotalColdTimeLabel": "Gesamte Kaltzeit",
       "hydroAverageLabel": "Durchschnitt Kalt",
       "hydroRoundLabel": "Runde {round}",
+      "hydroRoundBreakdownTitle": "Aufschlüsselung nach Runde",
       "hydroAverageCold": "Durchschnitt Kalt",
       "hydroNewSessionBtn": "Neue Sitzung",
       "hydroStatsTitle": "Deine Statistiken",
@@ -1580,6 +1612,7 @@
       "releaseAirInstruction": "Rilascia l'aria",
       "skipRecoveryBtn": "Salta recupero",
       "resultsTitle": "Risultati sessione",
+      "sessionCompletedKicker": "Sessione completata",
       "totalSessionLabel": "Tempo totale della sessione",
       "totalRetentionLabel": "Tempo totale di apnea",
       "averageRetentionLabel": "Tempo medio di apnea",
@@ -1628,13 +1661,20 @@
       "hydroHotWaterLabel": "Acqua calda",
       "hydroColdWaterLabel": "Acqua fredda",
       "hydroSkipPhaseLabel": "Salta fase",
+      "hydroHeaderSubHot": "Fase termica di preparazione",
+      "hydroHeaderSubCold": "Esposizione attiva · Respira profondamente",
+      "hydroHintHot": "Rilassa le spalle · Respira dolcemente",
+      "hydroHintCold": "Controlla l'espirazione · 6 s",
+      "hydroStopLabel": "Stop",
       "hydroSkipToColdBtn": "Salta a Freddo",
       "hydroSkipToHotBtn": "Salta a Caldo",
       "hydroResultsTitle": "Risultati Sessione",
+      "hydroExposureCompletedKicker": "Doccia fredda completata",
       "hydroTotalTimeLabel": "Tempo totale",
       "hydroTotalColdTimeLabel": "Tempo freddo totale",
       "hydroAverageLabel": "Media Freddo",
       "hydroRoundLabel": "Giro {round}",
+      "hydroRoundBreakdownTitle": "Dettaglio per giro",
       "hydroAverageCold": "Media Freddo",
       "hydroNewSessionBtn": "Nuova Sessione",
       "hydroStatsTitle": "Le Tue Statistiche",
@@ -1908,6 +1948,7 @@
       "releaseAirInstruction": "呼出空气",
       "skipRecoveryBtn": "跳过恢复",
       "resultsTitle": "会话结果",
+      "sessionCompletedKicker": "会话已完成",
       "totalSessionLabel": "会话总时间",
       "totalRetentionLabel": "屏息总时间",
       "averageRetentionLabel": "平均屏息时间",
@@ -1956,13 +1997,20 @@
       "hydroHotWaterLabel": "热水",
       "hydroColdWaterLabel": "冷水",
       "hydroSkipPhaseLabel": "跳过阶段",
+      "hydroHeaderSubHot": "热身准备阶段",
+      "hydroHeaderSubCold": "主动暴露 · 深呼吸",
+      "hydroHintHot": "放松肩膀 · 轻柔呼吸",
+      "hydroHintCold": "控制呼气 · 6秒",
+      "hydroStopLabel": "停止",
       "hydroSkipToColdBtn": "跳过热水进入冷水",
       "hydroSkipToHotBtn": "跳过冷水进入热水",
       "hydroResultsTitle": "会话结果",
+      "hydroExposureCompletedKicker": "冷热淋浴已完成",
       "hydroTotalTimeLabel": "总用时",
       "hydroTotalColdTimeLabel": "总冷水用时",
       "hydroAverageLabel": "平均冷水时间",
       "hydroRoundLabel": "第 {round} 轮",
+      "hydroRoundBreakdownTitle": "每轮明细",
       "hydroAverageCold": "平均冷水时间",
       "hydroNewSessionBtn": "开始新体验",
       "hydroStatsTitle": "我的统计",
@@ -2475,7 +2523,7 @@
             ],
             "per": {
               "es": {
-                "count": 329,
+                "count": 337,
                 "first": "kSoloBubble",
                 "last": "hydroClearHistoryConfirm",
                 "probes": [
@@ -2502,31 +2550,31 @@
                 ]
               },
               "en": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "fr": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "de": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "it": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "zh": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
@@ -2572,7 +2620,7 @@
             ],
             "per": {
               "es": {
-                "count": 327,
+                "count": 335,
                 "first": "kSoloEs",
                 "last": "hydroClearHistoryConfirm",
                 "probes": [
@@ -2584,31 +2632,31 @@
                 ]
               },
               "en": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "fr": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "de": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "it": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "zh": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
@@ -2642,7 +2690,7 @@
             ],
             "per": {
               "es": {
-                "count": 328,
+                "count": 336,
                 "first": "0",
                 "last": "hydroClearHistoryConfirm",
                 "probes": [
@@ -2659,31 +2707,31 @@
                 ]
               },
               "en": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "fr": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "de": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "it": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "zh": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
@@ -2715,19 +2763,19 @@
             ],
             "per": {
               "es": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "en": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "fr": {
-                "count": 330,
+                "count": 338,
                 "first": "0",
                 "last": "hydroClearHistoryConfirm",
                 "probes": [
@@ -2754,19 +2802,19 @@
                 ]
               },
               "de": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "it": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "zh": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
@@ -3093,7 +3141,7 @@
       "name": "DESVIACIÓN spread de cadena astral en init: el oráculo extiende por unidades UTF-16, el porte por puntos de código",
       "deviation": {
         "finding": "L-13 spread de cadena astral",
-        "note": "Al extender la cadena \"a😀b\" de bubbleTranslations.de, el oráculo copia los índices por unidad de código UTF-16 ({...\"a😀b\"} da 0:a, 1:el sustituto alto suelto, 2:el sustituto bajo suelto, 3:b) y su fusionado de de suma 330 claves con \"2\" = el sustituto bajo; el porte extiende por puntos de código (0:a, 1:😀, 2:b) y, pisados 0 y 1 por el array de hydro, su fusionado suma 329 con \"2\":\"b\" y sin \"3\". La paridad total es imposible: un sustituto solitario no es representable en un str UTF-8 (la familia de L-01). Ambas semánticas coinciden si y solo si la cadena es BMP pura (el escenario 19, con \"ab\").",
+        "note": "Al extender la cadena \"a😀b\" de bubbleTranslations.de, el oráculo copia los índices por unidad de código UTF-16 ({...\"a😀b\"} da 0:a, 1:el sustituto alto suelto, 2:el sustituto bajo suelto, 3:b) y su fusionado de de suma 338 claves con \"2\" = el sustituto bajo; el porte extiende por puntos de código (0:a, 1:😀, 2:b) y, pisados 0 y 1 por el array de hydro, su fusionado suma 337 con \"2\":\"b\" y sin \"3\". La paridad total es imposible: un sustituto solitario no es representable en un str UTF-8 (la familia de L-01). Ambas semánticas coinciden si y solo si la cadena es BMP pura (el escenario 19, con \"ab\").",
         "portOps": [
           {
             "op": "init",
@@ -3108,25 +3156,25 @@
               ],
               "per": {
                 "es": {
-                  "count": 326,
+                  "count": 334,
                   "first": "zenTitle",
                   "last": "hydroClearHistoryConfirm",
                   "probes": []
                 },
                 "en": {
-                  "count": 326,
+                  "count": 334,
                   "first": "zenTitle",
                   "last": "hydroClearHistoryConfirm",
                   "probes": []
                 },
                 "fr": {
-                  "count": 326,
+                  "count": 334,
                   "first": "zenTitle",
                   "last": "hydroClearHistoryConfirm",
                   "probes": []
                 },
                 "de": {
-                  "count": 329,
+                  "count": 337,
                   "first": "0",
                   "last": "hydroClearHistoryConfirm",
                   "probes": [
@@ -3153,13 +3201,13 @@
                   ]
                 },
                 "it": {
-                  "count": 326,
+                  "count": 334,
                   "first": "zenTitle",
                   "last": "hydroClearHistoryConfirm",
                   "probes": []
                 },
                 "zh": {
-                  "count": 326,
+                  "count": 334,
                   "first": "zenTitle",
                   "last": "hydroClearHistoryConfirm",
                   "probes": []
@@ -3190,25 +3238,25 @@
             ],
             "per": {
               "es": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "en": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "fr": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "de": {
-                "count": 330,
+                "count": 338,
                 "first": "0",
                 "last": "hydroClearHistoryConfirm",
                 "probes": [
@@ -3235,13 +3283,13 @@
                 ]
               },
               "it": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []
               },
               "zh": {
-                "count": 326,
+                "count": 334,
                 "first": "zenTitle",
                 "last": "hydroClearHistoryConfirm",
                 "probes": []

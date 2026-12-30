@@ -2,7 +2,7 @@
 /// Parity goldens for the badge evaluation of the unified store (src/services/zenStore.ts), produced
 /// by running the REAL oracle TS in a child process with a fixed timezone, a frozen
 /// clock, fault injection on the persistence mock and a counted event boundary.
-/// Oracle: marodriguezd/Zen @ 7dd40d5984e7622cc5eb351ed56dbea2b48dd85b.
+/// Oracle: marodriguezd/Zen @ a482e1f51ba01fada1c61df091059b0c7993011f.
 namespace zenblood
 
 /// Compara dos fotos de estado (pares en orden de inserción).

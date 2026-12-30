@@ -1,0 +1,458 @@
+/// Stats (pieza L-12): el núcleo de agregación de
+/// src/hooks/useZenStats.ts del oráculo — loadStats entero —
+/// más formatTimeSecondParts, que vive en el mismo fichero y
+/// del que el formatTimeSeconds del hook se compone.
+///
+/// LA FRONTERA (trazada con el fuente en la mano): el hook es
+/// una cáscara React alrededor de UNA computación. Fuera
+/// queda la cáscara: el estado inicial de useState (todo a
+/// cero y la lista vacía — no es salida de loadStats), el
+/// useEffect con sus cuatro suscripciones (storage, zen-sync,
+/// zen-store-update, subapp-sync) y refreshStats, que es el
+/// propio loadStats con otro nombre. Dentro queda loadStats:
+/// carga el store unificado con loadWimHofStore (L-07, con
+/// TODOS sus efectos: reparación, reconciliación y evaluación
+/// de insignias corren dentro de cada cálculo) y agrega sobre
+/// el store YA CARGADO. El diccionario de idioma (langDict)
+/// entra como parámetro: es dato de la cáscara (el diccionario
+/// activo es la pieza L-13); aquí solo se leen de él las
+/// cuatro etiquetas activityApneaLabel, activityColdLabel,
+/// roundUnit y roundsUnit, con sus suplentes del oráculo.
+///
+/// LA FORMA DEL RESULTADO (el objeto que loadStats entrega a
+/// setStats, en el orden literal del oráculo):
+/// totalBreathingSessions (longitud del historial), 
+/// totalRetentionSeconds (suma f64 en orden de historial de
+/// la retención por sesión: Number(totalRetentionTime) si es
+/// truthy como número — ni 0 ni NaN — y si no, la suma de
+/// retentionTimes con Number(n) || 0 por elemento, o 0 si no
+/// hay array), totalHydroSessions, totalColdSeconds (suma de
+/// Number(totalColdTime) || 0), isBreathingDoneToday,
+/// isHydroDoneToday, habitsCompletedToday (0, 1 o 2),
+/// combinedStreak (computeStoreStreak de L-08, tal cual: las
+/// flexiones cuentan para la racha aunque no salgan en
+/// ningún otro campo) y recentActivities (las actividades de
+/// respiración e hydro — las flexiones NO generan actividad
+/// — ordenadas por fecha descendente con ordenación ESTABLE
+/// y cortadas a 10). Cada actividad: {id, type, date (el ISO
+/// del instante), title, summary, detail, sensations?} con
+/// sensations solo si el registro la trae.
+///
+/// «HOY» ES IGUALDAD DE DÍA CIVIL, NO UNA VENTANA: el
+/// oráculo compara getFullYear/getMonth/getDate de la sesión
+/// contra new Date() (isSameDay); aquí es igualdad de
+/// civil_day_number (L-03) con el offset inyectado, que es la
+/// misma comparación. En este fichero NO hay ventanas de
+/// 7/30 días ni mapa de calor: quien los busque los tiene en
+/// las pantallas, no en el hook. La agrupación por día solo
+/// existe dentro de la racha (L-03/L-08). El «hoy» de
+/// isSameDay y el ancla de la racha salen del MISMO now
+/// inyectado (en el oráculo son dos new Date() del mismo
+/// reloj; el arnés lo congela).
+///
+/// NOTAS DE ALCANCE, verificadas contra el saneado de L-06:
+/// - El suplente de la retención (total 0 con retentionTimes
+///   no vacío) SÍ es alcanzable: el saneado conserva un
+///   totalRetentionTime de 0 junto a sus tiempos, y el stats
+///   suma los tiempos (lo fija un dorado).
+/// - `item.rounds || 1`, el suplente de id (`b-<date>` /
+///   `h-<date>`) y el `tempUnit || 'C'` NO son alcanzables
+///   sobre el store cargado: el saneado acota rounds a
+///   [1, 100], siempre escribe tempUnit ('C' o 'F') y
+///   siempre da una id no vacía. Se portan fieles igualmente;
+///   el singular/plural de la unidad de rondas sí se observa
+///   (rounds ya viene 1 o más).
+/// - El distintivo de temperatura se anuncia si waterTemp
+///   está presente y no es null — un 0 guardado se anuncia
+///   (« • 0°C») — y el saneado solo lo escribe si es finito.
+/// - isSameDay vía civil_day_number hereda la cota de L-03:
+///   para un instante en el borde del rango de Date cuyo día
+///   local re-codificado cae fuera de rango, civil_day_number
+///   devuelve 0 donde el getFullYear del oráculo daría la
+///   fecha real; las fechas de sesión reales nunca viven ahí.
+/// - DESVIACIÓN DECLARADA (la fecha fuera del rango de
+///   Date, F1 de la crítica de esta pieza): una fecha con
+///   |ms| > 8640000000000000 sobrevive al saneado en ambos
+///   motores (parseDateMs no acota el rango de Date); el
+///   loadStats del oráculo LANZA RangeError en el
+///   toISOString de la primera actividad con esa fecha y no
+///   entrega objeto de stats, mientras el porte devuelve
+///   las stats completas con la ISO que iso_string_from_ms
+///   calcula por aritmética civil (9e15 ->
+///   «+287168-08-24T16:00:00.000Z»; 8640000000000001 ->
+///   «+275760-09-13T00:00:00.001Z»). En el máximo exacto la
+///   paridad es plena: la divergencia empieza un
+///   milisegundo más allá del rango. Es la ÚNICA llamada a
+///   toISOString sobre fechas del store dentro de esta
+///   composición (las actividades de respiración y de hydro
+///   pasan por ella). No se solapa con la nota de isSameDay
+///   de arriba: aquella es la igualdad de día civil en el
+///   borde del rango; esta es la cadena de la actividad.
+///   La app nunca genera esa fecha (nace de Date.now o de
+///   Date.parse, acotados): entra solo con un JSON
+///   artesanal o una copia importada, que el saneado de
+///   L-09 deja pasar igual. Fijada con dos escenarios de
+///   desviación en el corpus de stats. Quien componga otro
+///   toISOString sobre fechas del store en el futuro hereda
+///   la misma bifurcación y debe declararla donde componga.
+/// - Los argumentos de las partes son siempre finitos en
+///   esta composición (el store cargado viene saneado), así
+///   que el NaN de una retención o de un totalColdTime no
+///   puede llegar a formatTimeSecondParts desde aquí.
+///
+/// formatTimeSecondParts ES SUPERFICIE NUEVA: L-02 portó el
+/// formatTimeSeconds del MISMO fichero en su forma anterior
+/// a la refactorización de Neon que lo extrajo de las
+/// partes. Sobre entradas finitas ambas formas coinciden
+/// (verificado rama a rama en su día y por los dorados de
+/// esta pieza: el desborde del redondeo no se corrige en
+/// ninguna — 119.9 da las partes de «1m 60s» —); sobre NaN e
+/// Infinity DIFIEREN: la forma de partes da «NaNm NaNs» /
+/// «Infinitym NaNs» (la comprobación es s === 0 y el NaN no
+/// lo es) donde el porte de L-02 da «NaNm» / «Infinitym»
+/// (su comprobación es s > 0). El corpus de L-02 solo trae
+/// entradas finitas y el de esta pieza también (JSON no
+/// expresa NaN como entrada; el comportamiento queda aquí
+/// escrito y el código de abajo lo reproduce por
+/// construcción: la rama de minutos distingue s == 0.0, no
+/// s > 0.0). La cadena que los detalles de actividad usan
+/// es la unión de las partes de ESTE fichero, no la de L-02.
+namespace zenblood
+
+/// Una parte de formatTimeSecondParts: la cifra o la
+/// unidad. `unit` es true solo cuando el oráculo trae la
+/// clave `unit: true`; en las partes de cifra la clave no
+/// está (el bool false la representa: al comparar contra el
+/// dorado, la clave ausente y el false son la misma parte).
+pub struct TimeSecondPart {
+    text: str
+    unit: bool
+}
+
+priv fn stats_part(text: str) -> TimeSecondPart {
+    TimeSecondPart { text: text.clone(), unit: false }
+}
+
+priv fn stats_unit_part(text: str) -> TimeSecondPart {
+    TimeSecondPart { text: text.clone(), unit: true }
+}
+
+/// `formatTimeSecondParts` (useZenStats.ts): bajo un
+/// minuto, la cifra redondeada y la unidad «s» con el
+/// espacio fino U+2009 DENTRO de la parte de unidad (la cara
+/// Syne hacía leer «0s» como «OS»: auditoría Neon A9.3/D9
+/// del oráculo); con minutos, cifra de minutos, unidad «m»,
+/// y si los segundos redondeados no son 0, la cifra de
+/// segundos con UN espacio ASCII delante y relleno a dos
+/// dígitos, y la unidad «s» a secas. El desborde del
+/// redondeo no se corrige: 59.5 da la cifra «60» en la rama
+/// corta y 119.9 da « 60» en la larga, como el oráculo. El
+/// U+2009 de abajo es el carácter literal, no un espacio
+/// ASCII (el mismo convenio que L-02).
+pub fn format_time_second_parts(seconds: f64) -> Vec<TimeSecondPart> {
+    if seconds < 60.0 {
+        [stats_part(js_num_to_str(js_round(seconds))), stats_unit_part(" s")]
+    } else {
+        let m = (seconds / 60.0).floor()
+        let s = js_round(js_rem60(seconds))
+        if s == 0.0 {
+            [stats_part(js_num_to_str(m)), stats_unit_part("m")]
+        } else {
+            let sec = " "
+            sec.push(js_pad2(js_num_to_str(s)))
+            [
+                stats_part(js_num_to_str(m)),
+                stats_unit_part("m"),
+                stats_part(sec),
+                stats_unit_part("s"),
+            ]
+        }
+    }
+}
+
+/// El formatTimeSeconds DEL HOOK: la unión de las partes
+/// sin separador. Es la cadena que los detalles de
+/// actividad imprimen (ver la nota de la cabecera sobre su
+/// relación con el format_time_seconds de L-02).
+priv fn stats_time_text(seconds: f64) -> str {
+    let out = ""
+    for p in format_time_second_parts(seconds) {
+        out.push(p.text)
+    }
+    out
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes de lectura sobre el Json del store cargado
+// ---------------------------------------------------------------------
+
+/// El campo de un registro, o Json.Null si no está (el
+/// `item.x` del oráculo sobre un campo ausente es undefined;
+/// aquí Null hace ese papel y los ayudantes de JS lo tratan
+/// como tal).
+priv fn stats_field(rec: Json, key: str) -> Json {
+    get_or_null(rec, key)
+}
+
+/// La conversión de un valor a cadena de un template `${v}`
+/// de JS: null -> "null", bool -> "true"/"false", número
+/// con la semántica de Number::toString, cadena tal cual,
+/// array con su toString (elementos unidos por comas) y
+/// objeto -> "[object Object]".
+priv fn stats_value_to_string(v: Json) -> str {
+    match v {
+        Json.Null => "null"
+        Json.Bool(x) => if x { "true" } else { "false" }
+        Json.Num(n) => js_num_to_str(n)
+        Json.Str(s) => s.clone()
+        Json.Arr(items) => js_array_to_string(items)
+        Json.Obj(_) => "[object Object]"
+    }
+}
+
+/// Una etiqueta del diccionario con su suplente: el
+/// `langDict.x || 'suplente'` del oráculo — el valor si es
+/// truthy (convertido a cadena como en el template donde
+/// acaba), el suplente si es falsy o no está.
+priv fn stats_lang_text(lang: Json, key: str, fallback: str) -> str {
+    let v = stats_field(lang, key)
+    if badge_js_truthy(v) {
+        stats_value_to_string(v)
+    } else {
+        fallback.clone()
+    }
+}
+
+/// Un instante válido para el día civil: finito y dentro
+/// del rango de Date (el mismo filtro que compute_store_
+/// streak aplica en L-08 antes de agrupar; un new Date
+/// inválido del oráculo no es «hoy» de ningún día).
+priv fn stats_valid_ms(ms: f64) -> bool {
+    js_is_finite(ms) && ms <= 8640000000000000.0 && ms >= -8640000000000000.0
+}
+
+/// La retención de una sesión de respiración, como la
+/// calcula el oráculo: Number(totalRetentionTime) si es
+/// truthy como número (ni 0 ni NaN); si no, la suma de
+/// retentionTimes con Number(n) || 0 por elemento (el NaN
+/// y el 0 aportan 0; un negativo o un infinito aportan lo
+/// suyo), o 0 si retentionTimes no es un array.
+priv fn stats_retention(rec: Json) -> f64 {
+    let total = js_number_of_value(stats_field(rec, "totalRetentionTime"))
+    if total != 0.0 && total == total {
+        return total
+    }
+    match json_get(rec, "retentionTimes") {
+        .Some(Json.Arr(items)) => {
+            let acc = 0.0
+            for el in items {
+                let n = js_number_of_value(el)
+                acc += if n != 0.0 && n == n { n } else { 0.0 }
+            }
+            acc
+        }
+        _ => 0.0
+    }
+}
+
+/// El valor de `x || suplente` del oráculo como Json: el
+/// propio valor si es truthy, el suplente si no.
+priv fn stats_or(v: Json, fallback: Json) -> Json {
+    if badge_js_truthy(v) { v.clone() } else { fallback.clone() }
+}
+
+/// La unidad de rondas según el conteo: singular SOLO si
+/// el valor (tras el `|| 1`) es el número 1 con igualdad
+/// estricta — una cadena "1" no es === 1 y va al plural,
+/// como en el oráculo —.
+priv fn stats_round_unit(lang: Json, count: Json) -> str {
+    let singular = match count {
+        Json.Num(n) => n == 1.0
+        _ => false
+    }
+    if singular {
+        stats_lang_text(lang, "roundUnit", "ronda")
+    } else {
+        stats_lang_text(lang, "roundsUnit", "rondas")
+    }
+}
+
+/// Una actividad reciente con su clave de ordenación: el
+/// objeto Json que saldrá en el resultado y el instante
+/// (el getTime() de la fecha ISO que la actividad lleva,
+/// que es el instante de la sesión) más su índice de
+/// inserción, que desempata la ordenación estable.
+priv struct StatsActivity {
+    item: Json
+    date_ms: f64
+    idx: u64
+}
+
+// ---------------------------------------------------------------------
+// El núcleo: compute_zen_stats sobre el store ya cargado
+// ---------------------------------------------------------------------
+
+/// La agregación de loadStats sobre el store cargado:
+/// función pura de (store, now, offset de minutos,
+/// diccionario). El orden de los bucles es el del oráculo
+/// — primero respiración, después hydro, en orden de
+/// historial — porque la ordenación estable de las
+/// actividades lo hace observable en los empates.
+pub fn compute_zen_stats(store: Json, now_ms: i64, offset_min_at: (f64) -> f64, lang: Json) -> Json {
+    let breathing = badge_arr(store, "breathingHistory")
+    let hydro = badge_arr(store, "coldHistory")
+    let now_f = now_ms.to_f64()
+    let today_day = civil_day_number(now_f, offset_min_at(now_f))
+
+    let total_retention = 0.0
+    let total_cold = 0.0
+    let breathing_today = false
+    let hydro_today = false
+    let acts: Vec<StatsActivity> = Vec.new()
+    let idx: u64 = 0
+
+    for rec in breathing {
+        let date_v = stats_field(rec, "date")
+        let ms = js_number_of_value(date_v)
+        let retention = stats_retention(rec)
+        total_retention += retention
+        if stats_valid_ms(ms) && civil_day_number(ms, offset_min_at(ms)) == today_day {
+            breathing_today = true
+        }
+        let id_v = stats_field(rec, "id")
+        let id_text = if badge_js_truthy(id_v) {
+            stats_value_to_string(id_v)
+        } else {
+            let fb = "b-"
+            fb.push(stats_value_to_string(date_v))
+            fb
+        }
+        let rounds = stats_or(stats_field(rec, "rounds"), Json.Num(1.0))
+        let summary = "${stats_value_to_string(rounds)} ${stats_round_unit(lang, rounds)}"
+        let detail = "${stats_lang_text(lang, "activityApneaLabel", "Apnea")}: ${stats_time_text(retention)}"
+        let fields: Vec<JsonField> = []
+        fields.push(field("id", Json.Str(id_text)))
+        fields.push(field("type", Json.Str("breathing")))
+        fields.push(field("date", Json.Str(iso_string_from_ms(ms.to_i64()))))
+        fields.push(field("title", Json.Str("Bubble Breathing")))
+        fields.push(field("summary", Json.Str(summary)))
+        fields.push(field("detail", Json.Str(detail)))
+        match json_get(rec, "sensations") {
+            .Some(v) => fields.push(field("sensations", v))
+            .None => {}
+        }
+        acts.push(StatsActivity { item: Json.Obj(fields), date_ms: ms, idx: idx })
+        idx += 1
+    }
+
+    for rec in hydro {
+        let date_v = stats_field(rec, "date")
+        let ms = js_number_of_value(date_v)
+        let cold_n = js_number_of_value(stats_field(rec, "totalColdTime"))
+        total_cold += if cold_n != 0.0 && cold_n == cold_n { cold_n } else { 0.0 }
+        if stats_valid_ms(ms) && civil_day_number(ms, offset_min_at(ms)) == today_day {
+            hydro_today = true
+        }
+        let id_v = stats_field(rec, "id")
+        let id_text = if badge_js_truthy(id_v) {
+            stats_value_to_string(id_v)
+        } else {
+            let fb = "h-"
+            fb.push(stats_value_to_string(date_v))
+            fb
+        }
+        let rounds = stats_or(stats_field(rec, "rounds"), Json.Num(1.0))
+        // El distintivo de temperatura: con waterTemp
+        // presente y no null, « • <temp>°<unidad>» tras la
+        // unidad de rondas; la unidad es tempUnit || 'C'.
+        let badge = ""
+        match json_get(rec, "waterTemp") {
+            .Some(wv) => {
+                if !(wv is Json.Null) {
+                    let unit_v = stats_or(stats_field(rec, "tempUnit"), Json.Str("C"))
+                    badge.push(" • ")
+                    badge.push(stats_value_to_string(wv))
+                    badge.push("°")
+                    badge.push(stats_value_to_string(unit_v))
+                }
+            }
+            .None => {}
+        }
+        let summary = "${stats_value_to_string(rounds)} ${stats_round_unit(lang, rounds)}${badge}"
+        let cold_arg = stats_or(stats_field(rec, "totalColdTime"), Json.Num(0.0))
+        let detail = "${stats_lang_text(lang, "activityColdLabel", "Frío")}: ${stats_time_text(js_number_of_value(cold_arg))}"
+        let fields: Vec<JsonField> = []
+        fields.push(field("id", Json.Str(id_text)))
+        fields.push(field("type", Json.Str("hydro")))
+        fields.push(field("date", Json.Str(iso_string_from_ms(ms.to_i64()))))
+        fields.push(field("title", Json.Str("HydroCycle")))
+        fields.push(field("summary", Json.Str(summary)))
+        fields.push(field("detail", Json.Str(detail)))
+        match json_get(rec, "sensations") {
+            .Some(v) => fields.push(field("sensations", v))
+            .None => {}
+        }
+        acts.push(StatsActivity { item: Json.Obj(fields), date_ms: ms, idx: idx })
+        idx += 1
+    }
+
+    // La ordenación del oráculo es descendente por fecha y
+    // ESTABLE (la sort de V8 lo es desde ES2019): el
+    // desempate por índice de inserción la reproduce sea
+    // cual sea la estabilidad de la sort de Blood.
+    acts.sort_by { a, b =>
+        if a.date_ms > b.date_ms {
+            Ordering.Less
+        } else if a.date_ms < b.date_ms {
+            Ordering.Greater
+        } else {
+            a.idx.cmp(b.idx)
+        }
+    }
+    let recent: Vec<Json> = Vec.new()
+    for a in acts {
+        if recent.len() >= 10 {
+            break
+        }
+        recent.push(a.item.clone())
+    }
+
+    let habits = (if breathing_today { 1.0 } else { 0.0 }) + (if hydro_today { 1.0 } else { 0.0 })
+    let streak = compute_store_streak(store, now_ms, offset_min_at)
+
+    let out: Vec<JsonField> = []
+    out.push(field("totalBreathingSessions", Json.Num(breathing.len().to_f64())))
+    out.push(field("totalRetentionSeconds", Json.Num(total_retention)))
+    out.push(field("totalHydroSessions", Json.Num(hydro.len().to_f64())))
+    out.push(field("totalColdSeconds", Json.Num(total_cold)))
+    out.push(field("isBreathingDoneToday", Json.Bool(breathing_today)))
+    out.push(field("isHydroDoneToday", Json.Bool(hydro_today)))
+    out.push(field("habitsCompletedToday", Json.Num(habits)))
+    out.push(field("combinedStreak", Json.Num(streak.to_f64())))
+    out.push(field("recentActivities", Json.Arr(recent)))
+    Json.Obj(out)
+}
+
+// ---------------------------------------------------------------------
+// La composición: loadStats entero
+// ---------------------------------------------------------------------
+
+/// loadStats del oráculo, entero: carga el store con
+/// load_wim_hof_store de L-07 (la carga corre con todos
+/// sus efectos sobre el backend y la frontera de eventos)
+/// y agrega sobre el store devuelto. Es la función que la
+/// cáscara futura llamará al montar y en cada evento de
+/// sync; el `lang` es el diccionario activo que la cáscara
+/// pase ({} si aún no hay ninguno, como el default del
+/// hook).
+pub fn load_zen_stats<B: StorageBackend>(
+    mut b: B,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    mut events: StoreEvents,
+    lang: Json,
+) -> Json {
+    let store = load_wim_hof_store(mut b, now_ms, offset_at, offset_min_at, mut events)
+    compute_zen_stats(store, now_ms, offset_min_at, lang)
+}

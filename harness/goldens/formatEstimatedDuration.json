@@ -2,7 +2,7 @@
   "fn": "formatEstimatedDuration",
   "source": "src/lib/format.ts",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "7dd40d5984e7622cc5eb351ed56dbea2b48dd85b",
+  "oracle_sha": "a482e1f51ba01fada1c61df091059b0c7993011f",
   "generated_by": "harness/gen-goldens.mjs (TS real del oráculo, tsc del propio oráculo)",
   "cases": [
     {

@@ -6,7 +6,7 @@
 /// op, the result (the flat form of a load or of the default tables; the timings
 /// pair, with null meaning "not a finite number"; the exact estimate/normalize
 /// string; the ack bool) and the exact write log, plus the final backend state.
-/// Oracle: marodriguezd/Zen @ 7dd40d5984e7622cc5eb351ed56dbea2b48dd85b.
+/// Oracle: marodriguezd/Zen @ a482e1f51ba01fada1c61df091059b0c7993011f.
 namespace zenblood
 
 /// Compara dos fotos de estado (pares en orden de inserción).

@@ -1,0 +1,674 @@
+/// Motor del test de flexiones en apnea (pieza S-04): la
+/// máquina que vive dentro del modal
+/// src/components/PushUpModal.tsx del oráculo (278 líneas)
+/// como lógica pura, en composición real sobre el store de
+/// L-07 (record_pushup_session, su único cierre) y la
+/// fachada de L-04 para la clave suelta del acuse de
+/// seguridad (zen_safety_ack_pushups, que el modal lee y
+/// escribe directamente por platformStorage: no hay
+/// ayudante de L-10 para esta clave, como sí lo hay para
+/// breathing y cold).
+///
+/// LA FRONTERA MODAL/MOTOR (trazada con el fichero en la
+/// mano): dentro queda el motor entero — la puerta de
+/// seguridad con su acuse persistido, la máquina de fases
+/// idle -> holding -> finished, el conteo por toques (y por
+/// Enter/Espacio), el cronómetro de apnea y su campana de
+/// minuto, y el cierre que registra —. Fuera queda la
+/// cáscara: el render (el Dialog de Radix y su portal, los
+/// textos ya compuestos se fijan como TEXTO VISIBLE, ver
+/// abajo), el padre que posee las props isOpen/onClose/
+/// langDict (el arnés — y este porte — lo modela: onClose
+/// se cuenta y, cuando el modal lo pide, la prop baja), el
+/// temporizador real (rAF reducido a ops frame) y la
+/// RENDERIZACIÓN de audio/servicio nativo: sus DECISIONES
+/// se registran como señales en un solo registro ordenado,
+/// como en los demás motores. El preventDefault del
+/// onEscapeKeyDown y el del onKeyDown del círculo son
+/// mecanismo de la cáscara: lo que el motor fija es su
+/// efecto (Escape NO cierra; la tecla que no es Enter ni
+/// Espacio NO suma).
+///
+/// EL MODELO DE TIEMPO, medido en el fuente: como S-01 y
+/// S-03, diferencia de marcas monotónicas
+/// (performance.now()), nunca conteo de ticks — y el más
+/// simple de los cuatro motores: UN acumulador en ms y UN
+/// segmento vivo, sin etapas. No hay pausa: la apnea no se
+/// pliega, se termina o se descarta. Los chequeos de
+/// segmento son === null, NO veracidad: un segmento abierto
+/// en la marca 0 exacta está VIVO y avanza (al contrario
+/// que la marca cero muerta de S-02, que leía el ref con
+/// veracidad JS). El tick de rAF lee floor(transcurrido/
+/// 1000) al estado seconds y decide la campana: suena solo
+/// si un tick cae EXACTAMENTE sobre un múltiplo de 60 s
+/// (elapsed % 60 === 0) con minuto > último avisado — un
+/// salto de 59 a 121 s deja el minuto 2 sin sonar para
+/// siempre, y un aterrizaje exacto en 180 suena el minuto 3
+/// aunque el 2 nunca sonó (fijado en el corpus) —.
+/// finishTest NO lee el estado seconds, que puede ir
+/// atrasado: lee el acumulador en el instante de la
+/// pulsación (finish a 75,4 s con el último frame a 60 s
+/// guarda 75). Hay DOS relojes inyectados por op: el perf
+/// (el monotónico) y el now_ms (el Date del cierre:
+/// finishTest llama a Date.now() DOS veces — la id
+/// "pushup-<now>" y la fecha del registro —; con el reloj
+/// congelado del arnés coinciden, y el porte lee el mismo
+/// now_ms para ambas).
+///
+/// EL CIERRE Y EL DESCARTE:
+/// - Terminar guarda SIEMPRE, sin guarda alguna: con 0
+///   flexiones y 0 segundos el record {id, date, pushUps: 0,
+///   retentionSeconds: 0} entra igual. El registro NO trae
+///   sensations (el PushUpRecord del oráculo no tiene ese
+///   campo: es de breathing/cold) ni duración separada: el
+///   tiempo de apnea viaja como retentionSeconds. El orden
+///   del cierre: fijar el acumulador y el estado, apagar el
+///   keep-awake, fanfarria, háptica de éxito y
+///   record_pushup_session — que antepone el record al
+///   historial (zen_pushup_history y después el store,
+///   fijado en L-07) y evalúa insignias: la primera sesión
+///   de flexiones de la historia desbloquea pushup_apnea
+///   dentro del propio record, y las fechas de flexiones
+///   alimentan la racha combinada (streak_7 cae dentro del
+///   record si los seis días previos están: escenario 12).
+///   El doble guardar no es alcanzable por los controles:
+///   al terminar, el botón de terminar sale del árbol y
+///   queda el de cerrar.
+/// - Cancelar es cerrar el modal a mitad (el backdrop, que
+///   llama al onClose del padre, o la prop que baja): el
+///   efecto de cierre DESCARTA la sesión entera — no se
+///   escribe nada, ni siquiera con 12 flexiones y 30 s — y
+///   resetea fase, conteo, segundos y refs a cero. Es el
+///   descarte de S-03, no el guardado parcial de S-01/S-02.
+///   Cerrar tras terminar no borra nada: el record ya entró.
+/// - La puerta de seguridad: el acuse inicial se lee en el
+///   inicializador del estado (al montar, abra o no el
+///   modal) y el efecto de apertura lo RELEE en cada
+///   apertura. El acuse escribe "true" por la fachada y
+///   fija el estado en el mismo gesto: si la escritura
+///   falla, el acuse vive solo en memoria y al cerrar y
+///   reabrir la puerta VUELVE (escenario 11). Sin acuse no
+///   hay panel de fases: solo el aviso y su botón.
+///
+/// EL TEXTO VISIBLE: la foto trae viewText — la
+/// concatenación de los textos del DialogContent en orden
+/// de render (título, descripción y el panel de la fase,
+/// con los replace del fuente ya aplicados) o null si el
+/// modal está cerrado (Radix no monta el contenido) —. Los
+/// replace de JS con patrón de cadena sustituyen solo la
+/// PRIMERA ocurrencia: un diccionario con "{time} / {time}"
+/// deja el segundo marcador intacto (escenario 9). Los
+/// valores del diccionario son cadenas por el tipo de la
+/// prop (Record<string, string>); la lectura es la de ||
+/// del fuente: ausente o cadena vacía cae al suplente. El
+/// formato m:ss del texto en vivo es la séptima variante,
+/// format_time_pushup_digital de formats.blood, con su
+/// propio corpus: minutos sin rellenar ("1:05", no el
+/// "01:05" de la digital de hydro).
+///
+/// LOS EFECTOS, reducidos a su observable: el de apertura
+/// [isOpen] (relee el acuse al abrir; resetea y apaga el
+/// keep-awake al cerrar — corre también al montar, así que
+/// montar cerrado emite disableKeepAwake) y el de fase
+/// [phase] (al entrar en holding abre el segmento a la
+/// marca del asentamiento, rearme la campana y enciende el
+/// keep-awake; su limpieza cancela la cadena de rAF). El
+/// asentamiento del porte corre ambos en orden de
+/// declaración tras cada op, como el doble del arnés.
+namespace zenblood
+
+/// La clave del acuse de seguridad de flexiones (el modal
+/// la lee y la escribe por la fachada, sin ayudante).
+pub const PUSHUP_SAFETY_ACK_KEY: str = "zen_safety_ack_pushups"
+
+/// Las fases del modal (el 'idle' | 'holding' | 'finished'
+/// del oráculo).
+@derive(Copy)
+pub enum PushUpPhase {
+    Idle
+    Holding
+    Finished
+}
+
+/// Los contadores de la frontera de eventos: salen del
+/// StoreEvents de la composición con L-07 (la evaluación
+/// de insignias y el broadcast del record). subapp_sync
+/// queda siempre a cero — nada en esta composición
+/// despacha 'subapp-sync' — y se conserva en la foto por
+/// uniformidad con los demás motores.
+@derive(Copy)
+pub struct PushUpEvents {
+    badge_unlocked: u64
+    sync: u64
+    store_update: u64
+    subapp_sync: u64
+}
+
+/// Unos contadores a cero.
+pub fn PushUpEvents.new() -> PushUpEvents {
+    PushUpEvents { badge_unlocked: 0, sync: 0, store_update: 0, subapp_sync: 0 }
+}
+
+/// La máquina del modal: el estado del componente (los
+/// cuatro useState y los cuatro useRef, en su orden), las
+/// props que posee el padre (isOpen, el diccionario y el
+/// total de onClose), la cadena de rAF reducida a un flag,
+/// las dependencias previas de los dos efectos y las
+/// señales desde la última recogida.
+pub struct PushUpSession {
+    is_open: bool
+    lang_dict: Json
+    on_close_total: u64
+    safety_acked: bool
+    phase: PushUpPhase
+    push_ups: i64
+    seconds: i64
+    accum_ms: f64
+    segment_start: Option<f64>
+    last_chime_minute: i64
+    raf_armed: bool
+    fx_open_started: bool
+    fx_open_prev: bool
+    fx_phase_started: bool
+    fx_phase_prev: PushUpPhase
+    cues: Vec<Json>
+    events: PushUpEvents
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes
+// ---------------------------------------------------------------------
+
+priv fn pu_phase_name(p: PushUpPhase) -> str {
+    match p {
+        .Idle => "idle"
+        .Holding => "holding"
+        .Finished => "finished"
+    }
+}
+
+priv fn pu_same_phase(a: PushUpPhase, b: PushUpPhase) -> bool {
+    match (a, b) {
+        (.Idle, .Idle) => true
+        (.Holding, .Holding) => true
+        (.Finished, .Finished) => true
+        _ => false
+    }
+}
+
+// Registra una señal: [nombre, ...args] como Json, en el
+// orden en que la máquina la decide (audio y servicio
+// nativo comparten el registro, como en el arnés).
+priv fn pu_cue(mut s: PushUpSession, name: str, move args: Vec<Json>) {
+    let cue: Vec<Json> = Vec.new()
+    cue.push(Json.Str(name.clone()))
+    for a in args {
+        cue.push(a.clone())
+    }
+    s.cues.push(Json.Arr(cue))
+}
+
+// La lectura del acuse por la fachada: solo el "true"
+// exacto cuenta (la comparación del fuente).
+priv fn pu_read_ack<B: StorageBackend>(b: B) -> bool {
+    match storage_get_item(b, PUSHUP_SAFETY_ACK_KEY) {
+        .Some(v) => v == "true"
+        .None => false
+    }
+}
+
+// currentElapsedMs del oráculo: el acumulado más el
+// segmento vivo, si lo hay.
+priv fn pu_current_elapsed_ms(s: PushUpSession, perf: f64) -> f64 {
+    match s.segment_start {
+        .Some(seg) => s.accum_ms + (perf - seg)
+        .None => s.accum_ms
+    }
+}
+
+// El reset del efecto de cierre: fase, conteo, segundos y
+// los refs del temporizador a cero. NO toca el acuse (el
+// fuente no lo fija en esa rama) ni las props.
+priv fn pu_reset(mut s: PushUpSession) {
+    s.phase = .Idle
+    s.push_ups = 0
+    s.seconds = 0
+    s.accum_ms = 0.0
+    s.segment_start = .None
+    s.last_chime_minute = 0
+}
+
+// La lectura del diccionario con el || del fuente: la
+// cadena no vacía manda; ausente o vacía cae al suplente.
+priv fn pu_dict_or(s: PushUpSession, key: str, def: str) -> str {
+    match json_get(s.lang_dict, key) {
+        .Some(Json.Str(v)) => {
+            if v.is_empty() { def.clone() } else { v }
+        }
+        _ => def.clone()
+    }
+}
+
+// El String.replace de JS con patrón de cadena: solo la
+// PRIMERA ocurrencia (el segundo marcador queda intacto).
+priv fn pu_replace_first(s: str, needle: str, replacement: str) -> str {
+    let parts = s.split(needle)
+    if parts.len() < 2 { return s.clone() }
+    let out = "${parts[0]}${replacement}"
+    let i: u64 = 1
+    while i < parts.len() {
+        if i > 1 { out.push(needle) }
+        out.push(parts[i])
+        i += 1
+    }
+    out
+}
+
+// El texto visible del contenido: título, descripción y el
+// panel de la fase, concatenados en orden de render como
+// el textOf del arnés (los iconos no aportan texto).
+priv fn pu_view_text(s: PushUpSession) -> str {
+    let out = pu_dict_or(s, "pushUpTitle", "Test de Flexiones en Apnea")
+    out.push(pu_dict_or(
+        s,
+        "pushUpDesc",
+        "Haz 30 respiraciones profundas, suelta el aire por completo y realiza todas las flexiones posibles antes de respirar.",
+    ))
+    if !s.safety_acked {
+        out.push(pu_dict_or(s, "safetyWarningTitle", "Aviso de salud y seguridad"))
+        out.push(pu_dict_or(
+            s,
+            "safetyWarningShort",
+            "Nunca practiques apnea ni hiperventilación dentro del agua, conduciendo o de pie: podrías perder el conocimiento. Consulta a un médico antes de practicar si tienes problemas cardiovasculares, epilepsia o estás en embarazo.",
+        ))
+        out.push(pu_dict_or(s, "safetyAckBtn", "Entendido"))
+        return out
+    }
+    match s.phase {
+        .Idle => {
+            out.push("0")
+            out.push(pu_dict_or(s, "pushUpCountLabel", "Flexiones"))
+            out.push(pu_dict_or(s, "startPushUpBtn", "Comenzar Test en Apnea"))
+        }
+        .Holding => {
+            let apnea = pu_replace_first(
+                pu_dict_or(s, "pushUpApneaActive", "Apnea activa: {time}"),
+                "{time}",
+                format_time_pushup_digital(s.seconds.to_f64()),
+            )
+            out.push(apnea)
+            out.push("${s.push_ups}")
+            out.push(pu_dict_or(s, "pushUpTapPerRep", "¡TOCA POR CADA FLEXIÓN!"))
+            out.push(pu_dict_or(s, "recordPushUpBtn", "Terminar y Registrar Récord"))
+        }
+        .Finished => {
+            out.push("🎉")
+            out.push(pu_dict_or(s, "pushUpFinishedTitle", "¡Excelente Trabajo!"))
+            out.push(pu_replace_first(
+                pu_dict_or(s, "pushUpResultCount", "{count} flexiones"),
+                "{count}",
+                "${s.push_ups}",
+            ))
+            out.push(pu_replace_first(
+                pu_dict_or(s, "pushUpApneaTime", "Tiempo en apnea: {seconds} segundos"),
+                "{seconds}",
+                "${s.seconds}",
+            ))
+            out.push(pu_dict_or(s, "pushUpCloseBtn", "Cerrar y Ver Progreso"))
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------
+// Los efectos, reducidos a su observable
+// ---------------------------------------------------------------------
+
+// El asentamiento tras cada op: los dos efectos en orden
+// de declaración, cada uno solo si sus dependencias
+// cambiaron (o en su primera pasada). El de apertura
+// [isOpen]: al abrir relee el acuse; al cerrar resetea,
+// cancela la cadena y apaga el keep-awake. El de fase
+// [phase]: su limpieza cancela la cadena; al entrar en
+// holding abre el segmento a la marca del asentamiento,
+// rearme la campana y enciende el keep-awake.
+priv fn pu_run_effects<B: StorageBackend>(mut s: PushUpSession, mut b: B, perf: f64) {
+    if !s.fx_open_started || s.fx_open_prev != s.is_open {
+        s.fx_open_started = true
+        s.fx_open_prev = s.is_open
+        if s.is_open {
+            s.safety_acked = pu_read_ack(b)
+        } else {
+            pu_reset(mut s)
+            s.raf_armed = false
+            pu_cue(mut s, "disableKeepAwake", [])
+        }
+    }
+    if !s.fx_phase_started || !pu_same_phase(s.fx_phase_prev, s.phase) {
+        s.raf_armed = false
+        s.fx_phase_started = true
+        s.fx_phase_prev = s.phase
+        if s.phase is .Holding {
+            s.segment_start = .Some(perf)
+            s.last_chime_minute = 0
+            pu_cue(mut s, "enableKeepAwake", [])
+            s.raf_armed = true
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Construcción y foto
+// ---------------------------------------------------------------------
+
+/// Crea la máquina vacía: el estado nace como el del
+/// componente antes del primer render. La primera op es
+/// siempre el montaje, que fija las props y corre el
+/// inicializador y los efectos.
+pub fn pushup_session_new() -> PushUpSession {
+    PushUpSession {
+        is_open: false,
+        lang_dict: Json.Obj([]),
+        on_close_total: 0,
+        safety_acked: false,
+        phase: .Idle,
+        push_ups: 0,
+        seconds: 0,
+        accum_ms: 0.0,
+        segment_start: .None,
+        last_chime_minute: 0,
+        raf_armed: false,
+        fx_open_started: false,
+        fx_open_prev: false,
+        fx_phase_started: false,
+        fx_phase_prev: .Idle,
+        cues: [],
+        events: PushUpEvents.new(),
+    }
+}
+
+/// La foto del estado: los campos de la máquina en el orden
+/// que el arnés fija (estado, refs reducidos y lo derivado:
+/// isOpen, el total de onClose y el texto visible, null si
+/// el modal está cerrado).
+pub fn pushup_snapshot(s: PushUpSession) -> Json {
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "safetyAcked", value: Json.Bool(s.safety_acked) })
+    fields.push(JsonField { key: "phase", value: Json.Str(pu_phase_name(s.phase)) })
+    fields.push(JsonField { key: "pushUps", value: Json.Num(s.push_ups.to_f64()) })
+    fields.push(JsonField { key: "seconds", value: Json.Num(s.seconds.to_f64()) })
+    fields.push(JsonField { key: "accumMs", value: Json.Num(s.accum_ms) })
+    fields.push(JsonField {
+        key: "segmentStart",
+        value: match s.segment_start {
+            .Some(v) => Json.Num(v)
+            .None => Json.Null
+        },
+    })
+    fields.push(JsonField { key: "lastChimeMinute", value: Json.Num(s.last_chime_minute.to_f64()) })
+    fields.push(JsonField { key: "rafArmed", value: Json.Bool(s.raf_armed) })
+    fields.push(JsonField { key: "isOpen", value: Json.Bool(s.is_open) })
+    fields.push(JsonField { key: "onCloseTotal", value: Json.Num(s.on_close_total.to_f64()) })
+    fields.push(JsonField {
+        key: "viewText",
+        value: if s.is_open { Json.Str(pu_view_text(s)) } else { Json.Null },
+    })
+    Json.Obj(fields)
+}
+
+/// Recoge las señales decididas desde la última recogida.
+pub fn pushup_take_cues(mut s: PushUpSession) -> Vec<Json> {
+    std.mem.take(mut s.cues)
+}
+
+/// Los contadores de la frontera de eventos de la sesión.
+pub fn pushup_events(s: PushUpSession) -> PushUpEvents {
+    s.events
+}
+
+// ---------------------------------------------------------------------
+// Las operaciones (la superficie que la cáscara — y los
+// dorados — conducen: cada una mueve su estado y asienta
+// los efectos a la marca de la op).
+// ---------------------------------------------------------------------
+
+/// El montaje: el primer render corre el inicializador del
+/// acuse (lo lee del almacén, abra o no el modal) y después
+/// los efectos, con las props del escenario.
+pub fn pushup_mount<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    is_open: bool,
+    lang_dict: Json,
+) {
+    s.is_open = is_open
+    s.lang_dict = lang_dict.clone()
+    s.safety_acked = pu_read_ack(b)
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// open: la prop sube (el efecto la relee: el acuse se
+/// vuelve a leer del almacén).
+pub fn pushup_open<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.is_open = true
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// closeProp: la prop baja sin pasar por onClose (el padre
+/// cierra por su cuenta): el efecto resetea y descarta.
+pub fn pushup_close_prop<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.is_open = false
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// backdrop: el onOpenChange(false) del Dialog llama al
+/// onClose del padre y el padre baja la prop: cuenta un
+/// onClose y el efecto resetea y descarta.
+pub fn pushup_backdrop<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.on_close_total += 1
+    s.is_open = false
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// closeButton: el botón «Cerrar y Ver Progreso» de la fase
+/// finished llama al onClose y el padre baja la prop (el
+/// record ya entró al terminar: no se descarta nada).
+pub fn pushup_close_button<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.on_close_total += 1
+    s.is_open = false
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// escape: el onEscapeKeyDown del contenido solo hace
+/// preventDefault — el modal NO cierra: sin señales, sin
+/// escrituras, sin onClose y sin tocar el estado.
+pub fn pushup_escape<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// ack: el botón Entendido del aviso — escribe el acuse por
+/// la fachada (el resultado no se mira: si la escritura
+/// falla, el acuse vive solo en memoria), fija el estado y
+/// dispara la háptica ligera.
+pub fn pushup_ack<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    let _ok = storage_set_item(mut b, PUSHUP_SAFETY_ACK_KEY, "true")
+    s.safety_acked = true
+    pu_cue(mut s, "triggerHaptic", [Json.Str("light")])
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// start: Comenzar — conteo, segundos, acumulado y segmento
+/// a cero y la fase a holding (el efecto de fase abre el
+/// segmento a esta marca y enciende el keep-awake), tras la
+/// háptica media del propio manejador.
+pub fn pushup_start<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.push_ups = 0
+    s.seconds = 0
+    s.accum_ms = 0.0
+    s.segment_start = .None
+    s.phase = .Holding
+    pu_cue(mut s, "triggerHaptic", [Json.Str("medium")])
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// tap: un toque en el círculo — una flexión más y la
+/// háptica ligera.
+pub fn pushup_tap<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    s.push_ups += 1
+    pu_cue(mut s, "triggerHaptic", [Json.Str("light")])
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// tapKey: el onKeyDown del círculo — Enter o Espacio
+/// suman como un toque (con su preventDefault, mecanismo
+/// de la cáscara); cualquier otra tecla no hace nada.
+pub fn pushup_tap_key<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    key: str,
+) {
+    if key == "Enter" || key == " " {
+        s.push_ups += 1
+        pu_cue(mut s, "triggerHaptic", [Json.Str("light")])
+    }
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// frame: una tanda de rAF a la marca de la op. Sin cadena
+/// viva no pasa nada. El tick: si el segmento es null la
+/// cadena muere sin rearme; si no, fija seconds con el
+/// suelo del transcurrido y decide la campana (solo sobre
+/// un múltiplo exacto de 60 s y una vez por minuto), y la
+/// cadena sigue viva.
+pub fn pushup_frame<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    if s.raf_armed {
+        match s.segment_start {
+            .None => {
+                s.raf_armed = false
+            }
+            .Some(seg) => {
+                let elapsed = ((s.accum_ms + (perf - seg)) / 1000.0).floor()
+                s.seconds = elapsed.to_i64()
+                let minute = (elapsed / 60.0).floor()
+                if minute > 0.0 && elapsed % 60.0 == 0.0
+                    && minute > s.last_chime_minute.to_f64() {
+                    s.last_chime_minute = minute.to_i64()
+                    pu_cue(mut s, "playRetentionMinuteCue", [Json.Num(0.8), Json.Num(minute)])
+                }
+            }
+        }
+    }
+    pu_run_effects(mut s, mut b, perf)
+}
+
+/// finish: Terminar y Registrar — lee el acumulador en el
+/// instante de la pulsación (no el estado seconds, que
+/// puede ir atrasado), lo fija todo, apaga el keep-awake,
+/// fanfarria y háptica de éxito, y registra la sesión con
+/// record_pushup_session de L-07: el record {id:
+/// "pushup-<now>", date: <now>, pushUps, retentionSeconds}
+/// — la id y la fecha salen de dos llamadas a Date.now()
+/// que el reloj congelado hace coincidir en el now de la
+/// op —. El resultado del record no se mira.
+pub fn pushup_finish<B: StorageBackend>(
+    mut s: PushUpSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) {
+    let final_ms = pu_current_elapsed_ms(s, perf)
+    let final_seconds = (final_ms / 1000.0).floor()
+    s.accum_ms = final_ms
+    s.segment_start = .None
+    s.seconds = final_seconds.to_i64()
+    s.phase = .Finished
+    pu_cue(mut s, "disableKeepAwake", [])
+    pu_cue(mut s, "playCompletionFanfare", [Json.Num(0.8)])
+    pu_cue(mut s, "triggerHaptic", [Json.Str("success")])
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "id", value: Json.Str("pushup-${now_ms}") })
+    fields.push(JsonField { key: "date", value: Json.Num(now_ms.to_f64()) })
+    fields.push(JsonField { key: "pushUps", value: Json.Num(s.push_ups.to_f64()) })
+    fields.push(JsonField { key: "retentionSeconds", value: Json.Num(final_seconds) })
+    let ev = StoreEvents.new()
+    let _ok = record_pushup_session(
+        mut b, Json.Obj(fields), now_ms, offset_at, offset_min_at, mut ev,
+    )
+    s.events.badge_unlocked += ev.badge_unlocked
+    s.events.sync += ev.sync
+    s.events.store_update += ev.store_update
+    pu_run_effects(mut s, mut b, perf)
+}

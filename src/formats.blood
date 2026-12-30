@@ -21,6 +21,10 @@
 /// - format_time_chart_digital  <- src/components/
 ///   RoundRetentionBarChart.tsx:4 `formatTimeDigital` (sanea la
 ///   entrada: no finito o negativo -> 0, con Math.round previo)
+/// - format_time_pushup_digital <- src/components/
+///   PushUpModal.tsx:212, la expresión m:ss EN LÍNEA del modal
+///   de flexiones (pieza S-04; minutos sin rellenar: no es la
+///   gemela de la digital de hydro desde 18d921f7)
 ///
 /// Semántica JS que fijan los dorados y que comparten las ayudas:
 /// - `${numero}` en un template = Number::toString de ECMAScript
@@ -158,6 +162,27 @@ pub fn format_time_hydro_digital(seconds: f64) -> str {
     let m = (seconds / 60.0).floor()
     let s = js_rem60(seconds)
     "${js_pad2(js_num_to_str(m))}:${js_pad2(js_num_to_str(s))}"
+}
+
+/// La expresión m:ss EN LÍNEA de PushUpModal.tsx:212 (pieza
+/// S-04): la séptima variante viva — minutos CRUDOS, sin
+/// rellenar, y segundos con padStart(2, '0'). Dejó de ser
+/// gemela de la digital de hydro cuando el re-pin a 18d921f7
+/// rellenó los minutos de hydro: 65 da "1:05" aquí y "01:05"
+/// en hydro (la entrada que las distingue es cualquier
+/// minutos < 10). No está exportada en el oráculo: sus
+/// dorados salen de extraer la expresión mecánicamente del
+/// TSX y evaluarla tal cual (modo "pushupformat" del
+/// generador). Su entrada en el modal es siempre el estado
+/// seconds (entero ≥ 0), pero la función reproduce la
+/// semántica JS entera, como las demás variantes: decimales
+/// que se cuelan ("1:1.5"), restos con el signo del
+/// dividendo ("-1:-30") y minutos que crecen sin tope
+/// ("121:05").
+pub fn format_time_pushup_digital(seconds: f64) -> str {
+    let m = (seconds / 60.0).floor()
+    let s = js_rem60(seconds)
+    "${js_num_to_str(m)}:${js_pad2(js_num_to_str(s))}"
 }
 
 /// `formatTimeDigital` del gráfico de rondas

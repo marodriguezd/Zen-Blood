@@ -702,6 +702,96 @@
  * almacén. DESVIACIONES: el mismo formato que en
  * breathingsession ({finding, note, portOps, portFinal}).
  *
+ * Modo "pushupformat" (campo "mode": "pushupformat", pieza
+ * S-04): la séptima variante viva de formato m:ss — la
+ * expresión EN LÍNEA de PushUpModal.tsx (el «Apnea activa»
+ * del modal: `${Math.floor(seconds / 60)}:${(seconds % 60)
+ * .toString().padStart(2, '0')}`), que NO es la gemela del
+ * formatTimeDigital de hydro desde el re-pin a 18d921f7:
+ * hydro rellena minutos Y segundos ("01:05") y el modal
+ * solo rellena los segundos ("1:05"); la entrada que las
+ * distingue es cualquier minutos < 10 (65 basta). Como la
+ * expresión no está exportada, el dorado sale de EXTRAERLA
+ * mecánicamente del fuente real: se busca en el texto de
+ * PushUpModal.tsx el literal de plantilla que contiene
+ * "Math.floor(seconds / 60)" (debe haber exactamente uno;
+ * si no, el generador falla en voz alta) y se evalúa tal
+ * cual con `seconds` ligado a cada entrada del corpus —
+ * nunca una transcripción a mano —. El fichero de casos
+ * declara {fn, source, cases:[{in}]} y el dorado guarda
+ * {in, out} por caso, como en los demás formatos.
+ *
+ * Modo "pushupsession" (campo "mode": "pushupsession",
+ * pieza S-04): la pieza es el motor del test de flexiones
+ * en apnea que vive DENTRO del modal
+ * src/components/PushUpModal.tsx (278 líneas) en
+ * COMPOSICIÓN REAL sobre services/zenStore.ts
+ * (recordPushUpSession, su único cierre) y
+ * platform/storage.ts (el acuse de seguridad
+ * zen_safety_ack_pushups, leído y escrito por la fachada),
+ * traídos por extra_files. La cáscara se reduce como en
+ * los modos de sesión, con las diferencias de esta pieza:
+ * - El componente se ejecuta con el mismo doble de React
+ *   con slots; el árbol JSX devuelto se materializa con el
+ *   stub de jsx-runtime (ui/button y ui/dialog como
+ *   identidades, lucide-react por proxy) y las ops de
+ *   usuario BUSCAN el control en el árbol del último render
+ *   y disparan su manejador real: el botón único de cada
+ *   fase identificado por su TEXTO resuelto (el diccionario
+ *   del escenario con sus suplentes ||: «Entendido»,
+ *   «Comenzar Test en Apnea», «Terminar y Registrar
+ *   Récord», «Cerrar y Ver Progreso» — hay exactamente un
+ *   Button por fase y el buscador falla si no hay
+ *   exactamente uno con esa etiqueta), el círculo de conteo
+ *   (el div con role="button": su onClick y su onKeyDown
+ *   con la tecla de la op), el onOpenChange(false) del
+ *   Dialog (el backdrop: llama al onClose del padre) y el
+ *   onEscapeKeyDown del DialogContent (que en el fuente
+ *   solo hace preventDefault: la op fija que Escape NO
+ *   cierra — sin señales, sin escrituras, sin onClose —).
+ * - isOpen y onClose son PROPS: el arnés hace de padre —
+ *   cuenta los onClose y, cuando el modal lo pide (backdrop
+ *   o el botón de cierre), baja isOpen a false como haría
+ *   el padre real; las ops open/closeProp mueven la prop
+ *   directamente. langDict también es prop, declarada por
+ *   escenario.
+ * - El tiempo: DOS relojes inyectados por op — el "perf"
+ *   (performance.now(): el motor acumula en ms por
+ *   diferencia de marcas desde UN segmento; no hay pausa
+ *   en este motor — la apnea no se pliega, se termina —) y
+ *   el "now" (Date congelado: finishTest llama a Date.now()
+ *   DOS veces, para la id «pushup-<now>» y para la fecha
+ *   del registro; con el reloj congelado coinciden). La op
+ *   "frame" vacía la tanda de rAF a la marca de la op.
+ * - El audio (services/zenAudioService) y el servicio
+ *   nativo (services/nativeService: keep-awake y háptica)
+ *   se interceptan en UN solo registro de señales ordenado.
+ * - window cuenta el trío del store ('zen-store-update',
+ *   'zen-sync', 'zen-badge-unlocked'; 'subapp-sync' queda
+ *   a cero: nada en esta composición lo despacha).
+ * La foto por op se lee de los SLOTS del doble (los cuatro
+ * useState y los cuatro useRef del componente, en su orden
+ * de declaración: safetyAcked, phase, pushUps, seconds,
+ * accumMs, segmentStart, lastChimeMinute — animFrameRef se
+ * reduce a «rafArmed», si la cadena de rAF está viva —) más
+ * lo derivado: isOpen, el total acumulado de onClose y el
+ * TEXTO VISIBLE del DialogContent (la concatenación de sus
+ * textos en orden de render: título, descripción y el panel
+ * de la fase, con el formato m:ss del modal y los
+ * replace('{time}'/'{count}'/'{seconds}') del fuente ya
+ * aplicados; null si el modal está cerrado, que es cuando
+ * Radix no monta el contenido). El fichero de casos declara
+ * escenarios {name, seed, faults, deviation, isOpen,
+ * langDict, ops}: la primera op registrada es el montaje y
+ * las demás son open / closeProp / backdrop / escape / ack
+ * / start / tap / tapKey {key} / finish / closeButton /
+ * frame, cada una con su perf y su now. El dorado guarda,
+ * POR OPERACIÓN, la foto, la lista de señales, los
+ * contadores de eventos, el REGISTRO de escrituras
+ * efectivas y, al final, la foto ordenada del almacén.
+ * DESVIACIONES: el mismo formato que en breathingsession
+ * ({finding, note, portOps, portFinal}).
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -4606,6 +4696,488 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`challengesession: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "pushupformat": la expresión m:ss EN LÍNEA de
+// PushUpModal.tsx, extraída mecánicamente del fuente real
+// (ver la cabecera). No está exportada: se localiza el
+// literal de plantilla que contiene "Math.floor(seconds /
+// 60)" en el texto del TSX y se evalúa tal cual.
+// ---------------------------------------------------------------------
+if (spec.mode === 'pushupformat') {
+  const srcText = fs.readFileSync(path.join(ORACLE, spec.source), 'utf8');
+  const literals = srcText.match(/`[^`]*Math\.floor\(seconds \/ 60\)[^`]*`/g) || [];
+  if (literals.length !== 1) {
+    console.error(
+      `pushupformat: se esperaba exactamente 1 literal de plantilla con ` +
+        `"Math.floor(seconds / 60)" en ${spec.source} y hay ${literals.length}; ` +
+        'el oráculo cambió la expresión en línea: hay que mirarla a mano.',
+    );
+    process.exit(1);
+  }
+  const fn = new Function('seconds', `return ${literals[0]};`);
+  const goldens = {
+    fn: spec.fn,
+    mode: 'pushupformat',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo pushupformat: la expresión en línea extraída mecánicamente del TSX real del oráculo y evaluada tal cual; nunca transcrita)',
+    cases: spec.cases.map((c) => ({ in: c.in, out: fn(c.in) })),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  console.log(`pushupformat: ${goldens.cases.length} casos -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "pushupsession": el motor del test de flexiones en
+// apnea dentro de PushUpModal.tsx (ver la cabecera). El
+// andamiaje de los modos de sesión — doble de React con
+// slots, dos relojes inyectados, mock registrable — con el
+// árbol JSX materializado por un stub de jsx-runtime, las
+// ops disparando los manejadores reales del árbol y el
+// arnés haciendo de padre (props isOpen/onClose/langDict).
+// ---------------------------------------------------------------------
+if (spec.mode === 'pushupsession') {
+  const PU_RUNNER_CJS = `
+const fs = require('node:fs');
+const Module = require('node:module');
+// El mock registrable de los modos de sesión, espejado.
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+// --- La frontera de señal: audio y servicio nativo
+// comparten UN registro ordenado (las decisiones del motor
+// son salida; su renderización, cáscara).
+let cueLog = [];
+const cueStub = new Proxy({}, {
+  get: (t, prop) => {
+    if (typeof prop !== 'string') return undefined;
+    return (...args) => { cueLog.push([prop, ...args]); };
+  },
+});
+// --- Los componentes de UI: identidades estables que el
+// stub de jsx-runtime coloca en el árbol sin invocarlos.
+function StubButton() { return null; }
+function StubDialog() { return null; }
+function StubDialogContent() { return null; }
+function StubDialogDescription() { return null; }
+function StubDialogTitle() { return null; }
+const lucideCache = {};
+const lucideStub = new Proxy({}, {
+  get: (t, prop) => {
+    if (typeof prop !== 'string') return undefined;
+    if (!lucideCache[prop]) lucideCache[prop] = function LucideIcon() { return null; };
+    return lucideCache[prop];
+  },
+});
+const jsxStub = {
+  jsx: (type, props) => ({ __el: true, type, props: props || {} }),
+  jsxs: (type, props) => ({ __el: true, type, props: props || {} }),
+  Fragment: 'zen-fragment',
+};
+// --- El doble de React (el de los modos de sesión).
+let slots = [];
+let hookIndex = 0;
+let viewTree = null;
+let renderDirty = false;
+const depsEqual = (a, b) =>
+  Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+  a.every((v, i) => Object.is(v, b[i]));
+const fakeReact = {
+  useState: (init) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'state', value: typeof init === 'function' ? init() : init };
+      slots[idx] = slot;
+    }
+    const set = (v) => {
+      const nv = typeof v === 'function' ? v(slot.value) : v;
+      if (!Object.is(nv, slot.value)) {
+        slot.value = nv;
+        renderDirty = true;
+      }
+    };
+    return [slot.value, set];
+  },
+  useRef: (init) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'ref', current: init };
+      slots[idx] = slot;
+    }
+    return slot;
+  },
+  useCallback: (fn, deps) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot || !depsEqual(slot.deps, deps)) {
+      slot = { kind: 'callback', deps, fn };
+      slots[idx] = slot;
+    }
+    return slot.fn;
+  },
+  useEffect: (fn, deps) => {
+    const idx = hookIndex++;
+    let slot = slots[idx];
+    if (!slot) {
+      slot = { kind: 'effect', deps: undefined, cleanup: null, nextFn: null, nextDeps: undefined };
+      slots[idx] = slot;
+    }
+    slot.nextFn = fn;
+    slot.nextDeps = deps;
+  },
+};
+const origLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === 'react') return fakeReact;
+  if (request === 'react/jsx-runtime') return jsxStub;
+  if (request === 'lucide-react') return lucideStub;
+  if (request.endsWith('services/zenAudioService')) return cueStub;
+  if (request.endsWith('services/nativeService')) return cueStub;
+  if (request.endsWith('/ui/button')) return { Button: StubButton };
+  if (request.endsWith('/ui/dialog')) {
+    return {
+      Dialog: StubDialog,
+      DialogContent: StubDialogContent,
+      DialogDescription: StubDialogDescription,
+      DialogTitle: StubDialogTitle,
+    };
+  }
+  return origLoad.call(this, request, parent, isMain);
+};
+const mod = require(process.argv[2]);
+const storageMod = require(process.argv[3]);
+const spec = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+if (typeof mod.PushUpModal !== 'function') {
+  console.error('falta PushUpModal (¿cambió el oráculo?)');
+  process.exit(1);
+}
+// Los dos relojes inyectados por op.
+const RealDate = Date;
+let frozenMs = 0;
+class FrozenDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [frozenMs])); }
+  static now() { return frozenMs; }
+}
+globalThis.Date = FrozenDate;
+let perfNow = 0;
+globalThis.performance = { now: () => perfNow };
+let rafSeq = 1;
+let rafPending = new Map();
+globalThis.requestAnimationFrame = (cb) => {
+  const id = rafSeq++;
+  rafPending.set(id, cb);
+  return id;
+};
+globalThis.cancelAnimationFrame = (id) => { rafPending.delete(id); };
+// La ventana: despachos contados (el trío del store).
+let eventCounts = {};
+globalThis.CustomEvent = class {
+  constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; }
+};
+globalThis.window = {
+  dispatchEvent: (e) => {
+    if (e && e.type) eventCounts[e.type] = (eventCounts[e.type] || 0) + 1;
+    return true;
+  },
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
+// --- El padre: las props del modal. onClose cuenta y,
+// cuando el modal lo pide (backdrop o botón de cierre), el
+// padre baja isOpen — lo modela la propia op tras disparar
+// el manejador, como haría el padre real —.
+let curOpen = true;
+let curDict = {};
+let onCloseTotal = 0;
+function render() {
+  hookIndex = 0;
+  viewTree = mod.PushUpModal({
+    isOpen: curOpen,
+    onClose: () => { onCloseTotal += 1; },
+    langDict: curDict,
+  });
+}
+function flushEffects() {
+  for (const slot of slots) {
+    if (!slot || slot.kind !== 'effect') continue;
+    if (slot.deps === undefined || !depsEqual(slot.deps, slot.nextDeps)) {
+      if (slot.cleanup) {
+        const c = slot.cleanup;
+        slot.cleanup = null;
+        c();
+      }
+      slot.deps = slot.nextDeps;
+      const cl = slot.nextFn();
+      slot.cleanup = typeof cl === 'function' ? cl : null;
+    }
+  }
+}
+function settle() {
+  let guard = 0;
+  do {
+    renderDirty = false;
+    render();
+    flushEffects();
+    guard += 1;
+    if (guard > 100) {
+      console.error('el settle no converge');
+      process.exit(1);
+    }
+  } while (renderDirty);
+}
+function resetHook() {
+  slots = [];
+  viewTree = null;
+  renderDirty = false;
+  rafPending = new Map();
+  onCloseTotal = 0;
+}
+// --- El árbol: búsqueda de controles por su firma en el
+// render (los manejadores son los del fuente).
+function* walk(node) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const n of node) yield* walk(n);
+    return;
+  }
+  if (node.__el) {
+    yield node;
+    yield* walk(node.props && node.props.children);
+  }
+}
+function textOf(node) {
+  if (node === null || node === undefined) return '';
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (node.__el) return textOf(node.props && node.props.children);
+  return '';
+}
+function findEl(pred, what) {
+  for (const el of walk(viewTree)) if (pred(el)) return el;
+  console.error('no se encontró el control: ' + what);
+  process.exit(1);
+}
+// El botón de una fase: hay exactamente UN Button en el
+// árbol por fase y se identifica por su texto resuelto (el
+// diccionario con sus suplentes ||). Si no hay exactamente
+// uno con esa etiqueta, el oráculo cambió: fuera en voz alta.
+function clickButton(label, what) {
+  const matches = [...walk(viewTree)].filter(
+    (el) => el.type === StubButton && textOf(el) === label,
+  );
+  if (matches.length !== 1) {
+    console.error('se esperaba exactamente 1 botón «' + label + '» (' + what + ') y hay ' + matches.length);
+    process.exit(1);
+  }
+  matches[0].props.onClick();
+}
+const dictText = (key, def) => curDict[key] || def;
+// La foto: los slots del doble en el orden de declaración
+// del componente — estados 0..3 (safetyAcked, phase,
+// pushUps, seconds) y refs 4, 5 y 7 (accumMs,
+// segmentStart, lastChimeMinute; el 6, animFrameRef, se
+// reduce a rafArmed) — más lo derivado: isOpen, el total de
+// onClose y el texto visible del contenido (null si el
+// modal está cerrado: Radix no lo monta).
+function snapshot() {
+  let viewText = null;
+  if (curOpen) {
+    const content = findEl((el) => el.type === StubDialogContent, 'DialogContent');
+    viewText = textOf(content);
+  }
+  return JSON.parse(JSON.stringify({
+    safetyAcked: slots[0].value,
+    phase: slots[1].value,
+    pushUps: slots[2].value,
+    seconds: slots[3].value,
+    accumMs: slots[4].current,
+    segmentStart: slots[5].current,
+    lastChimeMinute: slots[7].current,
+    rafArmed: rafPending.size > 0,
+    isOpen: curOpen,
+    onCloseTotal,
+    viewText,
+  }));
+}
+function runOp(op) {
+  if (op.now !== undefined) frozenMs = op.now;
+  if (op.perf !== undefined) perfNow = op.perf;
+  currentMock.log = [];
+  eventCounts = {};
+  cueLog = [];
+  let threw = null;
+  try {
+    switch (op.op) {
+      case 'mount':
+        break;
+      case 'open':
+        curOpen = true;
+        break;
+      case 'closeProp':
+        curOpen = false;
+        break;
+      case 'backdrop': {
+        const dlg = findEl((el) => el.type === StubDialog, 'Dialog');
+        dlg.props.onOpenChange(false);
+        curOpen = false;
+        break;
+      }
+      case 'escape': {
+        const content = findEl((el) => el.type === StubDialogContent, 'DialogContent');
+        if (typeof content.props.onEscapeKeyDown !== 'function') {
+          console.error('DialogContent ya no trae onEscapeKeyDown: el oráculo cambió');
+          process.exit(1);
+        }
+        content.props.onEscapeKeyDown({ preventDefault: () => {} });
+        break;
+      }
+      case 'ack':
+        clickButton(dictText('safetyAckBtn', 'Entendido'), 'botón Entendido del aviso');
+        break;
+      case 'start':
+        clickButton(dictText('startPushUpBtn', 'Comenzar Test en Apnea'), 'botón Comenzar');
+        break;
+      case 'tap':
+        findEl((el) => el.props && el.props.role === 'button', 'círculo de conteo').props.onClick();
+        break;
+      case 'tapKey':
+        findEl((el) => el.props && el.props.role === 'button', 'círculo de conteo')
+          .props.onKeyDown({ key: op.key, preventDefault: () => {} });
+        break;
+      case 'finish':
+        clickButton(dictText('recordPushUpBtn', 'Terminar y Registrar Récord'), 'botón Terminar');
+        break;
+      case 'closeButton':
+        clickButton(dictText('pushUpCloseBtn', 'Cerrar y Ver Progreso'), 'botón Cerrar');
+        curOpen = false;
+        break;
+      case 'frame': {
+        const cbs = [...rafPending.values()];
+        rafPending.clear();
+        for (const cb of cbs) cb();
+        break;
+      }
+      default:
+        console.error('op desconocida: ' + op.op);
+        process.exit(1);
+    }
+    settle();
+  } catch (e) {
+    threw = (e && e.name) || 'Error';
+    try { render(); } catch { /* ni el render sale: queda el último */ }
+  }
+  const events = {
+    'zen-badge-unlocked': eventCounts['zen-badge-unlocked'] || 0,
+    'zen-sync': eventCounts['zen-sync'] || 0,
+    'zen-store-update': eventCounts['zen-store-update'] || 0,
+    'subapp-sync': eventCounts['subapp-sync'] || 0,
+  };
+  return {
+    ...op,
+    result: threw !== null ? { threw } : snapshot(),
+    cues: cueLog.map((c) => [...c]),
+    events,
+    writes: currentMock.log.map((w) => [...w]),
+  };
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  resetHook();
+  curOpen = sc.isOpen !== false;
+  curDict = sc.langDict || {};
+  const mountOp = { op: 'mount', perf: sc.perf || 0, now: sc.now !== undefined ? sc.now : 0 };
+  const ops = [mountOp, ...(sc.ops || [])].map((op) => runOp(op));
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    ...(sc.deviation ? { deviation: sc.deviation } : {}),
+    ...(sc.isOpen === false ? { isOpen: false } : {}),
+    ...(sc.langDict ? { langDict: sc.langDict } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: [...mock.map.entries()],
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedModal = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const storageEmitted = path.join(path.dirname(emittedModal), '..', 'platform', 'storage.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-pu-'));
+  const runnerPath = path.join(dir, 'pu-runner.cjs');
+  fs.writeFileSync(runnerPath, PU_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedModal, storageEmitted, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'pushupsession',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo pushupsession: TSX real del oráculo en composición — PushUpModal sobre zenStore/storage — en proceso hijo con TZ fijada; la cáscara reducida a un doble de React con slots y efectos por dependencias, el árbol JSX materializado por un stub de jsx-runtime con los componentes de UI sustituidos por identidades, el arnés haciendo de padre con las props isOpen/onClose/langDict, dos relojes inyectados por op — performance.now() para el motor por marcas y Date congelado —, el audio y el servicio nativo interceptados como un solo registro de señales; mock registrable con inyección de fallos)',
+    tz,
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`pushupsession: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

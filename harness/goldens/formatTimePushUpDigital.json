@@ -1,0 +1,142 @@
+{
+  "fn": "formatTimePushUpDigital",
+  "mode": "pushupformat",
+  "source": "src/components/PushUpModal.tsx",
+  "oracle": "marodriguezd/Zen",
+  "oracle_sha": "a482e1f51ba01fada1c61df091059b0c7993011f",
+  "generated_by": "harness/gen-goldens.mjs (modo pushupformat: la expresión en línea extraída mecánicamente del TSX real del oráculo y evaluada tal cual; nunca transcrita)",
+  "cases": [
+    {
+      "in": 0,
+      "out": "0:00"
+    },
+    {
+      "in": 0.4,
+      "out": "0:0.4"
+    },
+    {
+      "in": 0.5,
+      "out": "0:0.5"
+    },
+    {
+      "in": 1.5,
+      "out": "0:1.5"
+    },
+    {
+      "in": 5,
+      "out": "0:05"
+    },
+    {
+      "in": 9,
+      "out": "0:09"
+    },
+    {
+      "in": 10,
+      "out": "0:10"
+    },
+    {
+      "in": 30,
+      "out": "0:30"
+    },
+    {
+      "in": 59.4,
+      "out": "0:59.4"
+    },
+    {
+      "in": 59.5,
+      "out": "0:59.5"
+    },
+    {
+      "in": 59.9,
+      "out": "0:59.9"
+    },
+    {
+      "in": 60,
+      "out": "1:00"
+    },
+    {
+      "in": 61.5,
+      "out": "1:1.5"
+    },
+    {
+      "in": 62,
+      "out": "1:02"
+    },
+    {
+      "in": 65,
+      "out": "1:05"
+    },
+    {
+      "in": 90,
+      "out": "1:30"
+    },
+    {
+      "in": 90.25,
+      "out": "1:30.25"
+    },
+    {
+      "in": 119.9,
+      "out": "1:59.900000000000006"
+    },
+    {
+      "in": 120,
+      "out": "2:00"
+    },
+    {
+      "in": 303,
+      "out": "5:03"
+    },
+    {
+      "in": 558,
+      "out": "9:18"
+    },
+    {
+      "in": 599,
+      "out": "9:59"
+    },
+    {
+      "in": 600,
+      "out": "10:00"
+    },
+    {
+      "in": 3599,
+      "out": "59:59"
+    },
+    {
+      "in": 3600,
+      "out": "60:00"
+    },
+    {
+      "in": 3601,
+      "out": "60:01"
+    },
+    {
+      "in": 3661,
+      "out": "61:01"
+    },
+    {
+      "in": 7265,
+      "out": "121:05"
+    },
+    {
+      "in": -0.5,
+      "out": "-1:-0.5"
+    },
+    {
+      "in": -30,
+      "out": "-1:-30"
+    },
+    {
+      "in": -61.5,
+      "out": "-2:-1.5"
+    },
+    {
+      "in": 100000000000000000,
+      "out": "1666666666666666:40"
+    },
+    {
+      "in": 1e+21,
+      "out": "16666666666666666000:40"
+    }
+  ]
+}

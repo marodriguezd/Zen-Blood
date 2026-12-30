@@ -1,0 +1,1291 @@
+/// Motor de sesión de respiración (pieza S-01): la máquina
+/// de estados de src/components/breathing/useBreathingSession.ts
+/// del oráculo — el primer motor de sesión del bloque S — en
+/// composición real sobre la config de L-10
+/// (load_breathing_config / get_config_timings), el historial
+/// de módulo de L-11/L-05 (history_add sobre la ligadura de
+/// burbuja) y historical_best_retention de L-11, que corre al
+/// entrar en cada retención.
+///
+/// LA FRONTERA (trazada con el fuente en la mano): dentro
+/// queda la máquina entera — los seis estados de fase, las
+/// subfases, los tres bucles por marcas con sus acumuladores
+/// y segmentos, los efectos con sus dependencias, las
+/// acciones (start, togglePause, finishEarly, resetSession,
+/// skipToRetention, finishRetention, finishRecovery,
+/// showStats, hideStats) y el listener del guardia
+/// 'zen-pause-session' (pause/exit), que vive en este mismo
+/// hook. Fuera queda la cáscara: React y sus commits (aquí
+/// los efectos se re-ejecutan por dependencias tras cada
+/// acción o tanda de frames, en orden de declaración y hasta
+/// que nada cambia, que es lo que el oráculo observa), los
+/// timers reales (requestAnimationFrame: la cáscara futura
+/// vaciará las tandas; aquí cada op frame es UNA tanda a la
+/// marca inyectada), la RENDERIZACIÓN del audio (las
+/// DECISIONES de señal sí son de la máquina: qué suena, con
+/// qué argumentos y cuántas veces queda registrado en la
+/// lista de señales de la sesión, en el orden exacto) y el
+/// despacho de ventana 'zen-session-state' (aquí contado en
+/// los eventos de la sesión; su detalle {active, isPaused,
+/// app: 'bubble'} es función de la foto).
+///
+/// EL MODELO DE TIEMPO, medido en el fuente: el oráculo
+/// deriva TODO de marcas monotónicas (performance.now()),
+/// NUNCA cuenta ticks — el propio AGENTS del oráculo lo fija
+/// como regla (T1.R2.5) —. Cada bucle guarda un acumulador y
+/// el inicio del segmento vivo, y cada tick calcula
+/// elapsed = accum + (now - start). Hay DOS relojes
+/// inyectados por operación: el perf (el monotónico de los
+/// bucles) y el now_ms (el Date del guardado final y de la
+/// carga del store dentro de historical_best_retention), el
+/// mismo reparto que el arnés congela en el oráculo. La
+/// pausa PLIEGA el segmento en el acumulador y detiene el
+/// bucle: el tiempo en pausa no cuenta ni en la respiración,
+/// ni en la retención, ni en la recuperación, ni en la
+/// duración activa de la sesión (el acumulador de actividad
+/// de E1 pliega con el mismo mecanismo).
+///
+/// LA TABLA DE ESTADOS Y TRANSICIONES (tal cual sale del
+/// fuente; los efectos se citan por su orden de declaración):
+/// - idle: estado inicial y destino de resetSession y de
+///   hideStats. Al entrar, E8 desarma el flag saved y limpia
+///   savedSessionId/sessionDuration.
+/// - start (desde cualquier fase): RECARGA la config del
+///   almacén, isPlaying=true, ronda 1, respiración 0,
+///   resultados [] y fase breathing. NO toca isPaused, ni
+///   retentionTime, ni el acumulador de actividad, ni el
+///   flag saved (ver «la segunda sesión» abajo), ni los
+///   internos del bucle de respiración si la fase ya era
+///   breathing (ver «el reinicio» abajo).
+/// - breathing: E5 arma el bucle: al entrar, si el inicio de
+///   respiración es null pone la marca y, si el contador
+///   interno es 0, lo lleva a 1 y currentBreath=1 (la
+///   subfase NO se pone aquí: la pone el primer tick por su
+///   rama !== 'inhale', para que la esfera monte en reposo).
+///   Cada tick: elapsed < inhale → subfase inhale (señal de
+///   inhalación al cambiar y aviso de última respiración si
+///   el contador ES config.breaths, con su llave ronda:
+///   respiración ya avisada); inhale <= elapsed < total →
+///   subfase exhale (señal al cambiar); elapsed >= total →
+///   el segmento se reinicia a la marca y, si el contador
+///   >= breaths, el bucle se detiene, retentionTime=0 y
+///   fase retention (señal de última respiración); si no,
+///   contador+1, currentBreath=contador, subfase inhale,
+///   señal y aviso. UN tick avanza COMO MUCHO una
+///   respiración, por grande que sea el salto de la marca.
+/// - skipToRetention (acción): retentionTime=0 y fase
+///   retention, desde la fase que sea — sin aviso de última
+///   respiración (no hay respiración natural que avisar) y
+///   sin tocar los acumuladores de retención.
+/// - retention: al entrar (E6, cuando inicio==null y
+///   acumulador==0: la condición se reevalúa en cada
+///   re-ejecución del efecto, así que una entrada en pausa
+///   lee el mejor histórico al entrar Y OTRA VEZ al reanudar
+///   si aún no hubo tick) se reinician los flags de
+///   objetivo/récord/minuto, isNewPb=false, retentionTime=0
+///   y se lee historicalBestRetention() ENTERO (su carga del
+///   store corre con todas sus escrituras y eventos). Cada
+///   tick: retentionTime = floor(total/1000); si hay
+///   objetivo (> 0) y se alcanza por primera vez, señal de
+///   objetivo; si el mejor histórico es >= 30 y se supera
+///   por primera vez, isNewPb=true y señal de récord; si el
+///   segundo cae EXACTO en un minuto nuevo, señal de minuto
+///   con el número. NO hay tope ni cierre automático: la
+///   retención dura lo que el usuario tarde en pulsar.
+/// - finishRetention (acción): calcula el total desde los
+///   acumuladores con Math.max(0, …) sobre el segmento vivo,
+///   floor a segundos, y añade {round: currentRound,
+///   retentionTime} SOLO si la ronda no consta ya (la doble
+///   pulsación no duplica); fase recovery. Pulsado FUERA de
+///   la retención hace lo mismo con los acumuladores a cero:
+///   añade la ronda con 0 y salta a recovery — el callback
+///   crudo no mira la fase, y el porte tampoco.
+/// - recovery: E7 al entrar (misma condición de entrada que
+///   E6) pone subfase inhaling, display 3 y marca; el total
+///   es 3000 + (recoveryDurationSec || 15)*1000 + 3000 ms.
+///   Tick: inhaling (señal de inhalación una vez; display =
+///   max(1, ceil(restante/1000)); progreso = elapsed/3000
+///   *100), holding (señal de recuperación una vez; display
+///   = max(0, ceil(restante/1000)); progreso = restante/
+///   total*100, decreciente), exhaling (señal una vez;
+///   display = max(1, ceil(restante/1000)); progreso = 0) y
+///   al llegar al total, finishRecovery.
+/// - finishRecovery (acción o fin del tick): cancela el
+///   bucle, subfase idle, y si currentRound >= rounds Y
+///   rounds !== 11 (la comparación es la de JS: >= coacciona
+///   y el !== es estricto, así que un "11" cadena cierra y
+///   un 11 número no) → fase finished; si no, ronda+1,
+///   currentBreath=0 y fase breathing.
+/// - finished: E8 guarda UNA vez (flag saved): el registro
+///   {retentionSeconds: suma, retentionTimes, rounds:
+///   resultados.length || config.rounds (sin resultados, la
+///   ronda sale de la config tal cual, aunque sea una
+///   cadena), speed: 'custom-<customTime>' si speed es
+///   exactamente 'custom' y si no la speed tal cual,
+///   sensations: []} vía addBreathingSession, y
+///   sessionDuration = max(segundos activos, suma de
+///   retenciones). finishEarly llega aquí desde cualquier
+///   fase con lo que haya: LA SESIÓN PARCIAL SE GUARDA, sin
+///   marca alguna — y la retención en curso NO se añade
+///   (finishRetention nunca se pulsó).
+/// - stats: showStats lleva a stats desde donde sea;
+///   hideStats vuelve a idle (con el desarme de E8).
+///
+/// DOS QUIRKS FIJADOS POR LOS DORADOS, no por gusto:
+/// - LA SEGUNDA SESIÓN SIN PASAR POR IDLE NO SE GUARDA: el
+///   flag saved solo se desarma cuando la fase pasa por
+///   idle; un start directo desde finished corre la sesión
+///   entera pero al cerrarla E8 ve saved puesto y no hay
+///   segundo add: savedSessionId y sessionDuration quedan
+///   los de la primera. Tras un hideStats (idle), la
+///   siguiente sesión guarda con normalidad.
+/// - EL REINICIO EN MITAD DE LA RESPIRACIÓN NO REINICIA EL
+///   BUCLE: start pone currentBreath=0 y resultados=[], pero
+///   las dependencias de E5 no cambian (misma ronda, misma
+///   config en valores) y el efecto no se re-ejecuta: el
+///   contador interno y la marca del segmento siguen donde
+///   iban, y la siguiente respiración que la vista muestra
+///   es la que el contador diga, no la 1.
+///
+/// LA PAUSA, EN DETALLE: togglePause y el guardia voltean o
+/// fijan isPaused; los efectos pliegan cada acumulador con
+/// la marca de la pausa (el de retención con Math.max(0, …);
+/// los otros dos sin suelo, como el fuente) y los bucles se
+/// desarman: un frame en pausa no produce ticks. Al reanudar,
+/// cada bucle pone una marca nueva y sigue del acumulador.
+///
+/// DESVIACIÓN DECLARADA (S-01/F1, fijada en el corpus con
+/// su bloque): una entrada null en el historial de módulo
+/// hace que historicalBestRetention LANCE TypeError en el
+/// oráculo al entrar en retención (lee s.retentionSeconds
+/// de la entrada), dentro del efecto, tras haber corrido la
+/// carga del store: la cáscara quedaría rota. El porte
+/// falla esa op por su canal HistoryFault.NullEntry (el de
+/// L-05/L-11 para el mismo lanzamiento) tras la misma carga
+/// y deja la máquina en fase retention con los flags de
+/// entrada reiniciados y el bucle sin armar — su foto tras
+/// el fallo es la declarada en los portOps del escenario.
+namespace zenblood
+
+/// Las fases de la sesión (el BreathingPhase del oráculo).
+@derive(Copy)
+pub enum SessionPhase {
+    Idle
+    Breathing
+    Retention
+    Recovery
+    Finished
+    Stats
+}
+
+/// Las subfases de respiración (BreathSubPhase).
+@derive(Copy)
+pub enum BreathSub {
+    SubIdle
+    Inhale
+    Exhale
+}
+
+/// Las subfases de recuperación (RecoverySubPhase).
+@derive(Copy)
+pub enum RecoverySub {
+    RecIdle
+    Inhaling
+    Holding
+    Exhaling
+}
+
+/// Un resultado de ronda (el RoundResult del oráculo:
+/// {round, retentionTime} en ese orden).
+@derive(Copy)
+pub struct SessionRound {
+    round: i64
+    retention_time: i64
+}
+
+/// Los contadores de la frontera de eventos de la sesión:
+/// session_state cuenta los despachos 'zen-session-state'
+/// del efecto E2; subapp_sync y la mitad de zen_sync salen
+/// del dispatchSync del add final (el sync_count de la
+/// ligadura, traducido); badge_unlocked, la otra mitad de
+/// zen_sync y store_update salen del StoreEvents de las
+/// cargas del store dentro de historical_best_retention.
+@derive(Copy)
+pub struct BreathingEvents {
+    session_state: u64
+    subapp_sync: u64
+    zen_sync: u64
+    badge_unlocked: u64
+    store_update: u64
+}
+
+/// Unos contadores a cero.
+pub fn BreathingEvents.new() -> BreathingEvents {
+    BreathingEvents {
+        session_state: 0,
+        subapp_sync: 0,
+        zen_sync: 0,
+        badge_unlocked: 0,
+        store_update: 0,
+    }
+}
+
+/// La máquina de sesión de respiración: el estado del hook
+/// (los campos del return, en su orden), los refs de los
+/// tres bucles y del acumulador de actividad, el historial
+/// ligado, la frontera de eventos, la lista de señales de
+/// audio desde la última recogida y las dependencias
+/// previas de los efectos (el commit anterior del doble).
+pub struct BreathingSession {
+    config: Json
+    phase: SessionPhase
+    current_round: i64
+    current_breath: i64
+    retention_time: i64
+    is_playing: bool
+    is_paused: bool
+    breath_sub: BreathSub
+    recovery_sub: RecoverySub
+    round_results: Vec<SessionRound>
+    is_new_pb: bool
+    recovery_display: i64
+    recovery_progress: f64
+    session_duration: Option<i64>
+    saved_session_id: Option<str>
+    // El acumulador de actividad de E1 (getSessionActiveSeconds).
+    active_accum_ms: f64
+    active_segment_start: Option<f64>
+    saved: bool
+    // El bucle de respiración (E5 y su tick).
+    breath_count: i64
+    breath_start: Option<f64>
+    breath_accum_ms: f64
+    breath_armed: bool
+    last_warned_key: Option<str>
+    // El bucle de retención (E6 y su tick).
+    ret_start: Option<f64>
+    ret_accum_ms: f64
+    ret_armed: bool
+    last_beep_minute: i64
+    target_reached: bool
+    pb_reached: bool
+    historical_best: f64
+    // El bucle de recuperación (E7 y su tick).
+    rec_start: Option<f64>
+    rec_accum_ms: f64
+    rec_armed: bool
+    rec_cue_inhale: bool
+    rec_cue_hold: bool
+    rec_cue_exhale: bool
+    // La ligadura, la frontera y las señales.
+    history: ModuleHistory
+    events: BreathingEvents
+    cues: Vec<Json>
+    // Las dependencias del commit anterior, por efecto.
+    fx_started: bool
+    fx_ab_phase: i64
+    fx_ab_paused: bool
+    fx4_playing: bool
+    fx4_phase: i64
+    fx4_round: i64
+    fx5_playing: bool
+    fx5_paused: bool
+    fx5_phase: i64
+    fx5_round: i64
+    fx5_breaths: Json
+    fx5_volume: Json
+    fx5_inhale: Json
+    fx5_exhale: Json
+    fx6_phase: i64
+    fx6_paused: bool
+    fx6_volume: Json
+    fx6_target: Json
+    fx7_phase: i64
+    fx7_paused: bool
+    fx7_volume: Json
+    fx7_recovery: Json
+    fx7_round: i64
+    fx7_rounds: Json
+    fx8_phase: i64
+    fx8_results: Vec<SessionRound>
+    fx8_config: Json
+}
+
+// ---------------------------------------------------------------------
+// Ayudantes
+// ---------------------------------------------------------------------
+
+priv fn bs_phase_code(p: SessionPhase) -> i64 {
+    match p {
+        .Idle => 0
+        .Breathing => 1
+        .Retention => 2
+        .Recovery => 3
+        .Finished => 4
+        .Stats => 5
+    }
+}
+
+priv fn bs_phase_name(p: SessionPhase) -> str {
+    match p {
+        .Idle => "idle"
+        .Breathing => "breathing"
+        .Retention => "retention"
+        .Recovery => "recovery"
+        .Finished => "finished"
+        .Stats => "stats"
+    }
+}
+
+priv fn bs_breath_sub_name(p: BreathSub) -> str {
+    match p {
+        .SubIdle => "idle"
+        .Inhale => "inhale"
+        .Exhale => "exhale"
+    }
+}
+
+priv fn bs_recovery_sub_name(p: RecoverySub) -> str {
+    match p {
+        .RecIdle => "idle"
+        .Inhaling => "inhaling"
+        .Holding => "holding"
+        .Exhaling => "exhaling"
+    }
+}
+
+// Number(campo) para la aritmética de la máquina: el campo
+// presente se coacciona con el Number() entero de L-06; el
+// ausente es el undefined de JS y su Number() es NaN (el
+// json_get de la config cargada siempre lo trae, pero la
+// máquina no lo supone).
+priv fn bs_field_num(config: Json, key: str) -> f64 {
+    match json_get(config, key) {
+        .Some(v) => js_number_of_value(v)
+        .None => 0.0 / 0.0
+    }
+}
+
+// Un campo crudo de la config (para las señales y las
+// dependencias, donde el oráculo pasa el valor tal cual);
+// el ausente viaja como null, que es lo que el paso por
+// JSON haría de un undefined.
+priv fn bs_field_json(config: Json, key: str) -> Json {
+    match json_get(config, key) {
+        .Some(v) => v
+        .None => Json.Null
+    }
+}
+
+// El Math.round de JS con la fórmula de la casa.
+priv fn bs_js_round(x: f64) -> i64 {
+    (x + 0.5).floor().to_i64()
+}
+
+// El String(valor) de JS sobre un Json (con el ausente como
+// undefined), para el 'custom-<customTime>' del guardado:
+// el espejo del de L-10 para su concatenación.
+priv fn bs_value_to_string(v: Option<Json>) -> str {
+    match v {
+        .None => "undefined"
+        .Some(Json.Str(s)) => s.clone()
+        .Some(Json.Num(n)) => {
+            if n != n { return "NaN" }
+            if n == 1.0 / 0.0 { return "Infinity" }
+            if n == -1.0 / 0.0 { return "-Infinity" }
+            json_format_num(n)
+        }
+        .Some(Json.Bool(x)) => if x { "true" } else { "false" }
+        .Some(Json.Null) => "null"
+        .Some(Json.Arr(items)) => js_array_to_string(items)
+        .Some(Json.Obj(_)) => "[object Object]"
+    }
+}
+
+// Registra una señal de audio: [nombre, ...args] como Json,
+// en el orden en que la máquina la decide.
+priv fn bs_cue(mut s: BreathingSession, name: str, move args: Vec<Json>) {
+    let cue: Vec<Json> = Vec.new()
+    cue.push(Json.Str(name.clone()))
+    for a in args {
+        cue.push(a.clone())
+    }
+    s.cues.push(Json.Arr(cue))
+}
+
+// El aviso de última respiración del tick: solo si el
+// contador ES config.breaths (igualdad estricta de JS: un
+// breaths cadena nunca es el contador) y solo una vez por
+// llave ronda:respiración — la pausa y la reanudación no lo
+// repiten, y el salto a retención nunca lo produce.
+priv fn bs_warn_if_last(mut s: BreathingSession) {
+    let is_last = match json_get(s.config, "breaths") {
+        .Some(Json.Num(n)) => n == s.breath_count.to_f64()
+        _ => false
+    }
+    if !is_last { return }
+    let key = std.text.show(s.current_round)
+    key.push(":")
+    key.push(std.text.show(s.breath_count))
+    if s.last_warned_key is .Some(k) && k == key { return }
+    s.last_warned_key = .Some(key)
+    bs_cue(mut s, "playLastBreathWarningCue", [bs_field_json(s.config, "volume")])
+}
+
+// Los segundos activos de la sesión (getSessionActiveSeconds):
+// el acumulador más el segmento vivo, redondeado como JS.
+priv fn bs_active_seconds(s: BreathingSession, perf: f64) -> i64 {
+    let ms = s.active_accum_ms
+    if s.active_segment_start is .Some(st) {
+        ms += perf - st
+    }
+    bs_js_round(ms / 1000.0)
+}
+
+// ---------------------------------------------------------------------
+// Construcción y foto
+// ---------------------------------------------------------------------
+
+/// Crea la máquina: la config inicial sale del loader de
+/// L-10 (el useState(loadBreathingConfig) del montaje) y
+/// todo lo demás nace como en el hook — fase idle, ronda 1,
+/// display de recuperación 3 y los refs a cero. Los efectos
+/// del montaje corren con la primera op (breathing_mount o
+/// la que sea): hasta entonces la máquina no ha despachado
+/// nada, como el hook antes del primer commit.
+pub fn breathing_session_new<B: StorageBackend>(b: B) -> BreathingSession {
+    BreathingSession {
+        config: load_breathing_config(b),
+        phase: .Idle,
+        current_round: 1,
+        current_breath: 0,
+        retention_time: 0,
+        is_playing: false,
+        is_paused: false,
+        breath_sub: .SubIdle,
+        recovery_sub: .RecIdle,
+        round_results: [],
+        is_new_pb: false,
+        recovery_display: 3,
+        recovery_progress: 0.0,
+        session_duration: .None,
+        saved_session_id: .None,
+        active_accum_ms: 0.0,
+        active_segment_start: .None,
+        saved: false,
+        breath_count: 0,
+        breath_start: .None,
+        breath_accum_ms: 0.0,
+        breath_armed: false,
+        last_warned_key: .None,
+        ret_start: .None,
+        ret_accum_ms: 0.0,
+        ret_armed: false,
+        last_beep_minute: 0,
+        target_reached: false,
+        pb_reached: false,
+        historical_best: 0.0,
+        rec_start: .None,
+        rec_accum_ms: 0.0,
+        rec_armed: false,
+        rec_cue_inhale: false,
+        rec_cue_hold: false,
+        rec_cue_exhale: false,
+        history: new_breathing_history(),
+        events: BreathingEvents.new(),
+        cues: [],
+        fx_started: false,
+        fx_ab_phase: -1,
+        fx_ab_paused: false,
+        fx4_playing: false,
+        fx4_phase: -1,
+        fx4_round: -1,
+        fx5_playing: false,
+        fx5_paused: false,
+        fx5_phase: -1,
+        fx5_round: -1,
+        fx5_breaths: Json.Null,
+        fx5_volume: Json.Null,
+        fx5_inhale: Json.Null,
+        fx5_exhale: Json.Null,
+        fx6_phase: -1,
+        fx6_paused: false,
+        fx6_volume: Json.Null,
+        fx6_target: Json.Null,
+        fx7_phase: -1,
+        fx7_paused: false,
+        fx7_volume: Json.Null,
+        fx7_recovery: Json.Null,
+        fx7_round: -1,
+        fx7_rounds: Json.Null,
+        fx8_phase: -1,
+        fx8_results: [],
+        fx8_config: Json.Null,
+    }
+}
+
+/// La foto del estado: los campos del return del hook, en
+/// su orden, con la config tal cual (la forma plana sale
+/// del json_stringify del que compare).
+pub fn breathing_snapshot(s: BreathingSession) -> Json {
+    let results: Vec<Json> = Vec.new()
+    for r in s.round_results {
+        let fields: Vec<JsonField> = Vec.new()
+        fields.push(JsonField { key: "round", value: Json.Num(r.round.to_f64()) })
+        fields.push(JsonField { key: "retentionTime", value: Json.Num(r.retention_time.to_f64()) })
+        results.push(Json.Obj(fields))
+    }
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "config", value: s.config.clone() })
+    fields.push(JsonField { key: "phase", value: Json.Str(bs_phase_name(s.phase)) })
+    fields.push(JsonField { key: "currentRound", value: Json.Num(s.current_round.to_f64()) })
+    fields.push(JsonField { key: "currentBreath", value: Json.Num(s.current_breath.to_f64()) })
+    fields.push(JsonField { key: "retentionTime", value: Json.Num(s.retention_time.to_f64()) })
+    fields.push(JsonField { key: "isPlaying", value: Json.Bool(s.is_playing) })
+    fields.push(JsonField { key: "isPaused", value: Json.Bool(s.is_paused) })
+    fields.push(JsonField { key: "breathSubPhase", value: Json.Str(bs_breath_sub_name(s.breath_sub)) })
+    fields.push(JsonField { key: "recoverySubPhase", value: Json.Str(bs_recovery_sub_name(s.recovery_sub)) })
+    fields.push(JsonField { key: "roundResults", value: Json.Arr(results) })
+    fields.push(JsonField { key: "isNewPb", value: Json.Bool(s.is_new_pb) })
+    fields.push(JsonField { key: "recoveryDisplay", value: Json.Num(s.recovery_display.to_f64()) })
+    fields.push(JsonField { key: "recoveryProgress", value: Json.Num(s.recovery_progress) })
+    fields.push(JsonField {
+        key: "sessionDuration",
+        value: match s.session_duration {
+            .Some(n) => Json.Num(n.to_f64())
+            .None => Json.Null
+        },
+    })
+    fields.push(JsonField {
+        key: "savedSessionId",
+        value: match s.saved_session_id {
+            .Some(id) => Json.Str(id.clone())
+            .None => Json.Null
+        },
+    })
+    Json.Obj(fields)
+}
+
+/// Recoge las señales decididas desde la última recogida
+/// (la lista queda vacía): es el registro por operación
+/// que los dorados fijan.
+pub fn breathing_take_cues(mut s: BreathingSession) -> Vec<Json> {
+    std.mem.take(mut s.cues)
+}
+
+/// Los contadores de la frontera de eventos de la sesión.
+pub fn breathing_events(s: BreathingSession) -> BreathingEvents {
+    s.events
+}
+
+// ---------------------------------------------------------------------
+// Los efectos, en orden de declaración, re-ejecutados por
+// dependencias tras cada acción o tanda (el ciclo de
+// commits de la cáscara, reducido a su observable).
+// ---------------------------------------------------------------------
+
+priv fn bs_results_eq(a: Vec<SessionRound>, b: Vec<SessionRound>) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i].round != b[i].round || a[i].retention_time != b[i].retention_time { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn bs_run_effects<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    let force = !s.fx_started
+    s.fx_started = true
+    let pass: u64 = 0
+    let settled = false
+    while !settled {
+        let ran = false
+        let changed = false
+        let forced = force && pass == 0
+
+        // E1 [phase, isPaused]: el segmento de actividad.
+        // E2 [phase, isPaused]: el despacho 'zen-session-state'.
+        // (Las dos comparten dependencias: corren juntas.)
+        if forced || s.fx_ab_phase != bs_phase_code(s.phase) || s.fx_ab_paused != s.is_paused {
+            ran = true
+            s.fx_ab_phase = bs_phase_code(s.phase)
+            s.fx_ab_paused = s.is_paused
+            let active = bs_is_active_phase(s.phase)
+            if active && !s.is_paused {
+                if s.active_segment_start is .None {
+                    s.active_segment_start = .Some(perf)
+                }
+            } else if s.active_segment_start is .Some(st) {
+                s.active_accum_ms += perf - st
+                s.active_segment_start = .None
+            }
+            s.events.session_state += 1
+        }
+
+        // E4 [isPlaying, phase, currentRound]: el reinicio de
+        // los internos del bucle de respiración al salir de
+        // la fase o al parar la reproducción.
+        if forced || s.fx4_playing != s.is_playing || s.fx4_phase != bs_phase_code(s.phase)
+            || s.fx4_round != s.current_round {
+            ran = true
+            s.fx4_playing = s.is_playing
+            s.fx4_phase = bs_phase_code(s.phase)
+            s.fx4_round = s.current_round
+            if !s.is_playing || !(s.phase is .Breathing) {
+                s.breath_count = 0
+                s.breath_accum_ms = 0.0
+                s.breath_start = .None
+                if !(s.breath_sub is .SubIdle) {
+                    s.breath_sub = .SubIdle
+                    changed = true
+                }
+                s.last_warned_key = .None
+            }
+        }
+
+        // E5 [isPlaying, isPaused, phase, currentRound,
+        // breaths, volume, inhale, exhale]: el bucle de
+        // respiración. La limpieza desarma el frame pendiente
+        // antes de que el cuerpo decida.
+        let timings5 = get_config_timings(s.config)
+        if forced || s.fx5_playing != s.is_playing || s.fx5_paused != s.is_paused
+            || s.fx5_phase != bs_phase_code(s.phase) || s.fx5_round != s.current_round
+            || !json_deep_eq(s.fx5_breaths, bs_field_json(s.config, "breaths"))
+            || !json_deep_eq(s.fx5_volume, bs_field_json(s.config, "volume"))
+            || !json_deep_eq(s.fx5_inhale, bs_field_json(timings5, "inhale"))
+            || !json_deep_eq(s.fx5_exhale, bs_field_json(timings5, "exhale")) {
+            ran = true
+            s.fx5_playing = s.is_playing
+            s.fx5_paused = s.is_paused
+            s.fx5_phase = bs_phase_code(s.phase)
+            s.fx5_round = s.current_round
+            s.fx5_breaths = bs_field_json(s.config, "breaths")
+            s.fx5_volume = bs_field_json(s.config, "volume")
+            s.fx5_inhale = bs_field_json(timings5, "inhale")
+            s.fx5_exhale = bs_field_json(timings5, "exhale")
+            s.breath_armed = false
+            if s.is_playing && s.phase is .Breathing {
+                if s.is_paused {
+                    if s.breath_start is .Some(st) {
+                        s.breath_accum_ms += perf - st
+                        s.breath_start = .None
+                    }
+                } else {
+                    if s.breath_start is .None {
+                        s.breath_start = .Some(perf)
+                        if s.breath_count == 0 {
+                            s.breath_count = 1
+                            if s.current_breath != 1 {
+                                s.current_breath = 1
+                                changed = true
+                            }
+                        }
+                    }
+                    s.breath_armed = true
+                }
+            }
+        }
+
+        // E6 [phase, isPaused, volume, targetRetentionSec]:
+        // la retención. La entrada lee el mejor histórico
+        // entero (la única vía de fallo de la máquina: la
+        // entrada null de L-11, S-01/F1).
+        if forced || s.fx6_phase != bs_phase_code(s.phase) || s.fx6_paused != s.is_paused
+            || !json_deep_eq(s.fx6_volume, bs_field_json(s.config, "volume"))
+            || !json_deep_eq(s.fx6_target, bs_field_json(s.config, "targetRetentionSec")) {
+            ran = true
+            s.fx6_phase = bs_phase_code(s.phase)
+            s.fx6_paused = s.is_paused
+            s.fx6_volume = bs_field_json(s.config, "volume")
+            s.fx6_target = bs_field_json(s.config, "targetRetentionSec")
+            s.ret_armed = false
+            if s.phase is .Retention {
+                if s.ret_start is .None && s.ret_accum_ms == 0.0 {
+                    s.last_beep_minute = 0
+                    s.target_reached = false
+                    s.pb_reached = false
+                    if s.is_new_pb {
+                        s.is_new_pb = false
+                        changed = true
+                    }
+                    s.retention_time = 0
+                    let ev = StoreEvents.new()
+                    let best = historical_best_retention(
+                        mut b, now_ms, offset_at, offset_min_at, mut ev,
+                    )?
+                    s.historical_best = best
+                    s.events.badge_unlocked += ev.badge_unlocked
+                    s.events.zen_sync += ev.sync
+                    s.events.store_update += ev.store_update
+                }
+                if s.is_paused {
+                    if s.ret_start is .Some(st) {
+                        let delta = perf - st
+                        s.ret_accum_ms += if delta > 0.0 { delta } else { 0.0 }
+                        s.ret_start = .None
+                    }
+                } else {
+                    if s.ret_start is .None {
+                        s.ret_start = .Some(perf)
+                    }
+                    s.ret_armed = true
+                }
+            } else {
+                s.ret_start = .None
+                s.ret_accum_ms = 0.0
+                s.target_reached = false
+                s.pb_reached = false
+                if s.is_new_pb {
+                    s.is_new_pb = false
+                    changed = true
+                }
+            }
+        }
+
+        // E7 [phase, isPaused, volume, recoveryDurationSec,
+        // finishRecovery]: la recuperación (la identidad de
+        // finishRecovery depende de currentRound y rounds).
+        if forced || s.fx7_phase != bs_phase_code(s.phase) || s.fx7_paused != s.is_paused
+            || !json_deep_eq(s.fx7_volume, bs_field_json(s.config, "volume"))
+            || !json_deep_eq(s.fx7_recovery, bs_field_json(s.config, "recoveryDurationSec"))
+            || s.fx7_round != s.current_round
+            || !json_deep_eq(s.fx7_rounds, bs_field_json(s.config, "rounds")) {
+            ran = true
+            s.fx7_phase = bs_phase_code(s.phase)
+            s.fx7_paused = s.is_paused
+            s.fx7_volume = bs_field_json(s.config, "volume")
+            s.fx7_recovery = bs_field_json(s.config, "recoveryDurationSec")
+            s.fx7_round = s.current_round
+            s.fx7_rounds = bs_field_json(s.config, "rounds")
+            s.rec_armed = false
+            if !(s.phase is .Recovery) {
+                s.rec_start = .None
+                s.rec_accum_ms = 0.0
+                s.rec_cue_inhale = false
+                s.rec_cue_hold = false
+                s.rec_cue_exhale = false
+            } else {
+                if s.rec_start is .None && s.rec_accum_ms == 0.0 {
+                    s.rec_start = .Some(perf)
+                    s.rec_cue_inhale = false
+                    s.rec_cue_hold = false
+                    s.rec_cue_exhale = false
+                    if !(s.recovery_sub is .Inhaling) {
+                        s.recovery_sub = .Inhaling
+                        changed = true
+                    }
+                    if s.recovery_display != 3 {
+                        s.recovery_display = 3
+                        changed = true
+                    }
+                }
+                if s.is_paused {
+                    if s.rec_start is .Some(st) {
+                        s.rec_accum_ms += perf - st
+                        s.rec_start = .None
+                    }
+                } else {
+                    if s.rec_start is .None {
+                        s.rec_start = .Some(perf)
+                    }
+                    s.rec_armed = true
+                }
+            }
+        }
+
+        // E8 [phase, roundResults, config]: el guardado al
+        // terminar y el desarme al pasar por idle.
+        if forced || s.fx8_phase != bs_phase_code(s.phase)
+            || !bs_results_eq(s.fx8_results, s.round_results)
+            || !json_deep_eq(s.fx8_config, s.config) {
+            ran = true
+            s.fx8_phase = bs_phase_code(s.phase)
+            s.fx8_results = s.round_results.clone()
+            s.fx8_config = s.config.clone()
+            if s.phase is .Finished && !s.saved {
+                s.saved = true
+                let total_ret: i64 = 0
+                for r in s.round_results {
+                    total_ret += r.retention_time
+                }
+                let active_secs = bs_active_seconds(s, perf)
+                let duration = if active_secs > total_ret { active_secs } else { total_ret }
+                if s.session_duration != .Some(duration) {
+                    s.session_duration = .Some(duration)
+                    changed = true
+                }
+                let times: Vec<Json> = Vec.new()
+                for r in s.round_results {
+                    times.push(Json.Num(r.retention_time.to_f64()))
+                }
+                let rounds_value = if s.round_results.len() > 0 {
+                    Json.Num(s.round_results.len().to_f64())
+                } else {
+                    bs_field_json(s.config, "rounds")
+                }
+                let speed_value = match json_get(s.config, "speed") {
+                    .Some(Json.Str(sp)) => {
+                        if sp == "custom" {
+                            let suffix = bs_value_to_string(json_get(s.config, "customTime"))
+                            let text = "custom-"
+                            text.push(suffix)
+                            Json.Str(text)
+                        } else {
+                            Json.Str(sp.clone())
+                        }
+                    }
+                    .Some(v) => v
+                    .None => Json.Null
+                }
+                let fields: Vec<JsonField> = Vec.new()
+                fields.push(JsonField { key: "retentionSeconds", value: Json.Num(total_ret.to_f64()) })
+                fields.push(JsonField { key: "retentionTimes", value: Json.Arr(times) })
+                fields.push(JsonField { key: "rounds", value: rounds_value })
+                fields.push(JsonField { key: "speed", value: speed_value })
+                fields.push(JsonField { key: "sensations", value: Json.Arr([]) })
+                let syncs_before = s.history.sync_count
+                let h = std.mem.replace(mut s.history, new_breathing_history())
+                let id = history_add(mut h, mut b, Json.Obj(fields), now_ms)
+                let syncs = h.sync_count - syncs_before
+                s.history = h
+                s.events.subapp_sync += syncs
+                s.events.zen_sync += syncs
+                if s.saved_session_id != .Some(id.clone()) {
+                    s.saved_session_id = .Some(id)
+                    changed = true
+                }
+            }
+            if s.phase is .Idle {
+                s.saved = false
+                if s.saved_session_id is .Some(_) {
+                    s.saved_session_id = .None
+                    changed = true
+                }
+                if s.session_duration is .Some(_) {
+                    s.session_duration = .None
+                    changed = true
+                }
+            }
+        }
+
+        if !ran && !changed { settled = true }
+        pass += 1
+        if pass > 100 { settled = true }
+    }
+}
+
+// ¿Es una fase activa para el acumulador de actividad de
+// E1 (breathing, retention o recovery)?
+priv fn bs_is_active_phase(p: SessionPhase) -> bool {
+    match p {
+        .Breathing => true
+        .Retention => true
+        .Recovery => true
+        _ => false
+    }
+}
+
+// ---------------------------------------------------------------------
+// Los ticks (el cuerpo de cada bucle; la tanda los invoca a
+// la marca de la op y el settle posterior hace el resto).
+// ---------------------------------------------------------------------
+
+priv fn bs_breath_tick(mut s: BreathingSession, perf: f64) {
+    if s.breath_start is .None { return }
+    let start = match s.breath_start {
+        .Some(v) => v
+        .None => 0.0
+    }
+    let elapsed = s.breath_accum_ms + (perf - start)
+    let timings = get_config_timings(s.config)
+    let inhale = bs_field_num(timings, "inhale")
+    let exhale = bs_field_num(timings, "exhale")
+    let total = inhale + exhale
+    if elapsed < inhale {
+        if !(s.breath_sub is .Inhale) {
+            s.breath_sub = .Inhale
+            bs_cue(mut s, "playInhaleCue", [bs_field_json(s.config, "volume"), Json.Num(inhale)])
+            bs_warn_if_last(mut s)
+        }
+    } else if elapsed < total {
+        if !(s.breath_sub is .Exhale) {
+            s.breath_sub = .Exhale
+            bs_cue(mut s, "playExhaleCue", [bs_field_json(s.config, "volume"), Json.Num(exhale)])
+        }
+    } else {
+        s.breath_accum_ms = 0.0
+        s.breath_start = .Some(perf)
+        if s.breath_count.to_f64() >= bs_field_num(s.config, "breaths") {
+            // El bucle se detiene y NO se re-registra: la
+            // tanda ya consumió el frame (breath_armed quedó
+            // a false en breathing_frame).
+            s.breath_count = 0
+            s.breath_accum_ms = 0.0
+            s.breath_start = .None
+            s.breath_sub = .SubIdle
+            s.retention_time = 0
+            s.phase = .Retention
+            bs_cue(mut s, "playLastBreathCue", [bs_field_json(s.config, "volume")])
+            return
+        }
+        s.breath_count += 1
+        s.current_breath = s.breath_count
+        s.breath_sub = .Inhale
+        bs_cue(mut s, "playInhaleCue", [bs_field_json(s.config, "volume"), Json.Num(inhale)])
+        bs_warn_if_last(mut s)
+    }
+    s.breath_armed = true
+}
+
+priv fn bs_retention_tick(mut s: BreathingSession, perf: f64) {
+    if s.ret_start is .None { return }
+    let start = match s.ret_start {
+        .Some(v) => v
+        .None => 0.0
+    }
+    let total_sec = ((s.ret_accum_ms + (perf - start)) / 1000.0).floor().to_i64()
+    s.retention_time = total_sec
+    let target = bs_field_num(s.config, "targetRetentionSec")
+    if target > 0.0 && total_sec.to_f64() >= target && !s.target_reached {
+        s.target_reached = true
+        bs_cue(mut s, "playTargetReachedCue", [bs_field_json(s.config, "volume")])
+    }
+    if s.historical_best >= 30.0 && total_sec.to_f64() > s.historical_best && !s.pb_reached {
+        s.pb_reached = true
+        s.is_new_pb = true
+        bs_cue(mut s, "playPersonalBestCue", [bs_field_json(s.config, "volume")])
+    }
+    let minute = total_sec / 60
+    if minute > 0 && total_sec % 60 == 0 && minute > s.last_beep_minute {
+        s.last_beep_minute = minute
+        bs_cue(
+            mut s,
+            "playRetentionMinuteCue",
+            [bs_field_json(s.config, "volume"), Json.Num(minute.to_f64())],
+        )
+    }
+    s.ret_armed = true
+}
+
+// El finishRecovery compartido (la acción y el fin del tick
+// de recuperación): solo mueve estado; los efectos corren
+// en el settle de la op.
+priv fn bs_do_finish_recovery(mut s: BreathingSession) {
+    s.rec_armed = false
+    s.recovery_sub = .RecIdle
+    let rounds = json_get(s.config, "rounds")
+    let rounds_num = match rounds {
+        .Some(v) => js_number_of_value(v)
+        .None => 0.0 / 0.0
+    }
+    let rounds_is_11 = match rounds {
+        .Some(Json.Num(n)) => n == 11.0
+        _ => false
+    }
+    if s.current_round.to_f64() >= rounds_num && !rounds_is_11 {
+        s.phase = .Finished
+    } else {
+        s.current_round += 1
+        s.current_breath = 0
+        s.phase = .Breathing
+    }
+}
+
+priv fn bs_recovery_tick(mut s: BreathingSession, perf: f64) {
+    if s.rec_start is .None { return }
+    let start = match s.rec_start {
+        .Some(v) => v
+        .None => 0.0
+    }
+    let elapsed = s.rec_accum_ms + (perf - start)
+    let hold_ms = match json_get(s.config, "recoveryDurationSec") {
+        .Some(v) => if badge_js_truthy(v) { js_number_of_value(v) * 1000.0 } else { 15000.0 }
+        .None => 15000.0
+    }
+    let total = 3000.0 + hold_ms + 3000.0
+    if elapsed < 3000.0 {
+        if !s.rec_cue_inhale {
+            s.rec_cue_inhale = true
+            bs_cue(mut s, "playInhaleCue", [bs_field_json(s.config, "volume"), Json.Num(3000.0)])
+            s.recovery_sub = .Inhaling
+        }
+        let display = ((3000.0 - elapsed) / 1000.0).ceil().to_i64()
+        s.recovery_display = if display > 1 { display } else { 1 }
+        s.recovery_progress = elapsed / 3000.0 * 100.0
+    } else if elapsed < 3000.0 + hold_ms {
+        let hold_elapsed = elapsed - 3000.0
+        if !s.rec_cue_hold {
+            s.rec_cue_hold = true
+            bs_cue(mut s, "playRecoveryCue", [bs_field_json(s.config, "volume")])
+            s.recovery_sub = .Holding
+        }
+        let display = ((hold_ms - hold_elapsed) / 1000.0).ceil().to_i64()
+        s.recovery_display = if display > 0 { display } else { 0 }
+        s.recovery_progress = (hold_ms - hold_elapsed) / hold_ms * 100.0
+    } else if elapsed < total {
+        let exhale_elapsed = elapsed - (3000.0 + hold_ms)
+        if !s.rec_cue_exhale {
+            s.rec_cue_exhale = true
+            bs_cue(mut s, "playExhaleCue", [bs_field_json(s.config, "volume"), Json.Num(3000.0)])
+            s.recovery_sub = .Exhaling
+        }
+        let display = ((3000.0 - exhale_elapsed) / 1000.0).ceil().to_i64()
+        s.recovery_display = if display > 1 { display } else { 1 }
+        s.recovery_progress = 0.0
+    } else {
+        bs_do_finish_recovery(mut s)
+        return
+    }
+    s.rec_armed = true
+}
+
+// El resetSession compartido (la acción y el exit del
+// guardia): la lista exacta de campos del oráculo — ni
+// isNewPb, ni el display de recuperación, ni la duración
+// guardada se tocan aquí (de esos se ocupa E8 al ver idle).
+priv fn bs_do_reset(mut s: BreathingSession) {
+    s.phase = .Idle
+    s.current_round = 1
+    s.current_breath = 0
+    s.retention_time = 0
+    s.is_playing = false
+    s.is_paused = false
+    s.breath_sub = .SubIdle
+    s.recovery_sub = .RecIdle
+    s.round_results = []
+    s.active_accum_ms = 0.0
+    s.active_segment_start = .None
+}
+
+// ---------------------------------------------------------------------
+// Las operaciones (la superficie que la cáscara — y los
+// dorados — conducen: cada una mueve su estado y asienta
+// los efectos a la marca de la op).
+// ---------------------------------------------------------------------
+
+/// El montaje: el primer settle (los efectos corren todos
+/// una vez; el observable es el despacho de E2).
+pub fn breathing_mount<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// start: recarga la config del almacén y abre la sesión
+/// (ronda 1, respiración 0, resultados [] y fase breathing;
+/// ni la pausa ni el acumulador de actividad se tocan).
+pub fn breathing_start<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    s.config = load_breathing_config(b)
+    s.is_playing = true
+    s.current_round = 1
+    s.current_breath = 0
+    s.round_results = []
+    s.phase = .Breathing
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// Una tanda de frames a la marca perf: corren los ticks
+/// armados en la foto de la tanda (un bucle que se arma en
+/// el settle pertenece a la tanda siguiente) y después los
+/// efectos asientan.
+pub fn breathing_frame<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    let tick_breath = s.breath_armed
+    let tick_ret = s.ret_armed
+    let tick_rec = s.rec_armed
+    if tick_breath {
+        s.breath_armed = false
+        bs_breath_tick(mut s, perf)
+    }
+    if tick_ret {
+        s.ret_armed = false
+        bs_retention_tick(mut s, perf)
+    }
+    if tick_rec {
+        s.rec_armed = false
+        bs_recovery_tick(mut s, perf)
+    }
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// togglePause: voltea la pausa.
+pub fn breathing_toggle_pause<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    s.is_paused = !s.is_paused
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// El guardia con {pause}: fija la pausa al valor dado (no
+/// la voltea).
+pub fn breathing_guard_pause<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+    pause: bool,
+) -> () fails { HistoryFault } {
+    s.is_paused = pause
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// El guardia con {exit}: el resetSession entero.
+pub fn breathing_guard_exit<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    bs_do_reset(mut s)
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// resetSession, la acción expuesta.
+pub fn breathing_reset<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    bs_do_reset(mut s)
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// skipToRetention: retentionTime a cero y fase retention,
+/// desde la fase que sea.
+pub fn breathing_skip_to_retention<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    s.retention_time = 0
+    s.phase = .Retention
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// finishRetention: fija el total de la ronda desde los
+/// acumuladores (con el suelo Math.max(0, …) del segmento
+/// vivo), la añade si la ronda no consta y pasa a recovery.
+pub fn breathing_finish_retention<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    let total_ms = match s.ret_start {
+        .Some(st) => {
+            let delta = perf - st
+            s.ret_accum_ms + if delta > 0.0 { delta } else { 0.0 }
+        }
+        .None => s.ret_accum_ms
+    }
+    let final_elapsed = (total_ms / 1000.0).floor().to_i64()
+    let exists = false
+    for r in s.round_results {
+        if r.round == s.current_round {
+            exists = true
+        }
+    }
+    if !exists {
+        s.round_results.push(SessionRound { round: s.current_round, retention_time: final_elapsed })
+    }
+    s.phase = .Recovery
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// finishRecovery, la acción expuesta (el fin del tick de
+/// recuperación comparte el cuerpo).
+pub fn breathing_finish_recovery<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    bs_do_finish_recovery(mut s)
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// finishEarly: para la reproducción y cierra la sesión con
+/// lo que haya (E8 guarda la parcial tal cual).
+pub fn breathing_finish_early<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    s.is_playing = false
+    s.phase = .Finished
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// showStats: fase stats desde donde sea.
+pub fn breathing_show_stats<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    s.phase = .Stats
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}
+
+/// hideStats: vuelta a idle (con el desarme de E8).
+pub fn breathing_hide_stats<B: StorageBackend>(
+    mut s: BreathingSession,
+    mut b: B,
+    perf: f64,
+    now_ms: i64,
+    offset_at: (i64) -> i64,
+    offset_min_at: (f64) -> f64,
+) -> () fails { HistoryFault } {
+    s.phase = .Idle
+    bs_run_effects(mut s, mut b, perf, now_ms, offset_at, offset_min_at)?
+}

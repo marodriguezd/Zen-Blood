@@ -1,0 +1,1524 @@
+{
+  "fn": "useBreathingSession",
+  "mode": "breathingsession",
+  "source": "src/components/breathing/useBreathingSession.ts",
+  "extra_files": [
+    "src/components/breathing/config.ts",
+    "src/components/breathing/history.ts",
+    "src/platform/historyStore.ts",
+    "src/platform/storage.ts",
+    "src/services/streak.ts",
+    "src/services/zenStore.ts",
+    "src/translations.ts",
+    "src/lib/format.ts"
+  ],
+  "tz": "Europe/Madrid",
+  "scenarios": [
+    {
+      "name": "sesión completa por defecto: 3 rondas × 30 respiraciones, retención y recuperación por ronda, guardado al final",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 2000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "frame",
+          "perf": 6400
+        },
+        {
+          "op": "frame",
+          "perf": 9600
+        },
+        {
+          "op": "frame",
+          "perf": 12800
+        },
+        {
+          "op": "frame",
+          "perf": 16000
+        },
+        {
+          "op": "frame",
+          "perf": 19200
+        },
+        {
+          "op": "frame",
+          "perf": 22400
+        },
+        {
+          "op": "frame",
+          "perf": 25600
+        },
+        {
+          "op": "frame",
+          "perf": 28800
+        },
+        {
+          "op": "frame",
+          "perf": 32000
+        },
+        {
+          "op": "frame",
+          "perf": 35200
+        },
+        {
+          "op": "frame",
+          "perf": 38400
+        },
+        {
+          "op": "frame",
+          "perf": 41600
+        },
+        {
+          "op": "frame",
+          "perf": 44800
+        },
+        {
+          "op": "frame",
+          "perf": 48000
+        },
+        {
+          "op": "frame",
+          "perf": 51200
+        },
+        {
+          "op": "frame",
+          "perf": 54400
+        },
+        {
+          "op": "frame",
+          "perf": 57600
+        },
+        {
+          "op": "frame",
+          "perf": 60800
+        },
+        {
+          "op": "frame",
+          "perf": 64000
+        },
+        {
+          "op": "frame",
+          "perf": 67200
+        },
+        {
+          "op": "frame",
+          "perf": 70400
+        },
+        {
+          "op": "frame",
+          "perf": 73600
+        },
+        {
+          "op": "frame",
+          "perf": 76800
+        },
+        {
+          "op": "frame",
+          "perf": 80000
+        },
+        {
+          "op": "frame",
+          "perf": 83200
+        },
+        {
+          "op": "frame",
+          "perf": 86400
+        },
+        {
+          "op": "frame",
+          "perf": 89600
+        },
+        {
+          "op": "frame",
+          "perf": 92800
+        },
+        {
+          "op": "frame",
+          "perf": 96000
+        },
+        {
+          "op": "frame",
+          "perf": 126000
+        },
+        {
+          "op": "frame",
+          "perf": 156000
+        },
+        {
+          "op": "finishRetention",
+          "perf": 156400
+        },
+        {
+          "op": "frame",
+          "perf": 157400
+        },
+        {
+          "op": "frame",
+          "perf": 159400
+        },
+        {
+          "op": "frame",
+          "perf": 169400
+        },
+        {
+          "op": "frame",
+          "perf": 174400
+        },
+        {
+          "op": "frame",
+          "perf": 177400
+        },
+        {
+          "op": "frame",
+          "perf": 180600
+        },
+        {
+          "op": "frame",
+          "perf": 183800
+        },
+        {
+          "op": "frame",
+          "perf": 187000
+        },
+        {
+          "op": "frame",
+          "perf": 190200
+        },
+        {
+          "op": "frame",
+          "perf": 193400
+        },
+        {
+          "op": "frame",
+          "perf": 196600
+        },
+        {
+          "op": "frame",
+          "perf": 199800
+        },
+        {
+          "op": "frame",
+          "perf": 203000
+        },
+        {
+          "op": "frame",
+          "perf": 206200
+        },
+        {
+          "op": "frame",
+          "perf": 209400
+        },
+        {
+          "op": "frame",
+          "perf": 212600
+        },
+        {
+          "op": "frame",
+          "perf": 215800
+        },
+        {
+          "op": "frame",
+          "perf": 219000
+        },
+        {
+          "op": "frame",
+          "perf": 222200
+        },
+        {
+          "op": "frame",
+          "perf": 225400
+        },
+        {
+          "op": "frame",
+          "perf": 228600
+        },
+        {
+          "op": "frame",
+          "perf": 231800
+        },
+        {
+          "op": "frame",
+          "perf": 235000
+        },
+        {
+          "op": "frame",
+          "perf": 238200
+        },
+        {
+          "op": "frame",
+          "perf": 241400
+        },
+        {
+          "op": "frame",
+          "perf": 244600
+        },
+        {
+          "op": "frame",
+          "perf": 247800
+        },
+        {
+          "op": "frame",
+          "perf": 251000
+        },
+        {
+          "op": "frame",
+          "perf": 254200
+        },
+        {
+          "op": "frame",
+          "perf": 257400
+        },
+        {
+          "op": "frame",
+          "perf": 260600
+        },
+        {
+          "op": "frame",
+          "perf": 263800
+        },
+        {
+          "op": "frame",
+          "perf": 267000
+        },
+        {
+          "op": "frame",
+          "perf": 270200
+        },
+        {
+          "op": "frame",
+          "perf": 273400
+        },
+        {
+          "op": "frame",
+          "perf": 318400
+        },
+        {
+          "op": "finishRetention",
+          "perf": 318400
+        },
+        {
+          "op": "frame",
+          "perf": 339400
+        },
+        {
+          "op": "frame",
+          "perf": 342600
+        },
+        {
+          "op": "frame",
+          "perf": 345800
+        },
+        {
+          "op": "frame",
+          "perf": 349000
+        },
+        {
+          "op": "frame",
+          "perf": 352200
+        },
+        {
+          "op": "frame",
+          "perf": 355400
+        },
+        {
+          "op": "frame",
+          "perf": 358600
+        },
+        {
+          "op": "frame",
+          "perf": 361800
+        },
+        {
+          "op": "frame",
+          "perf": 365000
+        },
+        {
+          "op": "frame",
+          "perf": 368200
+        },
+        {
+          "op": "frame",
+          "perf": 371400
+        },
+        {
+          "op": "frame",
+          "perf": 374600
+        },
+        {
+          "op": "frame",
+          "perf": 377800
+        },
+        {
+          "op": "frame",
+          "perf": 381000
+        },
+        {
+          "op": "frame",
+          "perf": 384200
+        },
+        {
+          "op": "frame",
+          "perf": 387400
+        },
+        {
+          "op": "frame",
+          "perf": 390600
+        },
+        {
+          "op": "frame",
+          "perf": 393800
+        },
+        {
+          "op": "frame",
+          "perf": 397000
+        },
+        {
+          "op": "frame",
+          "perf": 400200
+        },
+        {
+          "op": "frame",
+          "perf": 403400
+        },
+        {
+          "op": "frame",
+          "perf": 406600
+        },
+        {
+          "op": "frame",
+          "perf": 409800
+        },
+        {
+          "op": "frame",
+          "perf": 413000
+        },
+        {
+          "op": "frame",
+          "perf": 416200
+        },
+        {
+          "op": "frame",
+          "perf": 419400
+        },
+        {
+          "op": "frame",
+          "perf": 422600
+        },
+        {
+          "op": "frame",
+          "perf": 425800
+        },
+        {
+          "op": "frame",
+          "perf": 429000
+        },
+        {
+          "op": "frame",
+          "perf": 432200
+        },
+        {
+          "op": "frame",
+          "perf": 435400
+        },
+        {
+          "op": "frame",
+          "perf": 465400
+        },
+        {
+          "op": "finishRetention",
+          "perf": 465400
+        },
+        {
+          "op": "frame",
+          "perf": 486400
+        }
+      ]
+    },
+    {
+      "name": "sesión mínima: 1 ronda, 2 respiraciones, velocidad rápida; el aviso de última respiración suena al empezar la segunda",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"speed\":\"fast\",\"rounds\":1,\"breaths\":2}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 500
+        },
+        {
+          "op": "frame",
+          "perf": 1400
+        },
+        {
+          "op": "frame",
+          "perf": 2300
+        },
+        {
+          "op": "frame",
+          "perf": 4600
+        },
+        {
+          "op": "frame",
+          "perf": 6600
+        },
+        {
+          "op": "finishRetention",
+          "perf": 6600
+        },
+        {
+          "op": "frame",
+          "perf": 7600
+        },
+        {
+          "op": "frame",
+          "perf": 9600
+        },
+        {
+          "op": "frame",
+          "perf": 24600
+        },
+        {
+          "op": "frame",
+          "perf": 27600
+        }
+      ]
+    },
+    {
+      "name": "pausa larga dentro de una retención: el tiempo en pausa no cuenta ni en la retención ni en la duración activa",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "frame",
+          "perf": 48200
+        },
+        {
+          "op": "togglePause",
+          "perf": 48200
+        },
+        {
+          "op": "frame",
+          "perf": 200000
+        },
+        {
+          "op": "frame",
+          "perf": 400000
+        },
+        {
+          "op": "togglePause",
+          "perf": 400000
+        },
+        {
+          "op": "frame",
+          "perf": 415000
+        },
+        {
+          "op": "finishRetention",
+          "perf": 415000
+        },
+        {
+          "op": "frame",
+          "perf": 436000
+        }
+      ]
+    },
+    {
+      "name": "pausa en mitad de la inhalación (el aliento se reanuda donde iba) y en mitad de la espera de recuperación",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":2,\"recoveryDurationSec\":20}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "togglePause",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 5000
+        },
+        {
+          "op": "togglePause",
+          "perf": 9000
+        },
+        {
+          "op": "frame",
+          "perf": 9850
+        },
+        {
+          "op": "frame",
+          "perf": 12200
+        },
+        {
+          "op": "frame",
+          "perf": 15400
+        },
+        {
+          "op": "finishRetention",
+          "perf": 20000
+        },
+        {
+          "op": "frame",
+          "perf": 21000
+        },
+        {
+          "op": "frame",
+          "perf": 23000
+        },
+        {
+          "op": "togglePause",
+          "perf": 25000
+        },
+        {
+          "op": "frame",
+          "perf": 60000
+        },
+        {
+          "op": "togglePause",
+          "perf": 70000
+        },
+        {
+          "op": "frame",
+          "perf": 76000
+        },
+        {
+          "op": "frame",
+          "perf": 91000
+        }
+      ]
+    },
+    {
+      "name": "salto a retención a mitad de respiración (sin aviso de última respiración) y salto estando en pausa (la entrada lee el mejor histórico y la retención no arranca hasta reanudar)",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":2,\"breaths\":5}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "skip",
+          "perf": 4000
+        },
+        {
+          "op": "frame",
+          "perf": 34000
+        },
+        {
+          "op": "finishRetention",
+          "perf": 34000
+        },
+        {
+          "op": "frame",
+          "perf": 55000
+        },
+        {
+          "op": "frame",
+          "perf": 56000
+        },
+        {
+          "op": "togglePause",
+          "perf": 56000
+        },
+        {
+          "op": "skip",
+          "perf": 60000
+        },
+        {
+          "op": "frame",
+          "perf": 90000
+        },
+        {
+          "op": "togglePause",
+          "perf": 90000
+        },
+        {
+          "op": "frame",
+          "perf": 100000
+        },
+        {
+          "op": "finishRetention",
+          "perf": 100000
+        },
+        {
+          "op": "frame",
+          "perf": 121000
+        }
+      ]
+    },
+    {
+      "name": "finishEarly en la ronda 2: se guarda solo lo completado (rounds = 1, retentionTimes con la única retención)",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":3,\"breaths\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 10000
+        },
+        {
+          "op": "frame",
+          "perf": 31000
+        },
+        {
+          "op": "frame",
+          "perf": 32000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 33000
+        }
+      ]
+    },
+    {
+      "name": "finishEarly sin completar ninguna ronda: se guarda igualmente, con retentionTimes vacío y rounds tomado de la config por el || del oráculo",
+      "now": 1767225600000,
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 2000
+        }
+      ]
+    },
+    {
+      "name": "doble pulsación de finishRetention: la segunda no duplica el resultado ni mueve el estado (la ronda ya consta y la fase ya es recovery)",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 10000
+        },
+        {
+          "op": "finishRetention",
+          "perf": 11000
+        },
+        {
+          "op": "frame",
+          "perf": 32000
+        }
+      ]
+    },
+    {
+      "name": "finishRetention pulsado durante la respiración: el callback crudo añade el resultado de la ronda con 0 y salta a recovery",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":3}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "finishRetention",
+          "perf": 2000
+        },
+        {
+          "op": "frame",
+          "perf": 23000
+        }
+      ]
+    },
+    {
+      "name": "ticks redundantes: frames en idle antes de empezar y frames tras el cierre no mueven nada; togglePause tras el cierre solo voltea el flag",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 2000
+        },
+        {
+          "op": "start",
+          "perf": 3000
+        },
+        {
+          "op": "frame",
+          "perf": 4000
+        },
+        {
+          "op": "frame",
+          "perf": 6200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 9200
+        },
+        {
+          "op": "frame",
+          "perf": 30200
+        },
+        {
+          "op": "frame",
+          "perf": 40000
+        },
+        {
+          "op": "frame",
+          "perf": 50000
+        },
+        {
+          "op": "togglePause",
+          "perf": 50000
+        },
+        {
+          "op": "frame",
+          "perf": 60000
+        }
+      ]
+    },
+    {
+      "name": "config personalizada: custom 2.5 s (1500/1000), objetivo de retención a los 30 s (una sola señal) y speed guardada como custom-2.5",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"speed\":\"custom\",\"customTime\":2.5,\"rounds\":1,\"breaths\":2,\"recoveryDurationSec\":10,\"targetRetentionSec\":30,\"volume\":0.8}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 1600
+        },
+        {
+          "op": "frame",
+          "perf": 2500
+        },
+        {
+          "op": "frame",
+          "perf": 5000
+        },
+        {
+          "op": "frame",
+          "perf": 35000
+        },
+        {
+          "op": "frame",
+          "perf": 65000
+        },
+        {
+          "op": "finishRetention",
+          "perf": 65000
+        },
+        {
+          "op": "frame",
+          "perf": 66000
+        },
+        {
+          "op": "frame",
+          "perf": 68000
+        },
+        {
+          "op": "frame",
+          "perf": 81000
+        }
+      ]
+    },
+    {
+      "name": "rondas 11 (sin fin): finishRecovery nunca cierra la sesión — la ronda sigue — y finishEarly guarda las rondas completadas",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":11,\"breaths\":1,\"recoveryDurationSec\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 5000
+        },
+        {
+          "op": "frame",
+          "perf": 12000
+        },
+        {
+          "op": "frame",
+          "perf": 13000
+        },
+        {
+          "op": "frame",
+          "perf": 16200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 20000
+        },
+        {
+          "op": "frame",
+          "perf": 27000
+        },
+        {
+          "op": "finishEarly",
+          "perf": 28000
+        }
+      ]
+    },
+    {
+      "name": "retención larga con objetivo (45 s), avisos de minuto y récord personal al superar el mejor histórico de 90 s",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":1,\"targetRetentionSec\":45}"
+        ],
+        [
+          "bubbleBreathingHistory",
+          "[{\"id\":\"old\",\"date\":\"2026-01-01T00:00:00.000Z\",\"retentionSeconds\":90,\"rounds\":3,\"speed\":\"standard\",\"sensations\":[]}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "frame",
+          "perf": 48200
+        },
+        {
+          "op": "frame",
+          "perf": 63200
+        },
+        {
+          "op": "frame",
+          "perf": 93200
+        },
+        {
+          "op": "frame",
+          "perf": 94200
+        },
+        {
+          "op": "frame",
+          "perf": 123200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 125000
+        },
+        {
+          "op": "frame",
+          "perf": 146000
+        }
+      ]
+    },
+    {
+      "name": "la segunda sesión sin pasar por idle NO se guarda (savedRef sigue puesto: ni add ni nueva id ni nueva duración); tras pasar por idle, la tercera sí",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":1,\"recoveryDurationSec\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0,
+          "now": 1767225600000
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 5000,
+          "now": 1767225600000
+        },
+        {
+          "op": "frame",
+          "perf": 12000,
+          "now": 1767225600000
+        },
+        {
+          "op": "start",
+          "perf": 20000,
+          "now": 1767312000000
+        },
+        {
+          "op": "frame",
+          "perf": 21000
+        },
+        {
+          "op": "frame",
+          "perf": 23200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 25000,
+          "now": 1767312000000
+        },
+        {
+          "op": "frame",
+          "perf": 32000,
+          "now": 1767312000000
+        },
+        {
+          "op": "hideStats",
+          "perf": 33000,
+          "now": 1767312000000
+        },
+        {
+          "op": "start",
+          "perf": 40000,
+          "now": 1767398400000
+        },
+        {
+          "op": "frame",
+          "perf": 41000
+        },
+        {
+          "op": "frame",
+          "perf": 43200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 45000,
+          "now": 1767398400000
+        },
+        {
+          "op": "frame",
+          "perf": 52000,
+          "now": 1767398400000
+        }
+      ]
+    },
+    {
+      "name": "el guardia de sesión (zen-pause-session): pausa y reanudación por evento, y salida con exit que reinicia la máquina",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":2}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "guard",
+          "perf": 2000,
+          "pause": true
+        },
+        {
+          "op": "frame",
+          "perf": 5000
+        },
+        {
+          "op": "guard",
+          "perf": 6000,
+          "pause": false
+        },
+        {
+          "op": "frame",
+          "perf": 8200
+        },
+        {
+          "op": "guard",
+          "perf": 9000,
+          "exit": true
+        },
+        {
+          "op": "frame",
+          "perf": 10000
+        }
+      ]
+    },
+    {
+      "name": "una retención que nadie termina: no hay tope ni cierre automático; los avisos de minuto siguen hasta que el usuario pulsa (3600 s)",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "frame",
+          "perf": 63200
+        },
+        {
+          "op": "frame",
+          "perf": 123200
+        },
+        {
+          "op": "frame",
+          "perf": 3603200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 3603200
+        },
+        {
+          "op": "frame",
+          "perf": 3624200
+        }
+      ]
+    },
+    {
+      "name": "una entrada null en el historial de módulo: al entrar en retención, historicalBestRetention lanza en el oráculo (TypeError) dentro del efecto",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":1}"
+        ],
+        [
+          "bubbleBreathingHistory",
+          "[null]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        }
+      ],
+      "deviation": {
+        "finding": "S-01/F1",
+        "note": "El oráculo lanza TypeError dentro del efecto de entrada en retención (historicalBestRetention lee s.retentionSeconds de la entrada null) y la cáscara quedaría rota; el porte falla la op por su canal HistoryFault.NullEntry tras haber corrido la carga del store, dejando la máquina en fase retention con los flags de entrada reiniciados y el bucle sin armar. portOps/portFinal se miden sobre el porte y se declaran aquí.",
+        "portOps": [
+          {
+            "result": {
+              "config": {
+                "speed": "standard",
+                "customTime": 3,
+                "rounds": 1,
+                "breaths": 1,
+                "volume": 0.5,
+                "soundscape": "none",
+                "language": "es",
+                "theme": "dark",
+                "targetRetentionSec": 0,
+                "recoveryDurationSec": 15
+              },
+              "phase": "idle",
+              "currentRound": 1,
+              "currentBreath": 0,
+              "retentionTime": 0,
+              "isPlaying": false,
+              "isPaused": false,
+              "breathSubPhase": "idle",
+              "recoverySubPhase": "idle",
+              "roundResults": [],
+              "isNewPb": false,
+              "recoveryDisplay": 3,
+              "recoveryProgress": 0,
+              "sessionDuration": null,
+              "savedSessionId": null
+            },
+            "cues": [],
+            "events": {
+              "zen-session-state": 1,
+              "subapp-sync": 0,
+              "zen-sync": 0,
+              "zen-badge-unlocked": 0,
+              "zen-store-update": 0
+            },
+            "writes": []
+          },
+          {
+            "result": {
+              "config": {
+                "speed": "standard",
+                "customTime": 3,
+                "rounds": 1,
+                "breaths": 1,
+                "volume": 0.5,
+                "soundscape": "none",
+                "language": "es",
+                "theme": "dark",
+                "targetRetentionSec": 0,
+                "recoveryDurationSec": 15
+              },
+              "phase": "breathing",
+              "currentRound": 1,
+              "currentBreath": 1,
+              "retentionTime": 0,
+              "isPlaying": true,
+              "isPaused": false,
+              "breathSubPhase": "idle",
+              "recoverySubPhase": "idle",
+              "roundResults": [],
+              "isNewPb": false,
+              "recoveryDisplay": 3,
+              "recoveryProgress": 0,
+              "sessionDuration": null,
+              "savedSessionId": null
+            },
+            "cues": [],
+            "events": {
+              "zen-session-state": 1,
+              "subapp-sync": 0,
+              "zen-sync": 0,
+              "zen-badge-unlocked": 0,
+              "zen-store-update": 0
+            },
+            "writes": []
+          },
+          {
+            "result": {
+              "config": {
+                "speed": "standard",
+                "customTime": 3,
+                "rounds": 1,
+                "breaths": 1,
+                "volume": 0.5,
+                "soundscape": "none",
+                "language": "es",
+                "theme": "dark",
+                "targetRetentionSec": 0,
+                "recoveryDurationSec": 15
+              },
+              "phase": "breathing",
+              "currentRound": 1,
+              "currentBreath": 1,
+              "retentionTime": 0,
+              "isPlaying": true,
+              "isPaused": false,
+              "breathSubPhase": "inhale",
+              "recoverySubPhase": "idle",
+              "roundResults": [],
+              "isNewPb": false,
+              "recoveryDisplay": 3,
+              "recoveryProgress": 0,
+              "sessionDuration": null,
+              "savedSessionId": null
+            },
+            "cues": [
+              [
+                "playInhaleCue",
+                0.5,
+                1850
+              ],
+              [
+                "playLastBreathWarningCue",
+                0.5
+              ]
+            ],
+            "events": {
+              "zen-session-state": 0,
+              "subapp-sync": 0,
+              "zen-sync": 0,
+              "zen-badge-unlocked": 0,
+              "zen-store-update": 0
+            },
+            "writes": []
+          },
+          {
+            "result": {
+              "failed": "NullEntry"
+            },
+            "cues": [
+              [
+                "playLastBreathCue",
+                0.5
+              ]
+            ],
+            "events": {
+              "zen-session-state": 1,
+              "subapp-sync": 0,
+              "zen-sync": 0,
+              "zen-badge-unlocked": 0,
+              "zen-store-update": 0
+            },
+            "writes": [
+              [
+                "set",
+                "zen_wimhof_store",
+                "{\"version\":1,\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+              ]
+            ]
+          }
+        ],
+        "portFinal": [
+          [
+            "bubbleBreathingConfig",
+            "{\"rounds\":1,\"breaths\":1}"
+          ],
+          [
+            "bubbleBreathingHistory",
+            "[null]"
+          ],
+          [
+            "zen_wimhof_store",
+            "{\"version\":1,\"breathingHistory\":[],\"coldHistory\":[],\"pushUpHistory\":[],\"challengeDays\":[{\"day\":1,\"targetSec\":15,\"completed\":false},{\"day\":2,\"targetSec\":15,\"completed\":false},{\"day\":3,\"targetSec\":15,\"completed\":false},{\"day\":4,\"targetSec\":15,\"completed\":false},{\"day\":5,\"targetSec\":15,\"completed\":false},{\"day\":6,\"targetSec\":30,\"completed\":false},{\"day\":7,\"targetSec\":30,\"completed\":false},{\"day\":8,\"targetSec\":30,\"completed\":false},{\"day\":9,\"targetSec\":30,\"completed\":false},{\"day\":10,\"targetSec\":30,\"completed\":false},{\"day\":11,\"targetSec\":45,\"completed\":false},{\"day\":12,\"targetSec\":45,\"completed\":false},{\"day\":13,\"targetSec\":45,\"completed\":false},{\"day\":14,\"targetSec\":45,\"completed\":false},{\"day\":15,\"targetSec\":45,\"completed\":false},{\"day\":16,\"targetSec\":60,\"completed\":false},{\"day\":17,\"targetSec\":60,\"completed\":false},{\"day\":18,\"targetSec\":60,\"completed\":false},{\"day\":19,\"targetSec\":60,\"completed\":false},{\"day\":20,\"targetSec\":60,\"completed\":false}],\"badges\":[{\"id\":\"first_breath\",\"titleKey\":\"badgeFirstBreath\",\"descKey\":\"badgeFirstBreathDesc\",\"icon\":\"🫁\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"first_ice\",\"titleKey\":\"badgeFirstIce\",\"descKey\":\"badgeFirstIceDesc\",\"icon\":\"❄️\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"retention_2m\",\"titleKey\":\"badgeRetention2m\",\"descKey\":\"badgeRetention2mDesc\",\"icon\":\"⏱️\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"retention_3m\",\"titleKey\":\"badgeRetention3m\",\"descKey\":\"badgeRetention3mDesc\",\"icon\":\"🌟\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"pushup_apnea\",\"titleKey\":\"badgePushUp\",\"descKey\":\"badgePushUpDesc\",\"icon\":\"💪\",\"category\":\"breathing\",\"unlocked\":false},{\"id\":\"ice_plunge\",\"titleKey\":\"badgeIcePlunge\",\"descKey\":\"badgeIcePlungeDesc\",\"icon\":\"🧊\",\"category\":\"cold\",\"unlocked\":false},{\"id\":\"streak_7\",\"titleKey\":\"badgeStreak7\",\"descKey\":\"badgeStreak7Desc\",\"icon\":\"🔥\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"streak_21\",\"titleKey\":\"badgeStreak21\",\"descKey\":\"badgeStreak21Desc\",\"icon\":\"🏆\",\"category\":\"streak\",\"unlocked\":false},{\"id\":\"challenge_week1\",\"titleKey\":\"badgeChallengeW1\",\"descKey\":\"badgeChallengeW1Desc\",\"icon\":\"🛡️\",\"category\":\"challenge\",\"unlocked\":false},{\"id\":\"challenge_completed\",\"titleKey\":\"badgeChallengeDone\",\"descKey\":\"badgeChallengeDoneDesc\",\"icon\":\"👑\",\"category\":\"challenge\",\"unlocked\":false}]}"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "reinicio (start) en mitad de la respiración: la vista vuelve a cero pero el bucle interno NO se reinicia (la siguiente respiración es la 4ª, no la 1ª)",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":3,\"breaths\":5}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "frame",
+          "perf": 6400
+        },
+        {
+          "op": "start",
+          "perf": 7000
+        },
+        {
+          "op": "frame",
+          "perf": 7400
+        },
+        {
+          "op": "frame",
+          "perf": 9600
+        },
+        {
+          "op": "frame",
+          "perf": 12800
+        },
+        {
+          "op": "frame",
+          "perf": 16000
+        },
+        {
+          "op": "finishRetention",
+          "perf": 20000
+        },
+        {
+          "op": "frame",
+          "perf": 41000
+        }
+      ]
+    },
+    {
+      "name": "el guardado final con el set del historial fallando: la fachada lo aplana — la sesión se da por guardada (id y despachos) pero la clave no queda escrita",
+      "now": 1767225600000,
+      "seed": [
+        [
+          "bubbleBreathingConfig",
+          "{\"rounds\":1,\"breaths\":1}"
+        ]
+      ],
+      "faults": {
+        "set": [
+          "bubbleBreathingHistory"
+        ]
+      },
+      "ops": [
+        {
+          "op": "start",
+          "perf": 0
+        },
+        {
+          "op": "frame",
+          "perf": 1000
+        },
+        {
+          "op": "frame",
+          "perf": 3200
+        },
+        {
+          "op": "finishRetention",
+          "perf": 5000
+        },
+        {
+          "op": "frame",
+          "perf": 26000
+        }
+      ]
+    }
+  ]
+}

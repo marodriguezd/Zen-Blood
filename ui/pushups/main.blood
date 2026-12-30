@@ -1,0 +1,390 @@
+/// Pieza U-04 de la fase UI de Zen-Blood: Test de flexiones
+/// (PushUpModal) — réplica en Blood 0.0.26 de las dos stories en
+/// puerta del oráculo (Zen-refresh @ 57bf2eb3): «Aviso pendiente»
+/// (la puerta de seguridad sin aceptar) y «Listo» (aviso aceptado,
+/// contador a cero en fase idle). La vista de cuenta en marcha
+/// (holding) y la de fin (finished) no tienen story: fuera de la
+/// puerta, declarado en la ficha.
+///
+/// Lienzo canónico: 412×915 pt, tema oscuro, español. En ese
+/// lienzo el oráculo fija 1rem = 13.184px (hub.css); las medidas
+/// salen de esa rem y de los barridos de píxel sobre las capturas
+/// del oráculo (ficha U-04).
+///
+/// Los textos son literales del diccionario L-13 (es) del oráculo
+/// @ 57bf2eb3 (la story pasa el `esDict` real, así que manda el
+/// diccionario y no los fallbacks del TSX): `pushUpTitle`,
+/// `pushUpDesc`, `safetyWarningTitle`, `safetyWarningShort`,
+/// `safetyAckBtn`, `pushUpCountLabel` y `startPushUpBtn`.
+///
+/// Los iconos Lucide (Award, ShieldAlert) van como trazos nativos
+/// del canvas con AA y extremos redondos (medido en U-03: los
+/// trazos sí llevan antialias; los rellenos por triángulos, no),
+/// a partir de los datos exactos de lucide-react@1.96.0.
+namespace pushups
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_INTER_BOLD: u8 = 18u8
+const FACE_SYNE_SEMI: u8 = 19u8
+const FACE_SYNE_XBOLD: u8 = 20u8
+
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+// Fondo ambiental: idéntico al de U-01 (el mismo decorador de
+// Storybook y el mismo overlay de diálogo bg-black/10 que lo vela
+// todo al 90 %): base #11131A con los dos lavados radiales de
+// --zen-bg-ambient pre-mezclados en sRGB (CSS compone en sRGB;
+// Blood, en lineal: hallazgo de pila nº 1 del arnés).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = (17.0 * (1.0 - a) + wr * a) * 0.9
+    let g = (19.0 * (1.0 - a) + wg * a) * 0.9
+    let b = (26.0 * (1.0 - a) + wb * a) * 0.9
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+fn wash(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32) {
+    let cs: Vec<f32> = [1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.92388, 0.0, 0.38268, 0.70711, 0.92388, 1.0]
+    let sn: Vec<f32> = [0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    let ink0 = wash_color(0.0, wr, wg, wb, a0)
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+    }
+    for band in 1..4 {
+        let t_in = ts[band]
+        let t_out = ts[band + 1]
+        let ink_in = wash_color(t_in, wr, wg, wb, a0)
+        let ink_out = wash_color(t_out, wr, wg, wb, a0)
+        for j in 0..16 {
+            let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+            let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+            let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+            let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+            ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+            ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+        }
+    }
+}
+
+// Cada lavado en su propio canvas (límite de 128 triángulos por
+// llamada; un abanico usa 112). Fuerza efectiva 0,85× la nominal
+// CSS, medida en U-01 sobre el mismo fondo.
+fn paint_wash1(mut ctx: ui.canvas.Ctx) {
+    wash(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.051)
+}
+
+fn paint_wash2(mut ctx: ui.canvas.Ctx) {
+    wash(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.0425)
+}
+
+// Icono Award de Lucide (viewBox 24) escalado a 22px (×0.9167):
+// círculo (12,8) r6 + cinta M15.477 12.89 17 22l-5-3-5 3
+// 1.523-9.11. Grosor CSS 2×0.9167 = 1.83, con la corrección
+// ×0,8 medida en U-03 para los trazos de esta pila: 1.47.
+fn paint_award(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.78, ink: c(0xFFB86A, 1.0), caps: 1u32 }
+    ctx.arc(ui.canvas.Pt { x: 11.0, y: 7.33 }, 5.5, 0.0, 6.2832, st)
+    ctx.line(ui.canvas.Pt { x: 14.19, y: 11.82 }, ui.canvas.Pt { x: 15.58, y: 20.17 }, st)
+    ctx.line(ui.canvas.Pt { x: 15.58, y: 20.17 }, ui.canvas.Pt { x: 11.0, y: 17.42 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.0, y: 17.42 }, ui.canvas.Pt { x: 6.42, y: 20.17 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.42, y: 20.17 }, ui.canvas.Pt { x: 7.81, y: 11.82 }, st)
+}
+
+// Icono ShieldAlert de Lucide escalado a 20px: los segmentos son
+// los de U-03 (donde va a 17px) re-escalados ×20/17; los ángulos
+// de los arcos no se escalan. Grosor 1.333 (el de shield-check a
+// 20px en U-03).
+fn paint_shield(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.45, ink: c(0xF07A70, 1.0), caps: 1u32 }
+    ctx.cubic_bezier(ui.canvas.Pt { x: 16.67, y: 10.84 }, ui.canvas.Pt { x: 16.67, y: 15.00 }, ui.canvas.Pt { x: 13.75, y: 17.08 }, ui.canvas.Pt { x: 10.28, y: 18.29 }, st)
+    ctx.arc(ui.canvas.Pt { x: 10.01, y: 17.51 }, 0.84, 1.2441, 1.9274, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 9.73, y: 18.28 }, ui.canvas.Pt { x: 6.25, y: 17.08 }, ui.canvas.Pt { x: 3.33, y: 15.00 }, ui.canvas.Pt { x: 3.33, y: 10.84 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.33, y: 10.84 }, ui.canvas.Pt { x: 3.33, y: 5.00 }, st)
+    ctx.arc(ui.canvas.Pt { x: 4.16, y: 5.00 }, 0.84, 3.1416, 4.7124, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 4.16, y: 4.16 }, ui.canvas.Pt { x: 5.84, y: 4.16 }, ui.canvas.Pt { x: 7.92, y: 3.16 }, ui.canvas.Pt { x: 9.36, y: 1.89 }, st)
+    ctx.arc(ui.canvas.Pt { x: 10.00, y: 2.65 }, 0.98, -2.2778, -0.8638, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 10.64, y: 1.89 }, ui.canvas.Pt { x: 12.09, y: 3.18 }, ui.canvas.Pt { x: 14.16, y: 4.16 }, ui.canvas.Pt { x: 15.84, y: 4.16 }, st)
+    ctx.arc(ui.canvas.Pt { x: 15.84, y: 5.00 }, 0.84, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 16.67, y: 5.00 }, ui.canvas.Pt { x: 16.67, y: 10.84 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.00, y: 6.67 }, ui.canvas.Pt { x: 10.00, y: 10.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.00, y: 13.33 }, ui.canvas.Pt { x: 10.01, y: 13.33 }, st)
+}
+
+// Halo central de la tarjeta: el popover al 80 % deja ver el
+// fondo ambiental y el relleno sube a (32,35,45) en el centro
+// (206,458) frente a (30,32,42) de los bordes, en ambas tarjetas
+// (medido por muestreo; lo señaló Neon en listo R1 y se verificó
+// también en aviso). Se reproduce con un radial propio dentro de
+// la tarjeta, como en U-01: elipse (170, 85) centrada en
+// (193, cy) de la tarjeta, del color central al del relleno.
+fn halo_with(mut ctx: ui.canvas.Ctx, cy: f32) {
+    let cs: Vec<f32> = [1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.92388, 0.0, 0.38268, 0.70711, 0.92388, 1.0]
+    let sn: Vec<f32> = [0.0, 0.38268, 0.70711, 0.92388, 1.0, 0.92388, 0.70711, 0.38268, 0.0, -0.38268, -0.70711, -0.92388, -1.0, -0.92388, -0.70711, -0.38268, 0.0]
+    let cx = 193.0
+    let rx = 170.0
+    let ry = 68.0
+    // ink0 va 1 nivel por encima del pico medido (32,35,45): la
+    // interpolación en espacio lineal de la pila oscurece ~1
+    // nivel (suelo nº 1 de U-01); el centro exacto queda cubierto
+    // por el contador/texto en ambas pantallas.
+    let ink0 = ui.Color.from_rgb(pack(33.0, 36.0, 46.0), 1.0)
+    let ink1 = ui.Color.from_rgb(pack(31.0, 34.0, 44.0), 1.0)
+    let ink2 = ui.Color.from_rgb(pack(30.0, 32.0, 42.0), 1.0)
+    let center = ui.canvas.Pt { x: cx, y: cy }
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j], y: cy + ry * 0.5 * sn[j] }
+        let a2 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j + 1], y: cy + ry * 0.5 * sn[j + 1] }
+        ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+    }
+    for j in 0..16 {
+        let p00 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j], y: cy + ry * 0.5 * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * 0.5 * cs[j + 1], y: cy + ry * 0.5 * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * cs[j], y: cy + ry * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * cs[j + 1], y: cy + ry * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink1, ink2, ink2, 0u32)
+        ctx.tri(p00, p11, p01, ink1, ink2, ink1, 0u32)
+    }
+}
+
+fn paint_halo_aviso(mut ctx: ui.canvas.Ctx) {
+    halo_with(mut ctx, 150.0)
+}
+
+fn paint_halo_listo(mut ctx: ui.canvas.Ctx) {
+    halo_with(mut ctx, 136.0)
+}
+
+// Fondo + tarjeta vacía de altura dada (la tarjeta es el mismo
+// DialogContent glass-overlay rounded-3xl de U-01: filete
+// perimetral + tarjeta a 1px con borde).
+fn shell(mut v: ui.View<Msg>, card_h: f32, which: u8) {
+    let ambient = v.style(ui.Style { bg: .Some(c(0x0F1117, 1.0)) })
+    let rim = v.style(ui.Style {
+        bg: .Some(c(0x202228, 1.0)),
+        radius: 38.5,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card = v.style(ui.Style {
+        bg: .Some(c(0x1E202A, 1.0)),
+        radius: 37.5,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x1D1F29, 1.0)),
+    })
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1", ui.Size { w: W, h: H }, paint_wash1)
+        v.canvas_static("wash2", ui.Size { w: W, h: H }, paint_wash2)
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.stack("cardwrap", ui.Box { w: .Fixed(388.0), h: .Fixed(card_h) }) { mut v =>
+                v.col("rim", ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+                v.col("card-inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                    v.col("card", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
+                        v.stack("cardstack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                            if which == 0u8 {
+                                v.canvas_static("halo", ui.Size { w: 386.0, h: 300.0 }, paint_halo_aviso)
+                            } else {
+                                v.canvas_static("halo", ui.Size { w: 386.0, h: 272.0 }, paint_halo_listo)
+                            }
+                            if which == 0u8 {
+                                content_aviso(mut v)
+                            } else {
+                                content_listo(mut v)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn title_row(mut v: ui.View<Msg>) {
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xFFB86A, 1.0)),
+        font: ui.Font { face: FACE_SYNE_SEMI, explicit_face: true, size_pt: 15.3, align: ui.TextAlign.Left },
+    })
+    v.row("title", ui.Box { w: .Fill, h: .Fixed(22.0), align: ui.Align.Center, justify: ui.Justify.Center, gap: 8.0 }) { mut v =>
+        v.canvas_static("ic-award", ui.Size { w: 22.0, h: 22.0 }, paint_award)
+        v.text("t-title", "Test de Flexiones en Apnea", title_st)
+    }
+}
+
+fn desc_block(mut v: ui.View<Msg>) {
+    let desc_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        text_align: .Some(ui.TextAlign.Center),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.95, line_height: 16.48, align: ui.TextAlign.Center },
+    })
+    // El wrap de la pila ignora el centrado (hallazgo nº 3 del
+    // arnés): la descripción va partida en sus dos líneas del
+    // lienzo, con el corte que el oráculo produce a 412px.
+    v.text_box("desc-1", "Realiza tantas flexiones como puedas reteniendo la respiración", .Fill, .Fixed(16.48), desc_st)
+    v.text_box("desc-2", "tras exhalar.", .Fill, .Fixed(16.48), desc_st)
+}
+
+// Botón primario lg-bold a lo ancho, con su anillo de foco
+// (focus-visible:ring-3 en ring/50): la celda es cuerpo+6 y el
+// anillo desborda sin tocar el layout, como en U-01.
+fn primary_button(mut v: ui.View<Msg>, key: str, label: str, cell_h: f32) {
+    let ring = v.style(ui.Style {
+        radius: 9.9,
+        corners: ui.CornerShape.Squircle,
+        border_w: 3.0,
+        border: .Some(c(0x61795B, 1.0)),
+    })
+    let btn = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 6.9,
+        corners: ui.CornerShape.Squircle,
+    })
+    let lbl = v.style(ui.Style {
+        color: .Some(c(0x123802, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.54, align: ui.TextAlign.Center },
+    })
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed(cell_h) }) { mut v =>
+        v.col("ring", ui.Box { w: .Fill, h: .Fill, style: ring }) { _v => }
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.col("btn", ui.Box { w: .Fixed(346.0), h: .Fixed(29.0), align: ui.Align.Center, justify: ui.Justify.Center, style: btn }) { mut v =>
+                v.text("lbl", label, lbl)
+            }
+        }
+    }
+}
+
+fn draw_aviso(_s: State, mut v: ui.View<Msg>) {
+    shell(mut v, 302.0, 0u8)
+}
+
+fn draw_listo(_s: State, mut v: ui.View<Msg>) {
+    shell(mut v, 274.0, 1u8)
+}
+
+fn content_aviso(mut v: ui.View<Msg>) {
+        let body_st = v.style(ui.Style {
+            color: .Some(c(0xEDF2E9, 1.0)),
+            text_align: .Some(ui.TextAlign.Left),
+            font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.75, line_height: 17.99, align: ui.TextAlign.Left },
+        })
+        let safety_title_st = v.style(ui.Style {
+            color: .Some(c(0xF07A70, 1.0)),
+            font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 12.2, align: ui.TextAlign.Left },
+        })
+        v.col("content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 17.0, top: 19.0, right: 17.0, bottom: 0.0, specified: true } }) { mut v =>
+            title_row(mut v)
+            v.col("sp1", ui.Box { w: .Fill, h: .Fixed(14.18) }) { _v => }
+            desc_block(mut v)
+            v.col("sp2", ui.Box { w: .Fill, h: .Fixed(12.18) }) { _v => }
+            v.col("alert", ui.Box { w: .Fill, pad: ui.Insets { left: 3.0, top: 1.0, right: 3.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.row("safety-head", ui.Box { w: .Fill, h: .Fixed(20.0), align: ui.Align.Center, justify: ui.Justify.Start, gap: 7.0 }) { mut v =>
+                    v.canvas_static("ic-shield", ui.Size { w: 20.0, h: 20.0 }, paint_shield)
+                    v.text("t-safety", "Aviso de salud y seguridad", safety_title_st)
+                }
+                v.col("sp3", ui.Box { w: .Fill, h: .Fixed(8.24) }) { _v => }
+                // El cuerpo del aviso va partido en sus 6 líneas
+                // del lienzo (corte del oráculo a 346px de caja).
+                v.text_box("body-1", "Nunca practiques apnea ni hiperventilación dentro del agua,", .Fill, .Fixed(17.99), body_st)
+                v.text_box("body-2", "conduciendo o de pie: podrías perder el conocimiento. No te", .Fill, .Fixed(17.99), body_st)
+                v.text_box("body-3", "sumerjas en agua fría en solitario en aguas abiertas, y sal del frío", .Fill, .Fixed(17.99), body_st)
+                v.text_box("body-4", "si sientes mareo, entumecimiento o malestar. Si tienes problemas", .Fill, .Fixed(17.99), body_st)
+                v.text_box("body-5", "cardiovasculares, epilepsia o estás en embarazo, consulta a un", .Fill, .Fixed(17.99), body_st)
+                v.text_box("body-6", "médico antes de practicar.", .Fill, .Fixed(17.99), body_st)
+            }
+            v.col("sp4", ui.Box { w: .Fill, h: .Fixed(10.18) }) { _v => }
+            // El botón va FUERA de la columna del aviso (que lleva
+            // pad lateral 3): en el oráculo ocupa todo el ancho de
+            // contenido (núcleo 346 + anillo a 352) y dentro del
+            // aviso quedaría recortado lateralmente (auditoría R1).
+            primary_button(mut v, "btn-ack", "Entendido", 36.0)
+        }
+}
+
+fn content_listo(mut v: ui.View<Msg>) {
+        let zero_st = v.style(ui.Style {
+            color: .Some(c(0xFFB86A, 1.0)),
+            text_align: .Some(ui.TextAlign.Center),
+            font: ui.Font { face: FACE_SYNE_XBOLD, explicit_face: true, size_pt: 48.0, line_height: 46.14, align: ui.TextAlign.Center },
+        })
+        let label_st = v.style(ui.Style {
+            color: .Some(c(0xC6D1C6, 1.0)),
+            text_align: .Some(ui.TextAlign.Center),
+            font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.9, line_height: 16.8, align: ui.TextAlign.Center },
+        })
+        v.col("content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 17.0, top: 19.0, right: 17.0, bottom: 0.0, specified: true } }) { mut v =>
+            title_row(mut v)
+            v.col("sp1", ui.Box { w: .Fill, h: .Fixed(14.18) }) { _v => }
+            desc_block(mut v)
+            v.col("sp2", ui.Box { w: .Fill, h: .Fixed(12.18) }) { _v => }
+            v.col("sp3", ui.Box { w: .Fill, h: .Fixed(26.37) }) { _v => }
+            v.col("zero-wrap", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.text_box("zero", "0", .Fill, .Fixed(46.14), zero_st)
+            }
+            v.col("sp4", ui.Box { w: .Fill, h: .Fixed(4.59) }) { _v => }
+            v.text_box("count-label", "Flexiones realizadas", .Fill, .Fixed(16.8), label_st)
+            v.col("sp5", ui.Box { w: .Fill, h: .Fixed(23.37) }) { _v => }
+            primary_button(mut v, "btn-start", "Comenzar Test", 35.0)
+        }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.open(W, H, "pushups", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+        if !sh.is_open() {
+            return 2
+        }
+        let _ = sh.font(FACE_INTER, "Inter", 4u8)
+        let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+        let _ = sh.font(FACE_INTER_BOLD, "Inter", 7u8)
+        let _ = sh.font(FACE_SYNE_SEMI, "Syne", 6u8)
+        let _ = sh.font(FACE_SYNE_XBOLD, "Syne", 8u8)
+        let s = State {}
+        let w1 = ui.Scene.open<Msg>(64u64, W, H)
+        w1.prefer(.Instant)
+        let kind1 = w1.step_host_with(s, mut sh, draw_aviso)
+        let _ = sh.present_offscreen(mut w1, kind1, true)
+        if !sh.screenshot("pantallas-modales-test-de-flexiones--aviso-pendiente.png") {
+            return 3
+        }
+        let w2 = ui.Scene.open<Msg>(64u64, W, H)
+        w2.prefer(.Instant)
+        let kind2 = w2.step_host_with(s, mut sh, draw_listo)
+        let _ = sh.present_offscreen(mut w2, kind2, true)
+        if sh.screenshot("pantallas-modales-test-de-flexiones--listo.png") {
+            0
+        } else {
+            4
+        }
+    }
+}

@@ -1,0 +1,1 @@
+{"dependencies":{"playwright-core":"^1.57.0"},"description":"Arnés de capturas de la fase UI de Zen-Blood: captura del oráculo (Storybook del pin) y comparación. Ver ~/workspace/zen-blood/ARNES-UI.md.","name":"zen-blood-ui-harness","private":true,"type":"module"}

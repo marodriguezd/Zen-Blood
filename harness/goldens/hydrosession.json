@@ -1,0 +1,7148 @@
+{
+  "fn": "useHydroSession",
+  "mode": "hydrosession",
+  "source": "src/components/hydro/useHydroSession.ts",
+  "oracle": "marodriguezd/Zen",
+  "oracle_sha": "a482e1f51ba01fada1c61df091059b0c7993011f",
+  "generated_by": "harness/gen-goldens.mjs (modo hydrosession: TS real del oráculo en composición — useHydroSession sobre config/history/historyStore/storage/streak/translations — en proceso hijo con TZ fijada; la cáscara reducida a un doble de React con slots y efectos por dependencias, dos relojes inyectados por op — performance.now() para el bucle por marcas y Date congelado —, el intervalo reducido a disparos de la op tick, el audio interceptado como registrador de señales con promesas y la ventana como contadora de eventos con el listener del guardia capturado; mock registrable con inyección de fallos)",
+  "tz": "Europe/Madrid",
+  "scenarios": [
+    {
+      "name": "sesión completa por defecto: caliente 120 y frío 60, avisos a 1 s, guardado al final; ticks y finishEarly tras el cierre no mueven nada",
+      "seed": [],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 119,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 120000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              1
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 121000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 122000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 59,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 180000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              1
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "now": 1767227400000,
+          "op": "tick",
+          "perf": 181000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 60
+              }
+            ],
+            "savedSessionId": "1767227400000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767227400000\",\"date\":\"2026-01-01T00:30:00.000Z\"}]"
+            ]
+          ]
+        },
+        {
+          "op": "tick",
+          "perf": 182000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 60
+              }
+            ],
+            "savedSessionId": "1767227400000"
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "finishEarly",
+          "perf": 183000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 60
+              }
+            ],
+            "savedSessionId": "1767227400000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767227400000\",\"date\":\"2026-01-01T00:30:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "coldshock: frío directo de 180 s con hitos a los 60 y 120 s (el hito no se repite en el mismo segundo) y avisos de 5 a 1",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":180,\"rounds\":1,\"volume\":0.5,\"language\":\"es\",\"theme\":\"dark\",\"preset\":\"coldshock\"}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 180,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 179,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 61000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playWaterMilestoneCue",
+              0.5,
+              60
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                150,
+                100,
+                250
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 61000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 62000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 119,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 121000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playWaterMilestoneCue",
+              0.5,
+              120
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                150,
+                100,
+                250
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 176000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 5,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 177000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 4,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              4
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 178000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 3,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              3
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 179000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 2,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              2
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 180000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              1
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 181000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "coldshock"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 180
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":0,\"coldDuration\":180,\"totalColdTime\":180,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":180,\"rounds\":1,\"volume\":0.5,\"language\":\"es\",\"theme\":\"dark\",\"preset\":\"coldshock\"}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":0,\"coldDuration\":180,\"totalColdTime\":180,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "dos rondas cortas: caliente 4 y frío 3 por ronda, resultados por ronda y totales del cierre",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":4,\"coldDuration\":3,\"rounds\":2}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 4,
+              "coldDuration": 3,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 4,
+              "coldDuration": 3,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 4,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 5000,
+          "result": {
+            "config": {
+              "hotDuration": 4,
+              "coldDuration": 3,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 3,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 4,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 8000,
+          "result": {
+            "config": {
+              "hotDuration": 4,
+              "coldDuration": 3,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 2,
+            "timeLeft": 4,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 4,
+                "coldDuration": 3
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "hot",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 12000,
+          "result": {
+            "config": {
+              "hotDuration": 4,
+              "coldDuration": 3,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 2,
+            "timeLeft": 3,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 4,
+                "coldDuration": 3
+              },
+              {
+                "round": 2,
+                "hotDuration": 4,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 15000,
+          "result": {
+            "config": {
+              "hotDuration": 4,
+              "coldDuration": 3,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 2,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 4,
+                "coldDuration": 3
+              },
+              {
+                "round": 2,
+                "hotDuration": 4,
+                "coldDuration": 3
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":2,\"hotDuration\":4,\"coldDuration\":3,\"totalColdTime\":6,\"totalTime\":14,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":4,\"coldDuration\":3,\"rounds\":2}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":2,\"hotDuration\":4,\"coldDuration\":3,\"totalColdTime\":6,\"totalTime\":14,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "finishEarly en caliente: registra lo medido (30 de 120) y guarda la parcial sin marca",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 31000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 90,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "finishEarly",
+          "perf": 31500,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 90,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 30,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":30,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":30,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "finishEarly en frío: la caliente natural (2) y la fría medida (10 de 60) componen el registro",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 2,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 13000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 50,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "finishEarly",
+          "perf": 13500,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 50,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 10
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":2,\"coldDuration\":60,\"totalColdTime\":10,\"totalTime\":12,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":60,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":2,\"coldDuration\":60,\"totalColdTime\":10,\"totalTime\":12,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "finishEarly sin tiempo: la duración 0 no se registra y el guardado sale con rounds de la config",
+      "seed": [],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "finishEarly",
+          "perf": 1100,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":0,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":0,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "finishEarly desde idle: el callback crudo cierra igual y EE guarda una sesión vacía",
+      "seed": [],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "finishEarly",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":0,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":0,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "skip registra lo medido y no el objetivo (45 de 120), y el skip en frío recién abierto registra 0",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 46000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 75,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "skip",
+          "perf": 46500,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 45,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "skip",
+          "perf": 47000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 45,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":45,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":45,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "la pausa pliega el segmento: 55 s de reloj en pausa no cuentan en la fase",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":5,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 10,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 5000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 6,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 6000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 6,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 31000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 6,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 61000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 6,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 62000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 4,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              4
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 66000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 5,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 10,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 71000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 10,
+                "coldDuration": 5
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":10,\"coldDuration\":5,\"totalColdTime\":5,\"totalTime\":15,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":5,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":10,\"coldDuration\":5,\"totalColdTime\":5,\"totalTime\":15,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "el guardia: pausa y reanudación por evento, salida con reset, y reanudar en idle no enciende la reproducción",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 11000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 110,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "guard",
+          "pause": true,
+          "perf": 12000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 110,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "guard",
+          "pause": false,
+          "perf": 21000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 110,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 22000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 108,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "exit": true,
+          "op": "guard",
+          "perf": 23000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "guard",
+          "pause": false,
+          "perf": 24000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 25000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 145000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 205000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 60
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "stopSession a mitad deja la máquina en idle y limpia; el reinicio corre una sesión completa",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 21000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 100,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "stop",
+          "perf": 22000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 23000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 24000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 144000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 204000,
+          "result": {
+            "config": {
+              "hotDuration": 120,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 120,
+                "coldDuration": 60
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":120,\"coldDuration\":60,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "skip desde idle con rondas=3: registra una fría de 0 en la ronda 1 y abre la ronda 2 en caliente sin reproducción (la ronda fantasma)",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":30,\"coldDuration\":20,\"rounds\":3}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 30,
+              "coldDuration": 20,
+              "rounds": 3,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "skip",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 30,
+              "coldDuration": 20,
+              "rounds": 3,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 2,
+            "timeLeft": 30,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "hot",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 6000,
+          "result": {
+            "config": {
+              "hotDuration": 30,
+              "coldDuration": 20,
+              "rounds": 3,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 2,
+            "timeLeft": 30,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 7000,
+          "result": {
+            "config": {
+              "hotDuration": 30,
+              "coldDuration": 20,
+              "rounds": 3,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 2,
+            "timeLeft": 30,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 37000,
+          "result": {
+            "config": {
+              "hotDuration": 30,
+              "coldDuration": 20,
+              "rounds": 3,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 2,
+            "timeLeft": 20,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              },
+              {
+                "round": 2,
+                "hotDuration": 30,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 57000,
+          "result": {
+            "config": {
+              "hotDuration": 30,
+              "coldDuration": 20,
+              "rounds": 3,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 3,
+            "timeLeft": 30,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              },
+              {
+                "round": 2,
+                "hotDuration": 30,
+                "coldDuration": 20
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "hot",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 87000,
+          "result": {
+            "config": {
+              "hotDuration": 30,
+              "coldDuration": 20,
+              "rounds": 3,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 3,
+            "timeLeft": 20,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              },
+              {
+                "round": 2,
+                "hotDuration": 30,
+                "coldDuration": 20
+              },
+              {
+                "round": 3,
+                "hotDuration": 30,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 107000,
+          "result": {
+            "config": {
+              "hotDuration": 30,
+              "coldDuration": 20,
+              "rounds": 3,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 3,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              },
+              {
+                "round": 2,
+                "hotDuration": 30,
+                "coldDuration": 20
+              },
+              {
+                "round": 3,
+                "hotDuration": 30,
+                "coldDuration": 20
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":3,\"hotDuration\":30,\"coldDuration\":20,\"totalColdTime\":40,\"totalTime\":100,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":30,\"coldDuration\":20,\"rounds\":3}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":3,\"hotDuration\":30,\"coldDuration\":20,\"totalColdTime\":40,\"totalTime\":100,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "la segunda sesión sin pasar por idle no se guarda; tras hideStats, la tercera sí",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "now": 1767229200000,
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": "1767229200000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767229200000\",\"date\":\"2026-01-01T01:00:00.000Z\"}]"
+            ]
+          ]
+        },
+        {
+          "op": "start",
+          "perf": 4000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": "1767229200000"
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 5000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": "1767229200000"
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "now": 1767232800000,
+          "op": "tick",
+          "perf": 6000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": "1767229200000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "hideStats",
+          "perf": 7000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 8000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 9000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "now": 1767236400000,
+          "op": "tick",
+          "perf": 10000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": "1767236400000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767236400000\",\"date\":\"2026-01-01T03:00:00.000Z\"},{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767229200000\",\"date\":\"2026-01-01T01:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767236400000\",\"date\":\"2026-01-01T03:00:00.000Z\"},{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767229200000\",\"date\":\"2026-01-01T01:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "duraciones cadena: timeLeft viaja como cadena hasta el primer tick y los totales concatenan con el + de JS (totalTime \"023\")",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":\"2\",\"coldDuration\":\"3\",\"rounds\":1,\"volume\":0.5}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": "2",
+              "coldDuration": "3",
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": "2",
+              "coldDuration": "3",
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": "2",
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": "2",
+              "coldDuration": "3",
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              1
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": "2",
+              "coldDuration": "3",
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": "3",
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": "2",
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 4000,
+          "result": {
+            "config": {
+              "hotDuration": "2",
+              "coldDuration": "3",
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 2,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": "2",
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              2
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 6000,
+          "result": {
+            "config": {
+              "hotDuration": "2",
+              "coldDuration": "3",
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": "2",
+                "coldDuration": "3"
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":\"2\",\"coldDuration\":\"3\",\"totalColdTime\":\"03\",\"totalTime\":\"023\",\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":\"2\",\"coldDuration\":\"3\",\"rounds\":1,\"volume\":0.5}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":\"2\",\"coldDuration\":\"3\",\"totalColdTime\":\"03\",\"totalTime\":\"023\",\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "duraciones negativas: la caliente no abre (no es > 0), la fría no cierra hasta que un tick convierte su timeLeft en el número 0 y se registra -5",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":-5,\"coldDuration\":-5,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": -5,
+              "coldDuration": -5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": -5,
+              "coldDuration": -5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": -5,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": -5,
+              "coldDuration": -5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": -5
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":-5,\"coldDuration\":-5,\"totalColdTime\":-5,\"totalTime\":-5,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":-5,\"coldDuration\":-5,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":-5,\"coldDuration\":-5,\"totalColdTime\":-5,\"totalTime\":-5,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "frío cero con dos rondas: cada cierre de caliente cascada dentro del settle con el frío natural de 0",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":0,\"rounds\":2}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 0,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 0,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 2,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 0,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 2,
+            "timeLeft": 2,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ],
+            [
+              "playTransitionCue",
+              "hot",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 2,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 5000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 0,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 2,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              },
+              {
+                "round": 2,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ],
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 2,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":2,\"hotDuration\":2,\"coldDuration\":0,\"totalColdTime\":0,\"totalTime\":4,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":0,\"rounds\":2}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":2,\"hotDuration\":2,\"coldDuration\":0,\"totalColdTime\":0,\"totalTime\":4,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "todo cero: la sesión entera (dos rondas y el guardado) se completa dentro del settle del propio start",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":0,\"rounds\":2}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 0,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 0,
+              "rounds": 2,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 2,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              },
+              {
+                "round": 2,
+                "hotDuration": 0,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "hot",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ],
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 2,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":2,\"hotDuration\":0,\"coldDuration\":0,\"totalColdTime\":0,\"totalTime\":0,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":0,\"rounds\":2}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":2,\"hotDuration\":0,\"coldDuration\":0,\"totalColdTime\":0,\"totalTime\":0,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "pausa en frío largo: el hito de los 60 suena antes de pausar, la pausa no lo repite ni cuenta, y el de los 120 suena al reanudar",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":180,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 180,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 61000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playWaterMilestoneCue",
+              0.5,
+              60
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                150,
+                100,
+                250
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 61500,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 201000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "togglePlaying",
+          "perf": 201000,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 120,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 260500,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playWaterMilestoneCue",
+              0.5,
+              120
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                150,
+                100,
+                250
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 320500,
+          "result": {
+            "config": {
+              "hotDuration": 0,
+              "coldDuration": 180,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 180
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":0,\"coldDuration\":180,\"totalColdTime\":180,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":0,\"coldDuration\":180,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":0,\"coldDuration\":180,\"totalColdTime\":180,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "showStats a mitad conserva los resultados y el finishEarly desde idle posterior guarda con ellos",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 2,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "showStats",
+          "perf": 4000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "stats",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 5000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "stats",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "hideStats",
+          "perf": 6000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "finishEarly",
+          "perf": 7000,
+          "result": {
+            "config": {
+              "hotDuration": 2,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 2,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":2,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":2,\"coldDuration\":60,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":2,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "fallo de persistencia del historial: el add despacha sync igual, no hay escrituras efectivas y el almacén queda como estaba",
+      "faults": {
+        "set": [
+          "hydrocicleHistory"
+        ]
+      },
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"id\":\"111\",\"date\":\"2025-12-31T00:00:00.000Z\",\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[]}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"id\":\"111\",\"date\":\"2025-12-31T00:00:00.000Z\",\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[]}]"
+        ]
+      ]
+    },
+    {
+      "name": "el add antepone la sesión nueva al historial previo y el final lo fija entero",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"id\":\"111\",\"date\":\"2025-12-31T00:00:00.000Z\",\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[]}]"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"},{\"id\":\"111\",\"date\":\"2025-12-31T00:00:00.000Z\",\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[]}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"},{\"id\":\"111\",\"date\":\"2025-12-31T00:00:00.000Z\",\"rounds\":1,\"hotDuration\":120,\"coldDuration\":60,\"totalColdTime\":60,\"totalTime\":180,\"tempUnit\":\"C\",\"sensations\":[]}]"
+        ]
+      ]
+    },
+    {
+      "name": "tick gigante: un solo disparo completa solo la fase en curso y registra el objetivo, no el transcurrido",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":10,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 10,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 10,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 10,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 1000000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 10,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 10,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 10,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 1010000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 10,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 10,
+                "coldDuration": 10
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":10,\"coldDuration\":10,\"totalColdTime\":10,\"totalTime\":20,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":10,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":10,\"coldDuration\":10,\"totalColdTime\":10,\"totalTime\":20,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "avisos con salto: remaining cae de 8 a 3 y solo pita el 3 (el 5 y el 4 nunca suenan)",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":60,\"coldDuration\":60,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 60,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 60,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 53000,
+          "result": {
+            "config": {
+              "hotDuration": 60,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 8,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 58000,
+          "result": {
+            "config": {
+              "hotDuration": 60,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 3,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              3
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 59000,
+          "result": {
+            "config": {
+              "hotDuration": 60,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 2,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              2
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 60000,
+          "result": {
+            "config": {
+              "hotDuration": 60,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playCountdownBeep",
+              0.5,
+              1
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              100
+            ]
+          ],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 61000,
+          "result": {
+            "config": {
+              "hotDuration": 60,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 60,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "finishEarly",
+          "perf": 61001,
+          "result": {
+            "config": {
+              "hotDuration": 60,
+              "coldDuration": 60,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 60,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 60,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":60,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":60,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":60,\"coldDuration\":60,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":60,\"coldDuration\":60,\"totalColdTime\":0,\"totalTime\":60,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "rondas como cadena \"2\": las comparaciones coaccionan con Number() y corren dos rondas; el registro guarda rounds por resultados",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":\"2\"}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": "2",
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": "2",
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": "2",
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": "2",
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 2,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "hot",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 4000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": "2",
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 2,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              },
+              {
+                "round": 2,
+                "hotDuration": 1,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 5000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": "2",
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 2,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              },
+              {
+                "round": 2,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":2,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":2,\"totalTime\":4,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":\"2\"}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":2,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":2,\"totalTime\":4,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "volumen cero: las decisiones de señal se registran igual (la renderización es la que calla, no la máquina)",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1,\"volume\":0}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 1000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 2000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 1,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 3000,
+          "result": {
+            "config": {
+              "hotDuration": 1,
+              "coldDuration": 1,
+              "rounds": 1,
+              "volume": 0,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 1,
+                "coldDuration": 1
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":1,\"coldDuration\":1,\"rounds\":1,\"volume\":0}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":1,\"coldDuration\":1,\"totalColdTime\":1,\"totalTime\":2,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    },
+    {
+      "name": "la marca cero está muerta: con el segmento abierto en performance.now() === 0 el tick es un no-op hasta que un skip pone una marca viva",
+      "seed": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":5,\"rounds\":1}"
+        ]
+      ],
+      "ops": [
+        {
+          "op": "mount",
+          "perf": 0,
+          "now": 1767225600000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "idle",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "start",
+          "perf": 0,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 10,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 5000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 10,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 9000,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "hot",
+            "currentRound": 1,
+            "timeLeft": 10,
+            "isPlaying": true,
+            "roundResults": [],
+            "savedSessionId": null
+          },
+          "cues": [],
+          "events": {
+            "zen-session-state": 0,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "skip",
+          "perf": 9500,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "cold",
+            "currentRound": 1,
+            "timeLeft": 5,
+            "isPlaying": true,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 0
+              }
+            ],
+            "savedSessionId": null
+          },
+          "cues": [
+            [
+              "playTransitionCue",
+              "cold",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                300,
+                100,
+                300
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 0,
+            "zen-sync": 0,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": []
+        },
+        {
+          "op": "tick",
+          "perf": 14500,
+          "result": {
+            "config": {
+              "hotDuration": 10,
+              "coldDuration": 5,
+              "rounds": 1,
+              "volume": 0.5,
+              "language": "es",
+              "theme": "dark",
+              "preset": "standard"
+            },
+            "phase": "finished",
+            "currentRound": 1,
+            "timeLeft": 0,
+            "isPlaying": false,
+            "roundResults": [
+              {
+                "round": 1,
+                "hotDuration": 0,
+                "coldDuration": 5
+              }
+            ],
+            "savedSessionId": "1767225600000"
+          },
+          "cues": [
+            [
+              "playCompletionFanfare",
+              0.5
+            ],
+            [
+              "triggerHaptic",
+              "medium",
+              [
+                500,
+                200,
+                500,
+                200,
+                1000
+              ]
+            ]
+          ],
+          "events": {
+            "zen-session-state": 1,
+            "subapp-sync": 1,
+            "zen-sync": 1,
+            "zen-badge-unlocked": 0,
+            "zen-store-update": 0
+          },
+          "writes": [
+            [
+              "set",
+              "hydrocicleHistory",
+              "[{\"rounds\":1,\"hotDuration\":10,\"coldDuration\":5,\"totalColdTime\":5,\"totalTime\":5,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+            ]
+          ]
+        }
+      ],
+      "final": [
+        [
+          "hydrocicleConfig",
+          "{\"hotDuration\":10,\"coldDuration\":5,\"rounds\":1}"
+        ],
+        [
+          "hydrocicleHistory",
+          "[{\"rounds\":1,\"hotDuration\":10,\"coldDuration\":5,\"totalColdTime\":5,\"totalTime\":5,\"tempUnit\":\"C\",\"sensations\":[],\"id\":\"1767225600000\",\"date\":\"2026-01-01T00:00:00.000Z\"}]"
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,201 @@
+/// Racha de días civiles (pieza L-03): el algoritmo ÚNICO de
+/// racha de Zen (auditoría V-11 del oráculo), portado de
+/// src/services/streak.ts — `civilDayNumber` y `computeStreaks`.
+/// Las rachas cuentan días de CALENDARIO, no tramos de 24 h: cada
+/// instante se reduce a un número de día civil construido con sus
+/// componentes locales, así un día DST de 23 o 25 h cuenta
+/// exactamente un día y dos días civiles consecutivos siempre
+/// difieren en 1 (la resta de medianoches en ms que rompía esto
+/// es el hallazgo 23 del Bloque 2 del oráculo).
+///
+/// DISEÑO DEL PORTE (fijado por el principal): Blood no tiene
+/// base de datos de zonas horarias, así que la API recibe cada
+/// instante JUNTO a su offset local en minutos en ese instante
+/// (StreakInstant): la cáscara futura aporta el offset desde la
+/// base TZ de la plataforma, igual que aporta el reloj — es la
+/// misma frontera que el instante inyectado de computeStreaks.
+/// El signo es el de «local = UTC + offset» (Madrid: +60 en
+/// invierno, +120 en verano), que es -Date.getTimezoneOffset()
+/// del oráculo; los dorados lo capturan así del Date real bajo
+/// TZ=Europe/Madrid. Matiz honesto: getTimezoneOffset devuelve
+/// minutos enteros, y en eras anteriores a la estandarización
+/// (la LMT de Madrid era UTC-0:14:44) el offset capturado pierde
+/// los segundos frente al offset interno exacto de V8; solo
+/// podría mover el día en los últimos 44 s antes de la
+/// medianoche local en esas eras — la ventana exacta medida
+/// por la crítica de L-03: los 44 s que el truncado a minutos
+/// enteros pierde de la LMT madrileña —, muy fuera del dominio
+/// de la app.
+///
+/// El número de día se calcula en dos pasos, como el oráculo:
+/// primero los componentes civiles (año, mes, día) del instante
+/// desplazado por su offset — algoritmos civiles de Hinnant,
+/// exactos también con ms negativos y años bisiestos de siglo —
+/// y después los días desde la época de esos componentes, que es
+/// lo que hace Date.UTC(y, m, d)/86400000. El rodeo reproduce
+/// incluso el quirk de Date.UTC: un año entre 0 y 99 se lee como
+/// 1900 + año (el corpus trae el año 50 para fijarlo).
+///
+/// El filtro de fechas inválidas del oráculo (Number.isFinite
+/// sobre el día calculado) aquí va sobre la entrada, con el
+/// mismo resultado: un instante con ms u offset no finitos no
+/// produce día (day_number_or_none) y compute_streaks lo salta.
+/// Y también el finito fuera del rango de Date: |ms| > 8,64e15
+/// es un Invalid Date en el oráculo (día NaN, filtrado), así que
+/// la misma cota sobre el instante — no sobre el ms ya
+/// desplazado por el offset — lo descarta aquí (F1 de la crítica
+/// de L-03). La cota muerde dos veces en el oráculo, porque su
+/// cálculo es en dos pasos: también es NaN el día cuya fecha
+/// local, re-codificada con Date.UTC, cae fuera del rango
+/// (|día| > 100000000) — el Date mínimo en una zona de offset
+/// negativo, cuya fecha local es la víspera del mínimo UTC — y
+/// day_number_or_none descarta ese día calculado con la misma
+/// cota. Antes de desplazar, el ms se trunca hacia cero,
+/// como hace TimeClip al construir un Date: sin ese truncado,
+/// un ms fraccionario negativo caería un día antes que en el
+/// oráculo (F2 de la misma crítica). Todo instante real viene
+/// de getTime() y ya es entero y está en rango, así que ambos
+/// matices solo muerden a una cáscara que fabrique ms a mano.
+namespace zenblood
+
+/// Un instante y su offset local en minutos en ese instante.
+@derive(Copy)
+pub struct StreakInstant {
+    ms: f64
+    tz_offset_min: f64
+}
+
+/// División con suelo (el `/` de enteros trunca hacia cero; los
+/// algoritmos civiles necesitan suelo para valores negativos).
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    let r = a % b
+    if r != 0 && (r < 0) != (b < 0) { q - 1 } else { q }
+}
+
+/// Días desde 1970-01-01 de una fecha civil (Hinnant,
+/// days_from_civil): exacto para todo año, incluidos bisiestos
+/// de siglo (1900 no, 2000 sí) y años negativos.
+priv fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = floor_div(y, 400)
+    let yoe = y - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+/// La fecha civil (año, mes, día) de un número de día (Hinnant,
+/// civil_from_days): la inversa exacta de days_from_civil.
+priv fn civil_from_days(z0: i64) -> (i64, i64, i64) {
+    let z = z0 + 719468
+    let era = floor_div(z, 146097)
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let yy = if m <= 2 { y + 1 } else { y }
+    (yy, m, d)
+}
+
+/// El día civil de un instante, o .None si el instante no da
+/// un día válido: ms u offset no finitos, ms finito fuera del
+/// rango de Date, o día local fuera del rango al re-codificarlo
+/// (el Invalid Date del oráculo y su otro NaN: civilDayNumber
+/// es NaN en ambos y computeStreaks lo filtra con
+/// Number.isFinite).
+priv fn day_number_or_none(ms: f64, tz_offset_min: f64) -> Option<i64> {
+    if !js_is_finite(ms) || !js_is_finite(tz_offset_min) { return .None }
+    // Cota de rango de Date (F1 de la crítica): un ms finito con
+    // |ms| > 8,64e15 es un Invalid Date en el oráculo y su día
+    // NaN se filtra; la cota va sobre el instante, no sobre el
+    // ms desplazado (el Date válido máximo, con su offset, sigue
+    // produciendo día). De propina cierra el desborde de i64 al
+    // convertir días de ms ~1e308.
+    if ms > 8640000000000000.0 || ms < -8640000000000000.0 { return .None }
+    // TimeClip (F2 de la crítica): new Date(ms) trunca los ms
+    // hacia cero antes de todo lo demás; sin esto, un ms
+    // fraccionario negativo caería un día antes que en el
+    // oráculo.
+    let local_ms = ms.trunc() + tz_offset_min * 60000.0
+    let z = (local_ms / 86400000.0).floor().to_i64()
+    let (y, m, d) = civil_from_days(z)
+    // Quirk de Date.UTC del oráculo: los años 0..99 se leen como
+    // 1900 + año. El resto de años pasa tal cual.
+    let utc_year = if y >= 0 && y <= 99 { y + 1900 } else { y }
+    let day = days_from_civil(utc_year, m, d)
+    // La otra mitad de la cota de rango (F1): el oráculo
+    // re-codifica los componentes locales con Date.UTC, y si ese
+    // día cae fuera del rango Date (|día| > 100000000, es decir
+    // |Date.UTC| > 8,64e15) el resultado es NaN y se filtra.
+    // Pasa con el Date mínimo en zonas de offset negativo: su
+    // fecha local es la víspera del día mínimo UTC.
+    if day > 100000000 || day < -100000000 { return .None }
+    .Some(day)
+}
+
+/// `civilDayNumber` del oráculo: el número de día civil local
+/// del instante. Contrato: instante finito (compute_streaks
+/// filtra antes de llamar, como el oráculo); con una entrada no
+/// finita devuelve 0. Ojo: 0 es también el día legítimo de
+/// 1970-01-01, así que ese 0 no sirve para detectar el error —
+/// el contrato es no llamarla con entradas no finitas (el
+/// oráculo ahí produce NaN, que este i64 no puede devolver).
+pub fn civil_day_number(ms: f64, tz_offset_min: f64) -> i64 {
+    day_number_or_none(ms, tz_offset_min).unwrap_or(0)
+}
+
+/// `computeStreaks` del oráculo: (racha actual, racha más larga)
+/// en días civiles. La más larga es la corrida mayor de días
+/// consecutivos presentes; la actual solo cuenta si el día más
+/// reciente es hoy o ayer (la regla del hub): se ancla en hoy si
+/// hoy tiene sesión, si no en ayer, y se cuenta la corrida que
+/// termina en el ancla. Los duplicados del mismo día cuentan una
+/// vez y las fechas no finitas se filtran, como en el oráculo.
+pub fn compute_streaks(dates: Vec<StreakInstant>, now: StreakInstant) -> (i64, i64) {
+    let day_set: Set<i64> = Set.new()
+    for d in dates {
+        if day_number_or_none(d.ms, d.tz_offset_min) is .Some(n) {
+            day_set.insert(n)
+        }
+    }
+    let days: Vec<i64> = Vec.new()
+    for n in day_set.items_view() {
+        days.push(n)
+    }
+    days.sort_by { a, b => b.cmp(a) }
+    let longest: i64 = 0
+    let run: i64 = 0
+    let prev: i64 = 0
+    let have_prev = false
+    for n in days {
+        run = if have_prev && prev - n == 1 { run + 1 } else { 1 }
+        if run > longest { longest = run }
+        prev = n
+        have_prev = true
+    }
+    let current: i64 = 0
+    if day_number_or_none(now.ms, now.tz_offset_min) is .Some(today) {
+        let anchor: i64 = 0
+        let has_anchor = false
+        if day_set.contains(today) {
+            anchor = today
+            has_anchor = true
+        } else if day_set.contains(today - 1) {
+            anchor = today - 1
+            has_anchor = true
+        }
+        if has_anchor {
+            let n = anchor
+            while day_set.contains(n) {
+                current += 1
+                n -= 1
+            }
+        }
+    }
+    (current, longest)
+}

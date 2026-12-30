@@ -819,7 +819,7 @@ const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspa
 // Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
 // declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
 // real del árbol, verificado abajo con git; si no, no se genera.
-const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || '04ac27970e89648d4cb63938ca44baf67e8dd47d';
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || 'ddcbcb46d94a84bfcd78fd925442b19b287a6483';
 let oracleHead = null;
 try {
   oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
@@ -6217,6 +6217,342 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`audioservice: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "hydrotone" (campo "mode": "hydrotone", pieza
+// A-02): la pieza es playTone de
+// src/components/hydro/tone.ts — la receta vendorizada
+// de TimerContext (ganancia volumen×2 con decaimiento
+// exponencial a 0.001) sobre su PROPIO singleton de
+// AudioContext, independiente del de zenAudioService —
+// ejecutada contra un backend WebAudio GRABADOR: un
+// MockAudioContext cuyos nodos y parámetros anotan cada
+// operación primitiva en orden (crear contexto, resume,
+// crear oscilador/gain, el tipo y la frecuencia por
+// asignación directa — la frecuencia NO usa
+// setValueAtTime: el parámetro la anota como 'value' —,
+// la automatización de la ganancia con tiempos
+// absolutos, conexiones, start sin argumento — anotado
+// como null: sin instante explícito — y stop). El
+// entorno del escenario declara la ventana y sus clases
+// (estándar, solo webkit, ninguna), el estado inicial,
+// si resume() se rechaza y tres fallos inyectados: el
+// constructor que lanza y createOscillator/createGain
+// que lanzan A MITAD de la secuencia (el catch entero de
+// playTone traga el fallo con un console.warn: la
+// secuencia parcial ya emitida y el singleton ya creado
+// quedan en el dorado). El reloj del contexto es un
+// valor inyectado que la op "time" fija; la op "suspend"
+// suspende el contexto desde fuera. El módulo se recarga
+// por escenario (su singleton es estado del módulo).
+// Los escenarios con "compose": true cargan ADEMÁS
+// zenAudioService contra un SEGUNDO backend completo e
+// independiente (el del modo audioservice: háptica
+// interceptada, setTimeout falso sobre reloj de pared,
+// onended), con sus propios ids y su propio reloj: las
+// ops con "svc": "audio" se dirigen a ese mundo y el
+// dorado guarda, por op, la secuencia del mundo dirigido
+// y las fotos de AMBOS (snap la de tone, asnap la del
+// servicio) — la coexistencia de los dos contextos, cada
+// uno perezoso y ajeno al otro, queda fijada ahí. Los
+// argumentos especiales "NaN"/"Infinity"/"-Infinity" de
+// un caso se decodifican a los números JS antes de
+// llamar. (playTone, a diferencia del servicio, llama a
+// resume() sin .catch: el runner instala un manejador
+// vacío de rechazos no manejados para que un resume
+// rechazado — ruido de consola en el navegador, nunca
+// una primitiva — no mate al proceso hijo.)
+// ---------------------------------------------------------------------
+if (spec.mode === 'hydrotone') {
+  const HT_RUNNER_CJS = `
+const fs = require('node:fs');
+const Module = require('node:module');
+// El mundo activo: console.warn y la háptica escriben
+// en su registro. Cada mundo (tone y, en composición, el
+// servicio) tiene el suyo: backend, reloj, contadores y
+// singleton independientes.
+let active = null;
+console.warn = (...a) => {
+  const e = a.length > 1 ? a[1] : null;
+  if (active) active.sink.push(['warn', e && e.name ? e.name : 'warn']);
+};
+// playTone llama a resume() a pelo, sin .catch (el
+// servicio de A-01 sí lo traga: resume().catch(...)): un
+// resume rechazado queda como rechazo no manejado, que
+// en el navegador es ruido de consola y en Node mataría
+// al hijo. Se instala un manejador vacío: el rechazo no
+// es una primitiva WebAudio y no entra en el registro.
+process.on('unhandledRejection', () => {});
+// El doble de la háptica de plataforma (solo lo usa el
+// servicio, en los escenarios de composición).
+const hapticsStub = {
+  triggerHaptic: (type, pattern) => {
+    if (active) active.sink.push(['haptic', type, pattern === undefined ? null : pattern]);
+    return Promise.resolve();
+  },
+};
+const origLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request.endsWith('platform/haptics')) return hapticsStub;
+  return origLoad.call(this, request, parent, isMain);
+};
+class MockParam {
+  constructor(world, nodeId, name) {
+    this.world = world; this.nodeId = nodeId; this.name = name; this._value = 0;
+  }
+  set value(v) {
+    this.world.sink.push(['param', this.nodeId + '.' + this.name, 'value', v]);
+    this._value = v;
+  }
+  get value() { return this._value; }
+  setValueAtTime(v, t) { this.world.sink.push(['param', this.nodeId + '.' + this.name, 'set', v, t]); }
+  linearRampToValueAtTime(v, t) { this.world.sink.push(['param', this.nodeId + '.' + this.name, 'lin', v, t]); }
+  exponentialRampToValueAtTime(v, t) { this.world.sink.push(['param', this.nodeId + '.' + this.name, 'exp', v, t]); }
+}
+class MockGain {
+  constructor(world, id) { this.world = world; this.id = id; this.gain = new MockParam(world, id, 'gain'); }
+  connect(dest) { this.world.sink.push(['connect', this.id, dest && dest.__dest ? 'destination' : dest.id]); }
+  disconnect() { this.world.sink.push(['disconnect', this.id]); }
+}
+class MockOsc {
+  constructor(world, id) {
+    this.world = world; this.id = id;
+    this.frequency = new MockParam(world, id, 'frequency');
+    this._type = 'sine'; this._onended = null; this.stopTime = null; this.fired = false;
+  }
+  set type(v) { this._type = v; this.world.sink.push(['type', this.id, v]); }
+  get type() { return this._type; }
+  set onended(fn) { this._onended = fn; this.world.sink.push(['onended', this.id]); }
+  get onended() { return this._onended; }
+  connect(dest) { this.world.sink.push(['connect', this.id, dest && dest.__dest ? 'destination' : dest.id]); }
+  disconnect() { this.world.sink.push(['disconnect', this.id]); }
+  start(when) { this.world.sink.push(['start', this.id, when === undefined ? null : when]); }
+  stop(when) { this.stopTime = when; this.world.sink.push(['stop', this.id, when]); }
+}
+function makeWorld() {
+  const world = {
+    sink: [], clock: { now: 0 }, wall: 0, timers: [], timerSeq: 0,
+    gainSeq: 0, oscSeq: 0, oscList: [], ctxInstance: null, env: null,
+    windowObj: undefined, setTimeoutImpl: null,
+  };
+  world.setTimeoutImpl = (cb, delay) => {
+    world.timerSeq += 1;
+    const id = 't' + world.timerSeq;
+    world.timers.push({ id: id, fireAt: world.wall + delay, seq: world.timerSeq, cb: cb });
+    world.sink.push(['timeout', id, delay]);
+    return id;
+  };
+  return world;
+}
+function makeCtxClass(world, kind) {
+  return class MockAudioContext {
+    constructor() {
+      if (world.env.ctorThrows) {
+        const e = new Error('AudioContext no disponible (mock)');
+        e.name = 'NotSupportedError';
+        throw e;
+      }
+      this.state = world.env.initialState;
+      this.destination = { __dest: true };
+      world.ctxInstance = this;
+      world.sink.push(['ctx_new', kind]);
+    }
+    get currentTime() { return world.clock.now; }
+    resume() {
+      world.sink.push(['ctx_resume']);
+      if (world.env.resumeRejects) return Promise.reject(new Error('resume rechazado (mock)'));
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    createGain() {
+      if (world.env.gainThrows) throw new Error('createGain no disponible (mock)');
+      world.gainSeq += 1; const id = 'g' + world.gainSeq;
+      world.sink.push(['gain', id]);
+      return new MockGain(world, id);
+    }
+    createOscillator() {
+      if (world.env.oscThrows) throw new Error('createOscillator no disponible (mock)');
+      world.oscSeq += 1; const id = 'o' + world.oscSeq;
+      world.sink.push(['osc', id]);
+      const o = new MockOsc(world, id);
+      world.oscList.push(o);
+      return o;
+    }
+  };
+}
+function buildWindow(world) {
+  if (!world.env.window) { world.windowObj = undefined; return; }
+  const w = {};
+  if (world.env.standard) w.AudioContext = makeCtxClass(world, 'standard');
+  if (world.env.webkit) w.webkitAudioContext = makeCtxClass(world, 'webkit');
+  world.windowObj = w;
+}
+function activate(world) {
+  active = world;
+  globalThis.window = world.windowObj;
+  globalThis.setTimeout = world.setTimeoutImpl;
+}
+function fireTimers(world) {
+  for (;;) {
+    let best = -1;
+    for (let i = 0; i < world.timers.length; i++) {
+      const t = world.timers[i];
+      if (t.fireAt <= world.wall && (best < 0 || t.fireAt < world.timers[best].fireAt ||
+          (t.fireAt === world.timers[best].fireAt && t.seq < world.timers[best].seq))) best = i;
+    }
+    if (best < 0) return;
+    const t = world.timers.splice(best, 1)[0];
+    world.sink.push(['fire', t.id]);
+    t.cb();
+  }
+}
+function flushEnded(world) {
+  for (;;) {
+    let best = null;
+    for (const o of world.oscList) {
+      if (o._onended && !o.fired && o.stopTime !== null && o.stopTime <= world.clock.now) {
+        if (!best || o.stopTime < best.stopTime) best = o;
+      }
+    }
+    if (!best) return;
+    best.fired = true;
+    world.sink.push(['ended', best.id]);
+    best._onended();
+  }
+}
+function decode(v) {
+  if (v === 'NaN') return NaN;
+  if (v === 'Infinity') return Infinity;
+  if (v === '-Infinity') return -Infinity;
+  if (Array.isArray(v)) return v.map(decode);
+  if (v !== null && typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) o[k] = decode(v[k]);
+    return o;
+  }
+  return v;
+}
+function toneSnap(world) {
+  return {
+    ctx: world.ctxInstance !== null,
+    state: world.ctxInstance ? world.ctxInstance.state : null,
+    time: world.clock.now,
+  };
+}
+function audioSnap(world) {
+  return {
+    ctx: world.ctxInstance !== null,
+    state: world.ctxInstance ? world.ctxInstance.state : null,
+    time: world.clock.now,
+    wall: world.wall,
+    pending: world.timers.length,
+  };
+}
+const tonePath = process.argv[2];
+const audioPath = process.argv[3];
+const spec = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+function runScenario(sc) {
+  const env = Object.assign(
+    { window: true, standard: true, webkit: true, ctorThrows: false,
+      oscThrows: false, gainThrows: false, initialState: 'running',
+      resumeRejects: false, startTime: 0 },
+    sc.env || {},
+  );
+  const tone = makeWorld();
+  tone.env = env;
+  tone.clock.now = env.startTime;
+  buildWindow(tone);
+  let audio = null;
+  if (sc.compose) {
+    audio = makeWorld();
+    audio.env = { window: true, standard: true, webkit: true, ctorThrows: false,
+      oscThrows: false, gainThrows: false, initialState: 'running',
+      resumeRejects: false, startTime: env.startTime };
+    audio.clock.now = env.startTime;
+    buildWindow(audio);
+  }
+  // Los singletones son estado del módulo: se recargan
+  // los módulos reales por escenario.
+  activate(tone);
+  const toneResolved = require.resolve(tonePath);
+  delete require.cache[toneResolved];
+  const toneMod = require(toneResolved);
+  let audioMod = null;
+  if (audio) {
+    activate(audio);
+    const audioResolved = require.resolve(audioPath);
+    delete require.cache[audioResolved];
+    audioMod = require(audioResolved);
+  }
+  const opsOut = [];
+  for (const op of sc.ops) {
+    const svc = op.svc || 'tone';
+    const world = svc === 'audio' ? audio : tone;
+    if (!world) {
+      console.error('op dirigida al servicio en un escenario sin compose');
+      process.exit(1);
+    }
+    activate(world);
+    world.sink = [];
+    if (op.op === 'call') {
+      const mod = svc === 'audio' ? audioMod : toneMod;
+      const fn = mod[op.fn];
+      if (typeof fn !== 'function') {
+        console.error('el oráculo no exporta ' + op.fn);
+        process.exit(1);
+      }
+      fn(...(op.args || []).map(decode));
+    } else if (op.op === 'time') {
+      world.clock.now = op.t;
+    } else if (op.op === 'wall') {
+      world.wall += op.ms;
+      fireTimers(world);
+    } else if (op.op === 'ended') {
+      flushEnded(world);
+    } else if (op.op === 'suspend') {
+      if (world.ctxInstance) world.ctxInstance.state = 'suspended';
+    } else {
+      console.error('op desconocida: ' + op.op);
+      process.exit(1);
+    }
+    const rec = { ...op, out: world.sink, snap: toneSnap(tone) };
+    if (audio) rec.asnap = audioSnap(audio);
+    opsOut.push(rec);
+  }
+  const out = { name: sc.name, env: sc.env || {}, ops: opsOut };
+  if (sc.compose) out.compose = true;
+  return out;
+}
+const out = spec.scenarios.map(runScenario);
+process.stdout.write(JSON.stringify(out));
+`;
+  const toneEmitted = transpileToCjs(path.join(ORACLE, spec.source));
+  const audioEmitted = transpileToCjs(path.join(ORACLE, 'src/services/zenAudioService.ts'), {
+    extra_files: ['src/platform/haptics.ts'],
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-ht-'));
+  const runnerPath = path.join(dir, 'ht-runner.cjs');
+  fs.writeFileSync(runnerPath, HT_RUNNER_CJS);
+  const stdout = execFileSync(process.execPath, [runnerPath, toneEmitted, audioEmitted, casesPath], {
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'hydrotone',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo hydrotone: TS real del oráculo — playTone de tone.ts — en proceso hijo contra un backend WebAudio grabador con ids deterministas y el reloj del contexto inyectado por op; el entorno — ventana, clases, constructor, estado inicial, resume y los fallos de creación de nodos — declarado por escenario; los escenarios de composición cargan además zenAudioService contra un segundo backend independiente y guardan las fotos de ambos contextos)',
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`hydrotone: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

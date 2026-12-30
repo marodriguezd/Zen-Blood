@@ -6,7 +6,7 @@
 /// result (the exact export string; the import result object with the presence of
 /// message/dropped; the restore bool), the event counters and the exact write log,
 /// plus the final backend state.
-/// Oracle: marodriguezd/Zen @ 04ac27970e89648d4cb63938ca44baf67e8dd47d.
+/// Oracle: marodriguezd/Zen @ ddcbcb46d94a84bfcd78fd925442b19b287a6483.
 namespace zenblood
 
 /// Compara dos fotos de estado (pares en orden de inserción).

@@ -3,7 +3,7 @@
   "mode": "pushupformat",
   "source": "src/components/PushUpModal.tsx",
   "oracle": "marodriguezd/Zen",
-  "oracle_sha": "04ac27970e89648d4cb63938ca44baf67e8dd47d",
+  "oracle_sha": "ddcbcb46d94a84bfcd78fd925442b19b287a6483",
   "generated_by": "harness/gen-goldens.mjs (modo pushupformat: la expresión en línea extraída mecánicamente del TSX real del oráculo y evaluada tal cual; nunca transcrita)",
   "cases": [
     {

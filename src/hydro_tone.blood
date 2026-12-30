@@ -1,0 +1,358 @@
+/// El tono de hydro (pieza A-02): playTone de
+/// src/components/hydro/tone.ts del oráculo — la
+/// receta vendorizada de TimerContext (frecuencia y
+/// duración dadas, ganancia volumen×2 con decaimiento
+/// exponencial a 0.001) sobre su PROPIO singleton de
+/// AudioContext — como lógica pura contra un backend
+/// grabador. Es la última pieza de lógica del plan:
+/// cierra el mapa de audio que A-01 abrió con el
+/// servicio.
+///
+/// EL GRAFO DE LLAMANTES, MEDIDO en el oráculo a este
+/// pin: playTone tiene UN solo llamante en todo src/ —
+/// HydroConfigScreen.tsx (el import en su línea 11),
+/// que lo llama en el botón del tono de prueba
+/// (test_tone) con playTone(440, 400, config.volume,
+/// 'sine') — 440 Hz, 400 ms, el volumen de la config de
+/// hydro (0.5 por defecto, L-10) y el tipo por defecto
+/// hecho explícito —. Ningún motor de sesión lo usa: el
+/// motor de hidro (S-02) suena por zenAudioService
+/// (A-01), no por tone. Y sin embargo el comentario del
+/// propio tone.ts dice que la receta se mantiene
+/// idéntica «para que suene igual todo lo que el módulo
+/// de frío toca — el tono de prueba de la config ahora,
+/// los beeps de sesión en la pieza de sesión —»: esa
+/// tensión entre el comentario y el grafo real queda
+/// documentada aquí tal cual es hoy en el oráculo, sin
+/// resolverla: el porte reproduce la función que hay,
+/// no la que el comentario anuncia.
+///
+/// LA FRONTERA: dentro queda la lógica entera de
+/// playTone — la guarda de volumen, la creación
+/// perezosa del singleton con su clase (la estándar o
+/// la webkit), el resume si está suspendido, y la
+/// receta completa como secuencia de primitivas —.
+/// Fuera queda la API WebAudio real como sumidero: el
+/// porte EMITE la secuencia de operaciones primitivas
+/// (crear contexto, resume, crear oscilador/gain, el
+/// tipo y la frecuencia por asignación, la
+/// automatización de la ganancia con tiempos absolutos,
+/// las conexiones, start y stop) contra el registro de
+/// la sesión, y la paridad se mide sobre esa secuencia,
+/// no sobre el sonido. El backend grabador anota la
+/// asignación oscillator.type tal cual llega: la
+/// validación del enum WebIDL que un navegador haría
+/// sobre un tipo desconocido es del navegador, no del
+/// backend — el corpus cubre los cuatro tipos reales y
+/// el por defecto —.
+///
+/// EL ENTORNO, INYECTADO: playTone lee el mundo en cada
+/// llamada — si hay window, qué clases existen, si el
+/// constructor lanza, si createOscillator/createGain
+/// lanzan a mitad, el estado del contexto y si resume()
+/// es rechazado —. Aquí ese mundo es el ToneEnv con el
+/// que la sesión nace; la cáscara futura lo aportará
+/// como aporta el reloj. El reloj es el del contexto
+/// (ctx.currentTime, contra el que se calculan los
+/// tiempos absolutos de la ganancia y del stop) y se
+/// inyecta por op, como en A-01. No hay reloj de pared:
+/// tone.ts no programa timeouts ni onended.
+///
+/// LA COSTURA CON A-01 ES TOTAL, y esta pieza la cierra
+/// por el otro lado: el singleton de aquí es un SEGUNDO
+/// AudioContext, independiente del del servicio — cada
+/// módulo crea el suyo perezosamente, con sus propios
+/// nodos y su propio reloj, y crear uno no crea el
+/// otro —. La clase sale de la misma ventana y con el
+/// mismo suplente en los dos módulos: la independencia
+/// es de instancia, estado y reloj, no de clase. Los
+/// escenarios de composición de los dorados lo fijan en
+/// los dos sentidos, con las fotos de ambos contextos
+/// por op.
+///
+/// LA GUARDA Y EL CATCH ENTERO: si volume === 0 (el
+/// === de JS: -0 también es 0; NaN NO es 0 y pasa),
+/// playTone retorna ANTES de todo — ni contexto, ni
+/// aviso, ni una sola primitiva —. El resto del cuerpo
+/// corre dentro de un try cuyo catch traga cualquier
+/// fallo con un console.warn('Audio not available:'):
+/// la secuencia parcial ya emitida queda, y el dorado la
+/// fija con el aviso como última operación, anotado con
+/// el nombre del error. Los fallos, en el orden en que
+/// la secuencia los encuentra: sin window, leer
+/// window.AudioContext lanza TypeError; sin ninguna
+/// clase, construir undefined lanza TypeError; si el
+/// constructor lanza, su error (NotSupportedError en el
+/// doble) y el singleton queda a null — cada llamada
+/// reintenta y vuelve a avisar —; si createOscillator
+/// lanza, ya hay contexto (y resume, si estaba
+/// suspendido) y nada más; si createGain lanza, el
+/// oscilador ya existe pero su tipo aún no se ha
+/// asignado (las asignaciones van tras las dos
+/// creaciones). Y el singleton, una vez creado,
+/// SOBREVIVE a un fallo posterior: una llamada que
+/// muere en createOscillator no destruye el contexto —
+/// la siguiente no emite ctx_new —. Dos asimetrías con
+/// el servicio, medidas: aquí resume() se llama a pelo,
+/// sin .catch (un resume rechazado queda como rechazo
+/// no manejado en el oráculo — ruido de consola en el
+/// navegador, nunca una primitiva: el arnés lo
+/// neutraliza y la secuencia no lo anota), y no hay
+/// guardas de finitud: la frecuencia y la duración no
+/// se validan en ningún sitio.
+///
+/// LA RECETA, PASO A PASO (los números exactos): con el
+/// contexto obtenido — creado si faltaba, reanudado si
+/// estaba suspendido — se crean el oscilador y el
+/// gain; oscillator.type = type (el argumento, 'sine'
+/// por defecto) y oscillator.frequency.value =
+/// frequency, AMBAS por asignación directa: la
+/// frecuencia no pasa por setValueAtTime y el backend
+/// la anota como asignación 'value'. La ganancia hace
+/// setValueAtTime(volume * 2, currentTime) — sin
+/// recorte: volumen 2 sale 4, un volumen negativo sale
+/// negativo, NaN e Infinity salen como ganancia no
+/// finita (null en la forma JSON) — y
+/// exponentialRampToValueAtTime(0.001, currentTime +
+/// durationMs / 1000). Conexiones oscilador→gain→
+/// destino. oscillator.start() SIN argumento: el
+/// backend lo anota como null — sin instante explícito;
+/// WebAudio lo lee como el currentTime del momento —.
+/// oscillator.stop(currentTime + durationMs / 1000):
+/// con duración 0 el stop cae en el mismo instante, y
+/// con duración negativa en el pasado, y la secuencia
+/// sale igual de entera: no hay guarda que lo impida,
+/// como no la hay para una frecuencia de 0, negativa o
+/// enorme.
+namespace zenblood
+
+/// El mundo de plataforma que playTone lee al obtener
+/// el contexto, inyectado al nacer la sesión (ver la
+/// cabecera): hay window, qué clases de AudioContext
+/// existen, si el constructor lanza, si la creación de
+/// cada nodo lanza a mitad de la secuencia, el estado
+/// inicial del contexto recién creado y si resume() se
+/// rechaza.
+pub struct ToneEnv {
+    window: bool
+    standard: bool
+    webkit: bool
+    ctor_throws: bool
+    osc_throws: bool
+    gain_throws: bool
+    initial_state: str
+    resume_rejects: bool
+    start_time: f64
+}
+
+/// El tono: el singleton del contexto como estado
+/// (existe, su estado y su reloj), los contadores de
+/// ids de nodo y el registro de operaciones primitivas
+/// desde la última recogida. Es un mundo aparte del
+/// servicio de A-01: nada se comparte con él.
+pub struct HydroTone {
+    env_window: bool
+    env_standard: bool
+    env_webkit: bool
+    env_ctor_throws: bool
+    env_osc_throws: bool
+    env_gain_throws: bool
+    env_initial_state: str
+    env_resume_rejects: bool
+    ctx_exists: bool
+    ctx_state: str
+    ctx_time: f64
+    gain_seq: u64
+    osc_seq: u64
+    ops: Vec<Json>
+}
+
+/// El tono recién nacido, sin contexto: el contexto se
+/// crea perezosamente en la primera llamada que pase la
+/// guarda, como el audioCtx a null del módulo.
+pub fn tone_new(env: ToneEnv) -> HydroTone {
+    HydroTone {
+        env_window: env.window,
+        env_standard: env.standard,
+        env_webkit: env.webkit,
+        env_ctor_throws: env.ctor_throws,
+        env_osc_throws: env.osc_throws,
+        env_gain_throws: env.gain_throws,
+        env_initial_state: env.initial_state.clone(),
+        env_resume_rejects: env.resume_rejects,
+        ctx_exists: false,
+        ctx_state: "",
+        ctx_time: env.start_time,
+        gain_seq: 0,
+        osc_seq: 0,
+        ops: Vec.new(),
+    }
+}
+
+/// La foto del tono: si su contexto existe, su estado
+/// (null si no existe) y su reloj.
+pub fn tone_snapshot(s: HydroTone) -> Json {
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "ctx", value: Json.Bool(s.ctx_exists) })
+    fields.push(JsonField {
+        key: "state",
+        value: if s.ctx_exists { Json.Str(s.ctx_state.clone()) } else { Json.Null },
+    })
+    fields.push(JsonField { key: "time", value: Json.Num(s.ctx_time) })
+    Json.Obj(fields)
+}
+
+/// Recoge las operaciones primitivas emitidas desde la
+/// última recogida (la lista queda vacía): es el
+/// registro por operación que los dorados fijan.
+pub fn tone_take_ops(mut s: HydroTone) -> Vec<Json> {
+    std.mem.take(mut s.ops)
+}
+
+/// Fija el reloj del contexto (la op de tiempo de la
+/// cáscara): los tiempos absolutos de la receta se
+/// calculan contra este valor en cada llamada.
+pub fn tone_set_ctx_time(mut s: HydroTone, t: f64) {
+    s.ctx_time = t
+}
+
+/// Suspende el contexto desde fuera (la intervención
+/// del navegador o del sistema): la próxima llamada lo
+/// reanuda. Sin contexto no hace nada.
+pub fn tone_suspend_ctx(mut s: HydroTone) {
+    if s.ctx_exists {
+        s.ctx_state = "suspended"
+    }
+}
+
+priv fn tone_emit(mut s: HydroTone, move op: Json) {
+    s.ops.push(op)
+}
+
+/// El console.warn del catch entero, anotado con el
+/// nombre del error que lo provocó: es siempre la
+/// última operación de una llamada que falla.
+priv fn tone_warn(mut s: HydroTone, name: str) {
+    tone_emit(mut s, Json.Arr([Json.Str("warn"), Json.Str(name.clone())]))
+}
+
+priv fn tone_new_gain(mut s: HydroTone) -> str {
+    s.gain_seq += 1
+    let id = "g${s.gain_seq}"
+    tone_emit(mut s, Json.Arr([Json.Str("gain"), Json.Str(id.clone())]))
+    id
+}
+
+priv fn tone_new_osc(mut s: HydroTone) -> str {
+    s.osc_seq += 1
+    let id = "o${s.osc_seq}"
+    tone_emit(mut s, Json.Arr([Json.Str("osc"), Json.Str(id.clone())]))
+    id
+}
+
+/// playTone con el tipo por defecto de TS ('sine'): la
+/// forma de tres argumentos.
+pub fn tone_play_default(mut s: HydroTone, frequency: f64, duration_ms: f64, volume: f64) {
+    tone_play(mut s, frequency, duration_ms, volume, "sine")
+}
+
+/// playTone: la receta vendorizada entera (ver la
+/// cabecera). La guarda de volumen corre antes de todo;
+/// el resto es el cuerpo del try del oráculo, con cada
+/// fallo devuelto en su sitio tras anotar el aviso del
+/// catch — la secuencia parcial es la que el oráculo
+/// emite —.
+pub fn tone_play(mut s: HydroTone, frequency: f64, duration_ms: f64, volume: f64, osc_type: str) {
+    if volume == 0.0 {
+        return
+    }
+    if !s.ctx_exists {
+        // window.AudioContext || window.webkitAudioContext,
+        // y new sobre la clase elegida: sin window o sin
+        // clase, el fallo es un TypeError; si el
+        // constructor lanza, el aviso lleva su nombre y
+        // el singleton queda a null.
+        if !s.env_window {
+            tone_warn(mut s, "TypeError")
+            return
+        }
+        if !s.env_standard && !s.env_webkit {
+            tone_warn(mut s, "TypeError")
+            return
+        }
+        if s.env_ctor_throws {
+            tone_warn(mut s, "NotSupportedError")
+            return
+        }
+        s.ctx_exists = true
+        s.ctx_state = s.env_initial_state.clone()
+        tone_emit(
+            mut s,
+            Json.Arr([
+                Json.Str("ctx_new"),
+                Json.Str(if s.env_standard { "standard" } else { "webkit" }),
+            ]),
+        )
+    }
+    if s.ctx_state == "suspended" {
+        // resume() a pelo, sin .catch: si se rechaza, el
+        // estado sigue suspendido y la receta sigue.
+        tone_emit(mut s, Json.Arr([Json.Str("ctx_resume")]))
+        if !s.env_resume_rejects {
+            s.ctx_state = "running"
+        }
+    }
+    if s.env_osc_throws {
+        tone_warn(mut s, "Error")
+        return
+    }
+    let osc = tone_new_osc(mut s)
+    if s.env_gain_throws {
+        tone_warn(mut s, "Error")
+        return
+    }
+    let gain = tone_new_gain(mut s)
+    // Las asignaciones van tras las dos creaciones: el
+    // tipo y la frecuencia del oscilador, esta última
+    // como asignación 'value', no como setValueAtTime.
+    tone_emit(mut s, Json.Arr([Json.Str("type"), Json.Str(osc.clone()), Json.Str(osc_type.clone())]))
+    tone_emit(
+        mut s,
+        Json.Arr([
+            Json.Str("param"),
+            Json.Str("${osc}.frequency"),
+            Json.Str("value"),
+            Json.Num(frequency),
+        ]),
+    )
+    let now = s.ctx_time
+    tone_emit(
+        mut s,
+        Json.Arr([
+            Json.Str("param"),
+            Json.Str("${gain}.gain"),
+            Json.Str("set"),
+            Json.Num(volume * 2.0),
+            Json.Num(now),
+        ]),
+    )
+    tone_emit(
+        mut s,
+        Json.Arr([
+            Json.Str("param"),
+            Json.Str("${gain}.gain"),
+            Json.Str("exp"),
+            Json.Num(0.001),
+            Json.Num(now + duration_ms / 1000.0),
+        ]),
+    )
+    tone_emit(mut s, Json.Arr([Json.Str("connect"), Json.Str(osc.clone()), Json.Str(gain.clone())]))
+    tone_emit(mut s, Json.Arr([Json.Str("connect"), Json.Str(gain.clone()), Json.Str("destination")]))
+    // start() sin argumento: el backend lo anota como
+    // null, sin instante explícito.
+    tone_emit(mut s, Json.Arr([Json.Str("start"), Json.Str(osc.clone()), Json.Null]))
+    tone_emit(
+        mut s,
+        Json.Arr([Json.Str("stop"), Json.Str(osc.clone()), Json.Num(now + duration_ms / 1000.0)]),
+    )
+}

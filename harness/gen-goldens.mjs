@@ -819,7 +819,7 @@ const ORACLE = process.env.ZEN_ORACLE || path.resolve(process.env.HOME, 'workspa
 // Pin del oráculo (ver «PIN DEL ORÁCULO» en la cabecera): el SHA
 // declarado aquí o en ZEN_ORACLE_SHA debe coincidir con el HEAD
 // real del árbol, verificado abajo con git; si no, no se genera.
-const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || 'a482e1f51ba01fada1c61df091059b0c7993011f';
+const ORACLE_PIN = process.env.ZEN_ORACLE_SHA || 'd332084fe1961ab97af14804f00a248c0aaf2ee9';
 let oracleHead = null;
 try {
   oracleHead = execFileSync('git', ['-C', ORACLE, 'rev-parse', 'HEAD'], { stdio: 'pipe' })
@@ -4696,6 +4696,780 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`challengesession: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "sessionguard" (pieza S-05): el guardia de sesión
+// — la política de src/App.tsx (slots por app del bus
+// 'zen-session-state', interceptación de la navegación,
+// modal de salida con pestaña pendiente, botón atrás) y
+// su segundo emisor (el ✕ de BreathingSessionHeader) —
+// en composición REAL con los tres motores: el runner
+// monta CUATRO raíces sobre UN bus de ventana síncrono
+// de verdad (dispatchEvent ejecuta a los listeners en
+// orden de registro, como el DOM): la BreathingApp real
+// (con la cabecera real invocada dentro de su raíz: es
+// quien expone la sesión y el segundo modal), la
+// HydroApp real, la ChallengesScreen real (la maquinaria
+// del modo challengesession) y la App real, con los
+// hijos de cáscara (Dashboard, barras, pantallas de
+// módulo, modales) reducidos a identidades cuyos props
+// son los manejadores reales del shell. El montaje sigue
+// el orden de efectos de React (hijos antes que el
+// padre): los motores se asientan antes que la App, así
+// que sus publicaciones iniciales se pierden antes de
+// que el shell registre su listener, como en el
+// oráculo. Las fotos: el guardia se lee de los slots de
+// la App (pendingTabRef 6, sessionStatesRef 11,
+// immersive 13 — con chequeos de cordura que fallan en
+// voz alta si el oráculo mueve sus hooks) y de los props
+// del árbol (activeTab en BottomNav, isOpen en el
+// modal); respiración, de la sesión que la cabecera
+// recibe; hidro, de los slots 0..6 de su raíz (la
+// HydroApp no expone la sesión en idle/stats); el reto,
+// de sus slots como en su modo. Por op se registra: las
+// cuatro fotos, los details 'zen-pause-session' en
+// orden, los efectos de cáscara en orden real
+// ({tabChange} y {keepAwake} en un solo registro), los
+// conteos de despacho de 'zen-session-state' y
+// 'zen-session-active', y las escrituras FILTRADAS de
+// las claves de la cáscara de tema/zoom/config que los
+// efectos ajenos al guardia escriben al montar
+// (zen_zoom, zen_theme, zen_language,
+// bubbleBreathingConfig, hydrocicleConfig): la frontera
+// declarada de la pieza. El estado final se filtra
+// igual. Las señales de audio no se afirman aquí (son
+// de S-01/S-02/S-03; la composición afirma el bus).
+// ---------------------------------------------------------------------
+if (spec.mode === 'sessionguard') {
+  const SG_RUNNER_CJS = `
+const fs = require('node:fs');
+const Module = require('node:module');
+// El mock registrable de los modos de sesión, espejado.
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+// --- Los efectos de cáscara en UN registro ordenado:
+// {tabChange} lo empuja el bus al despachar
+// 'zen-tab-change' y {keepAwake} el stub nativo al ser
+// llamado: el orden entre ambos es el real.
+let fxLog = [];
+let challengeFxLog = [];
+let backHandler = null;
+// El servicio nativo, separado por importador: el
+// keep-awake de la App va al registro de efectos de
+// cáscara y el de la ChallengesScreen (su disable al
+// salir por el bus) a un registro propio — en Blood
+// sale de las señales del motor del reto —. El resto
+// de funciones del servicio se tragan.
+function makeNativeStub(sinkOf) {
+  return new Proxy({}, {
+    get: (t, prop) => {
+      if (prop === 'enableKeepAwake') return () => { sinkOf().push({ keepAwake: true }); };
+      if (prop === 'disableKeepAwake') return () => { sinkOf().push({ keepAwake: false }); };
+      if (prop === 'registerBackButtonHandler') {
+        return (fn) => {
+          backHandler = fn;
+          return () => { if (backHandler === fn) backHandler = null; };
+        };
+      }
+      if (typeof prop !== 'string') return undefined;
+      return () => {};
+    },
+  });
+}
+// El sumidero se lee por binding en cada llamada:
+// runOp reasigna fxLog/challengeFxLog por operación y
+// el stub tiene que empujar al array VIGENTE, no al
+// inicial que capturaría por valor.
+const nativeStub = makeNativeStub(() => fxLog);
+const challengeNativeStub = makeNativeStub(() => challengeFxLog);
+// El audio: tragado (sus decisiones son de los motores,
+// ya fijadas en sus piezas; aquí manda el bus).
+let audioLog = [];
+const audioStub = new Proxy({}, {
+  get: (t, prop) => {
+    if (typeof prop !== 'string') return undefined;
+    // El servicio real es asíncrono: sus consumidores
+    // cuelgan .catch de lo devuelto (el vibrate local
+    // de hidro, sin ir más lejos).
+    return (...args) => { audioLog.push([prop, ...args]); return Promise.resolve(); };
+  },
+});
+globalThis.Audio = class {
+  constructor() { this.loop = false; this.src = ''; this.volume = 1; }
+  play() { return Promise.resolve(); }
+  pause() {}
+};
+globalThis.document = {
+  documentElement: {
+    style: { setProperty: () => {}, zoom: '' },
+    setAttribute: () => {},
+    lang: '',
+  },
+};
+// --- Componentes de cáscara: identidades estables.
+function StubBottomNav() { return null; }
+function StubRail() { return null; }
+function StubDashboard() { return null; }
+function StubProgressScreen() { return null; }
+function StubChallenge() { return null; }
+function StubExitModal() { return null; }
+function StubBadge() { return null; }
+function StubButton() { return null; }
+function StubCard() { return null; }
+function StubCardContent() { return null; }
+function StubProgress() { return null; }
+function StubSphere() { return null; }
+function StubHex() { return null; }
+function StubScreen() { return null; }
+const lucideCache = {};
+const lucideStub = new Proxy({}, {
+  get: (t, prop) => {
+    if (typeof prop !== 'string') return undefined;
+    if (!lucideCache[prop]) lucideCache[prop] = function LucideIcon() { return null; };
+    return lucideCache[prop];
+  },
+});
+const jsxStub = {
+  jsx: (type, props) => ({ __el: true, type, props: props || {} }),
+  jsxs: (type, props) => ({ __el: true, type, props: props || {} }),
+  Fragment: 'zen-fragment',
+};
+// --- El doble de React, multirraíz: cada raíz tiene sus
+// slots; los setters marcan sucia a SU raíz; el asiento
+// recorre las raíces en orden (hijos antes que el
+// padre) hasta que ninguna está sucia.
+let roots = [];
+let cur = null;
+let hookIndex = 0;
+const depsEqual = (a, b) =>
+  Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+  a.every((v, i) => Object.is(v, b[i]));
+const fakeReact = {
+  useState: (init) => {
+    const idx = hookIndex++;
+    let slot = cur.slots[idx];
+    if (!slot) {
+      slot = { kind: 'state', value: typeof init === 'function' ? init() : init, root: cur };
+      cur.slots[idx] = slot;
+    }
+    const set = (v) => {
+      const nv = typeof v === 'function' ? v(slot.value) : v;
+      if (!Object.is(nv, slot.value)) {
+        slot.value = nv;
+        slot.root.dirty = true;
+      }
+    };
+    return [slot.value, set];
+  },
+  useRef: (init) => {
+    const idx = hookIndex++;
+    let slot = cur.slots[idx];
+    if (!slot) {
+      slot = { kind: 'ref', current: init, root: cur };
+      cur.slots[idx] = slot;
+    }
+    return slot;
+  },
+  useCallback: (fn, deps) => {
+    const idx = hookIndex++;
+    let slot = cur.slots[idx];
+    if (!slot || !depsEqual(slot.deps, deps)) {
+      slot = { kind: 'callback', deps, fn, root: cur };
+      cur.slots[idx] = slot;
+    }
+    return slot.fn;
+  },
+  useEffect: (fn, deps) => {
+    const idx = hookIndex++;
+    let slot = cur.slots[idx];
+    if (!slot) {
+      slot = { kind: 'effect', deps: undefined, cleanup: null, nextFn: null, nextDeps: undefined, root: cur };
+      cur.slots[idx] = slot;
+    }
+    slot.nextFn = fn;
+    slot.nextDeps = deps;
+  },
+  lazy: () => {
+    const StubLazy = function StubLazy() { return null; };
+    return StubLazy;
+  },
+  Suspense: 'zen-suspense',
+  Fragment: 'zen-fragment',
+};
+fakeReact.default = fakeReact;
+const origLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === 'react') return fakeReact;
+  if (request === 'react/jsx-runtime') return jsxStub;
+  if (request === 'lucide-react') return lucideStub;
+  if (request.endsWith('.css')) return {};
+  if (request.endsWith('services/zenAudioService')) return audioStub;
+  if (request.endsWith('services/nativeService')) {
+    return parent && parent.filename.endsWith('ChallengesScreen.js') ? challengeNativeStub : nativeStub;
+  }
+  if (request === './components/ChallengesScreen' && parent && parent.filename.endsWith('App.js')) {
+    return { ChallengesScreen: StubChallenge };
+  }
+  if (request.endsWith('components/BottomNav')) return { BottomNav: StubBottomNav };
+  if (request.endsWith('components/NavigationRail')) return { NavigationRail: StubRail };
+  if (request.endsWith('components/Dashboard')) return { Dashboard: StubDashboard };
+  if (request.endsWith('components/ProgressScreen')) return { ProgressScreen: StubProgressScreen };
+  if (request.endsWith('/ExitConfirmModal')) return { ExitConfirmModal: StubExitModal };
+  if (request.endsWith('/BreathingSphere')) return { BreathingSphere: StubSphere };
+  if (request.endsWith('/HexagonEmblem')) return { HexagonEmblem: StubHex };
+  if (request.endsWith('/ui/badge')) return { Badge: StubBadge };
+  if (request.endsWith('/ui/button')) return { Button: StubButton };
+  if (request.endsWith('/ui/card')) return { Card: StubCard, CardContent: StubCardContent };
+  if (request.endsWith('/ui/progress')) return { Progress: StubProgress };
+  if (request.endsWith('/BreathingConfigScreen')) return { BreathingConfigScreen: StubScreen };
+  if (request.endsWith('/BreathingExerciseScreen')) return { BreathingExerciseScreen: StubScreen };
+  if (request.endsWith('/BreathingRecoveryScreen')) return { BreathingRecoveryScreen: StubScreen };
+  if (request.endsWith('/BreathingResultsScreen')) return { BreathingResultsScreen: StubScreen };
+  if (request.endsWith('/BreathingRetentionScreen')) return { BreathingRetentionScreen: StubScreen };
+  if (request.endsWith('/BreathingStatsScreen')) return { BreathingStatsScreen: StubScreen };
+  if (request.endsWith('/HydroConfigScreen')) return { HydroConfigScreen: StubScreen };
+  if (request.endsWith('/HydroResultsScreen')) return { HydroResultsScreen: StubScreen };
+  if (request.endsWith('/HydroShowerScreen')) return { HydroShowerScreen: StubScreen };
+  if (request.endsWith('/HydroStatsScreen')) return { HydroStatsScreen: StubScreen };
+  return origLoad.call(this, request, parent, isMain);
+};
+const appMod = require(process.argv[2]);
+const breathingAppMod = require(process.argv[3]);
+const hydroAppMod = require(process.argv[4]);
+const challengeMod = require(process.argv[5]);
+const storageMod = require(process.argv[6]);
+const spec = JSON.parse(fs.readFileSync(process.argv[7], 'utf8'));
+if (typeof appMod.App !== 'function' || typeof breathingAppMod.default !== 'function' ||
+    typeof hydroAppMod.default !== 'function' || typeof challengeMod.ChallengesScreen !== 'function') {
+  console.error('faltan exportaciones (¿cambió el oráculo?)');
+  process.exit(1);
+}
+// Los dos relojes inyectados por op.
+const RealDate = Date;
+let frozenMs = 0;
+class FrozenDate extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [frozenMs])); }
+  static now() { return frozenMs; }
+}
+globalThis.Date = FrozenDate;
+let perfNow = 0;
+globalThis.performance = { now: () => perfNow };
+let rafSeq = 1;
+let rafPending = new Map();
+globalThis.requestAnimationFrame = (cb) => {
+  const id = rafSeq++;
+  rafPending.set(id, cb);
+  return id;
+};
+globalThis.cancelAnimationFrame = (id) => { rafPending.delete(id); };
+let intervalCb = null;
+const fakeSetInterval = (cb) => { intervalCb = cb; return 1; };
+const fakeClearInterval = () => { intervalCb = null; };
+globalThis.setInterval = fakeSetInterval;
+globalThis.clearInterval = fakeClearInterval;
+// --- El bus de ventana: síncrono y total, como el DOM.
+let listeners = new Map();
+let eventCounts = {};
+let pauseLog = [];
+let confirmResult = true;
+globalThis.CustomEvent = class {
+  constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; }
+};
+globalThis.window = {
+  dispatchEvent: (e) => {
+    if (e && e.type) {
+      eventCounts[e.type] = (eventCounts[e.type] || 0) + 1;
+      if (e.type === 'zen-pause-session') {
+        pauseLog.push(e.detail === undefined ? null : JSON.parse(JSON.stringify(e.detail)));
+      }
+      if (e.type === 'zen-tab-change') {
+        fxLog.push({ tabChange: e.detail && e.detail.tab });
+      }
+      const fns = listeners.get(e.type) || [];
+      for (const fn of [...fns]) fn(e);
+    }
+    return true;
+  },
+  addEventListener: (type, fn) => {
+    const a = listeners.get(type) || [];
+    a.push(fn);
+    listeners.set(type, a);
+  },
+  removeEventListener: (type, fn) => {
+    const a = listeners.get(type) || [];
+    const i = a.indexOf(fn);
+    if (i >= 0) a.splice(i, 1);
+  },
+  confirm: () => confirmResult,
+  setInterval: fakeSetInterval,
+  clearInterval: fakeClearInterval,
+};
+// --- Árboles: búsqueda de controles (la maquinaria de
+// los modos de sesión).
+function* walk(node) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const n of node) yield* walk(n);
+    return;
+  }
+  if (node.__el) {
+    yield node;
+    yield* walk(node.props && node.props.children);
+  }
+}
+function hasExactText(node, t) {
+  if (node === t) return true;
+  if (Array.isArray(node)) return node.some((n) => hasExactText(n, t));
+  if (node && node.__el) return hasExactText(node.props && node.props.children, t);
+  return false;
+}
+function textOf(node) {
+  if (node === null || node === undefined) return '';
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (node.__el) return textOf(node.props && node.props.children);
+  return '';
+}
+function isDayCell(el, day) {
+  if (el.type !== 'button') return false;
+  const kids = Array.isArray(el.props.children) ? el.props.children : [el.props.children];
+  return kids.some((k) => k && k.__el && textOf(k) === 'D' + day);
+}
+function findElIn(tree, pred, what) {
+  for (const el of walk(tree)) if (pred(el)) return el;
+  console.error('no se encontró el control: ' + what);
+  process.exit(1);
+}
+function findElOpt(tree, pred) {
+  for (const el of walk(tree)) if (pred(el)) return el;
+  return null;
+}
+// --- Las raíces. Orden de asiento: los hijos (motores)
+// antes que el padre (la App), como los efectos de
+// React en el montaje.
+function makeRoot(name, render) {
+  const r = { name, slots: [], dirty: true, tree: null, render, session: null, headerTree: null };
+  roots.push(r);
+  return r;
+}
+function renderRoot(r) {
+  cur = r;
+  hookIndex = 0;
+  r.tree = r.render();
+  cur = null;
+}
+function flushRoot(r) {
+  cur = r;
+  for (const slot of r.slots) {
+    if (!slot || slot.kind !== 'effect') continue;
+    if (slot.deps === undefined || !depsEqual(slot.deps, slot.nextDeps)) {
+      if (slot.cleanup) {
+        const c = slot.cleanup;
+        slot.cleanup = null;
+        c();
+      }
+      slot.deps = slot.nextDeps;
+      const cl = slot.nextFn();
+      slot.cleanup = typeof cl === 'function' ? cl : null;
+    }
+  }
+  cur = null;
+}
+function settle() {
+  let guard = 0;
+  let any = true;
+  while (any) {
+    any = false;
+    for (const r of roots) {
+      if (r.dirty) {
+        r.dirty = false;
+        renderRoot(r);
+        flushRoot(r);
+        any = true;
+      }
+    }
+    guard += 1;
+    if (guard > 300) {
+      console.error('el settle no converge');
+      process.exit(1);
+    }
+  }
+}
+let bubbleRoot = null;
+let hydroRoot = null;
+let challengeRoot = null;
+let appRoot = null;
+function buildRoots() {
+  roots = [];
+  bubbleRoot = makeRoot('bubble', () => {
+    const tree = breathingAppMod.default({ langDict: {} });
+    const headerEl = findElIn(tree, (el) => el.type && el.type.name === 'BreathingSessionHeader', 'la cabecera de respiración');
+    bubbleRoot.session = headerEl.props.session;
+    bubbleRoot.headerTree = headerEl.type(headerEl.props);
+    return tree;
+  });
+  hydroRoot = makeRoot('hydro', () => hydroAppMod.default({
+    langDict: {},
+    onExitRequest: () => {
+      const el = findElIn(appRoot.tree, (n) => n.type && n.type.name === 'StubLazy' && typeof n.props.onExitRequest === 'function', 'el hueco lazy de hidro en la App');
+      el.props.onExitRequest();
+    },
+  }));
+  challengeRoot = makeRoot('challenge', () => challengeMod.ChallengesScreen({ langDict: {} }));
+  appRoot = makeRoot('app', () => appMod.App({}));
+}
+// --- Las fotos.
+function bubbleSnap() {
+  const r = bubbleRoot.session;
+  return JSON.parse(JSON.stringify({
+    config: r.config,
+    phase: r.phase,
+    currentRound: r.currentRound,
+    currentBreath: r.currentBreath,
+    retentionTime: r.retentionTime,
+    isPlaying: r.isPlaying,
+    isPaused: r.isPaused,
+    breathSubPhase: r.breathSubPhase,
+    recoverySubPhase: r.recoverySubPhase,
+    roundResults: r.roundResults,
+    isNewPb: r.isNewPb,
+    recoveryDisplay: r.recoveryDisplay,
+    recoveryProgress: r.recoveryProgress,
+    sessionDuration: r.sessionDuration,
+    savedSessionId: r.savedSessionId,
+  }));
+}
+function hydroSnap() {
+  const s = hydroRoot.slots;
+  return JSON.parse(JSON.stringify({
+    config: s[0].value,
+    phase: s[1].value,
+    currentRound: s[2].value,
+    timeLeft: s[3].value,
+    isPlaying: s[4].value,
+    roundResults: s[5].value,
+    savedSessionId: s[6].value,
+  }));
+}
+function challengeSnap() {
+  const slots = challengeRoot.slots;
+  const storeData = slots[0].value;
+  const days = storeData.challengeDays;
+  const currentDay = days.find((d) => d.day === slots[1].value) || days[0];
+  return JSON.parse(JSON.stringify({
+    selectedDay: slots[1].value,
+    pendingSafetyDay: slots[2].value ? slots[2].value.day : null,
+    isSessionActive: slots[3].value,
+    isPlaying: slots[4].value,
+    sessionStage: slots[5].value,
+    stageRef: slots[12].current,
+    prepCountdown: slots[6].value,
+    timeLeft: slots[7].value,
+    isPacingActive: slots[8].value,
+    showExitConfirm: slots[9].value,
+    segmentStart: slots[13].current,
+    prepAccumMs: slots[14].current,
+    coldAccumMs: slots[15].current,
+    lastMilestoneSec: slots[16].current,
+    lastPrepSec: slots[17].current,
+    lastCountdownSec: slots[18].current,
+    currentDay,
+    completedCount: days.filter((d) => d.completed).length,
+    challengeDays: days,
+  }));
+}
+function guardSnap() {
+  const s = appRoot.slots;
+  const states = s[11] && s[11].current;
+  if (!states || typeof states.bubble !== 'boolean' || typeof states.hydro !== 'boolean' ||
+      typeof states.challenge !== 'boolean') {
+    console.error('sessionStatesRef no está en el slot 11 de la App (¿cambió el oráculo?)');
+    process.exit(1);
+  }
+  const modalEl = findElIn(appRoot.tree, (el) => el.type === StubExitModal, 'modal de la App');
+  const headerModalEl = findElOpt(bubbleRoot.headerTree, (el) => el.type === StubExitModal);
+  return JSON.parse(JSON.stringify({
+    activeTab: s[1].value,
+    bubble: states.bubble,
+    hydro: states.hydro,
+    challenge: states.challenge,
+    immersive: s[13].value,
+    showExitModal: modalEl.props.isOpen,
+    pendingTab: s[6].current,
+    headerModal: headerModalEl ? headerModalEl.props.isOpen : false,
+  }));
+}
+const SHELL_KEYS = new Set(['zen_zoom', 'zen_theme', 'zen_language', 'bubbleBreathingConfig', 'hydrocicleConfig']);
+function runOp(op) {
+  if (op.now !== undefined) frozenMs = op.now;
+  if (op.perf !== undefined) perfNow = op.perf;
+  currentMock.log = [];
+  eventCounts = {};
+  pauseLog = [];
+  fxLog = [];
+  challengeFxLog = [];
+  audioLog = [];
+  let threw = null;
+  let backResult;
+  try {
+    switch (op.op) {
+      case 'mount':
+        break;
+      case 'selectTab':
+        findElIn(appRoot.tree, (el) => el.type === StubBottomNav, 'BottomNav').props.onSelectTab(op.tab);
+        break;
+      case 'dashNav':
+        findElIn(appRoot.tree, (el) => el.type === StubDashboard, 'Dashboard').props.onNavigate(op.tab);
+        break;
+      case 'modalConfirm':
+        findElIn(appRoot.tree, (el) => el.type === StubExitModal, 'modal de la App').props.onConfirm();
+        break;
+      case 'modalCancel':
+        findElIn(appRoot.tree, (el) => el.type === StubExitModal, 'modal de la App').props.onCancel();
+        break;
+      case 'back':
+        if (!backHandler) {
+          console.error('la op back llegó sin manejador registrado');
+          process.exit(1);
+        }
+        backResult = backHandler();
+        break;
+      case 'headerRequest':
+        findElIn(bubbleRoot.headerTree, (el) => el.type === 'button', 'el ✕ de la cabecera').props.onClick();
+        break;
+      case 'headerConfirm':
+        findElIn(bubbleRoot.headerTree, (el) => el.type === StubExitModal, 'modal de la cabecera').props.onConfirm();
+        break;
+      case 'headerCancel':
+        findElIn(bubbleRoot.headerTree, (el) => el.type === StubExitModal, 'modal de la cabecera').props.onCancel();
+        break;
+      case 'bStart': bubbleRoot.session.start(); break;
+      case 'bTogglePause': bubbleRoot.session.togglePause(); break;
+      case 'bSkip': bubbleRoot.session.skipToRetention(); break;
+      case 'bFinishRetention': bubbleRoot.session.finishRetention(); break;
+      case 'bFinishRecovery': bubbleRoot.session.finishRecovery(); break;
+      case 'bFinishEarly': bubbleRoot.session.finishEarly(); break;
+      case 'bReset': bubbleRoot.session.resetSession(); break;
+      case 'bShowStats': bubbleRoot.session.showStats(); break;
+      case 'bHideStats': bubbleRoot.session.hideStats(); break;
+      case 'frame': {
+        const cbs = [...rafPending.values()];
+        rafPending.clear();
+        for (const cb of cbs) cb();
+        break;
+      }
+      case 'tick': {
+        const cb = intervalCb;
+        if (cb) cb();
+        break;
+      }
+      case 'hStart':
+        findElIn(hydroRoot.tree, (el) => el.type === StubScreen && el.props.onStart, 'la config de hidro').props.onStart();
+        break;
+      case 'hShowStats':
+        findElIn(hydroRoot.tree, (el) => el.type === StubScreen && el.props.onShowStats, 'la config de hidro').props.onShowStats();
+        break;
+      case 'hTogglePlaying':
+        findElIn(hydroRoot.tree, (el) => el.type === StubScreen && el.props.session, 'la ducha de hidro').props.session.togglePlaying();
+        break;
+      case 'hSkip':
+        findElIn(hydroRoot.tree, (el) => el.type === StubScreen && el.props.session, 'la ducha de hidro').props.session.skipPhase();
+        break;
+      case 'hFinishEarly':
+        findElIn(hydroRoot.tree, (el) => el.type === StubScreen && el.props.session, 'la ducha de hidro').props.session.finishEarly();
+        break;
+      case 'hStop':
+        findElIn(hydroRoot.tree, (el) => el.type === StubScreen && el.props.session, 'la ducha de hidro').props.session.stopSession();
+        break;
+      case 'hReset':
+        findElIn(hydroRoot.tree, (el) => el.type === StubScreen && el.props.session, 'la pantalla de hidro con sesión').props.session.resetSession();
+        break;
+      case 'hExitRequest':
+        findElIn(hydroRoot.tree, (el) => el.type === StubScreen && el.props.onExitRequest, 'la ducha de hidro').props.onExitRequest();
+        break;
+      case 'cSelectDay':
+        findElIn(challengeRoot.tree, (el) => isDayCell(el, op.day), 'celda del día ' + op.day).props.onClick();
+        break;
+      case 'cPressStart':
+        findElIn(challengeRoot.tree, (el) => el.type === StubButton && el.props.size === 'lg-pill-bold', 'botón Continuar del héroe').props.onClick();
+        break;
+      case 'cAckSafety':
+        findElIn(challengeRoot.tree, (el) => el.type === StubButton && el.props.size === 'pill-bold', 'botón Entendido del aviso').props.onClick();
+        break;
+      case 'cCancelSafety':
+        findElIn(challengeRoot.tree, (el) => el.type === StubButton && el.props.variant === 'outline', 'botón Continuar del aviso').props.onClick();
+        break;
+      case 'cTogglePlayPause':
+        findElIn(challengeRoot.tree, (el) => el.type === StubSphere, 'la esfera').props.onClick();
+        break;
+      case 'cSkipPrep':
+        findElIn(challengeRoot.tree, (el) => el.type === 'button' && hasExactText(el, 'Entrar ya'), 'botón Entrar ya').props.onClick();
+        break;
+      case 'cRequestExit':
+        findElIn(challengeRoot.tree, (el) => el.type === 'button' && el.props.title === '¿Salir de la sesión activa?', 'botón ✕ del reto').props.onClick();
+        break;
+      case 'cConfirmExit':
+        findElIn(challengeRoot.tree, (el) => el.type === StubExitModal, 'modal del reto').props.onConfirm();
+        break;
+      case 'cCancelExit':
+        findElIn(challengeRoot.tree, (el) => el.type === StubExitModal, 'modal del reto').props.onCancel();
+        break;
+      case 'cReset': {
+        confirmResult = op.confirm !== false;
+        findElIn(challengeRoot.tree, (el) => el.type === 'button' && hasExactText(el, 'Reiniciar Reto al Día 1'), 'botón de reinicio del reto').props.onClick();
+        break;
+      }
+      default:
+        console.error('op desconocida: ' + op.op);
+        process.exit(1);
+    }
+    settle();
+  } catch (e) {
+    threw = (e && e.name) || 'Error';
+  }
+  const result = threw !== null ? { threw } : {
+    guard: guardSnap(),
+    bubble: bubbleSnap(),
+    hydro: hydroSnap(),
+    challenge: challengeSnap(),
+    ...(op.op === 'back' ? { back: backResult } : {}),
+  };
+  return {
+    ...op,
+    result,
+    pauseEvents: pauseLog,
+    shellFx: fxLog,
+    challengeFx: challengeFxLog,
+    events: {
+      state: eventCounts['zen-session-state'] || 0,
+      active: eventCounts['zen-session-active'] || 0,
+    },
+    writes: currentMock.log.filter((w) => !SHELL_KEYS.has(w[1])).map((w) => [...w]),
+  };
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  listeners = new Map();
+  rafPending = new Map();
+  intervalCb = null;
+  backHandler = null;
+  confirmResult = true;
+  frozenMs = 0;
+  perfNow = 0;
+  buildRoots();
+  const mountOp = { op: 'mount', perf: sc.perf || 0, now: sc.now !== undefined ? sc.now : 0 };
+  const ops = [mountOp, ...(sc.ops || [])].map((op) => runOp(op));
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    ...(sc.deviation ? { deviation: sc.deviation } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: [...mock.map.entries()].filter(([k]) => !SHELL_KEYS.has(k)),
+  };
+});
+process.stdout.write(JSON.stringify(out));
+`;
+  const emittedApp = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const dir0 = path.dirname(emittedApp);
+  // Las Apps emiten `import.meta.env` (las URLs de los
+  // assets): sin un package.json que lo fije, la
+  // detección de sintaxis de Node cargaría esos .js como
+  // ESM y el require CommonJS del runner moriría. Se
+  // deja el árbol emitido como CommonJS, que es lo que
+  // tsc produjo.
+  fs.writeFileSync(path.join(dir0, 'package.json'), '{"type":"commonjs"}\n');
+  // Y la constante en sí no parsea en CommonJS:
+  // `import.meta.env` es la constante de compilación de
+  // Vite para las URLs de assets (frontera de audio: el
+  // valor solo alimenta la ruta de un .mp3 que la
+  // cáscara reproduce). Se sustituye en la SALIDA
+  // emitida por su valor de producción — el mismo gesto
+  // declarado que el shim del modo storage sobre su
+  // salida transpilada; el fuente del oráculo no se
+  // toca —.
+  for (const rel of fs.readdirSync(dir0, { recursive: true })) {
+    if (!rel.endsWith('.js')) continue;
+    const p = path.join(dir0, rel);
+    const text = fs.readFileSync(p, 'utf8');
+    if (text.includes('import.meta.env')) {
+      fs.writeFileSync(p, text.split('import.meta.env').join("({ BASE_URL: '/' })"));
+    }
+  }
+  const breathingAppPath = path.join(dir0, 'components', 'breathing', 'BreathingApp.js');
+  const hydroAppPath = path.join(dir0, 'components', 'hydro', 'HydroApp.js');
+  const challengePath = path.join(dir0, 'components', 'ChallengesScreen.js');
+  const storageEmitted = path.join(dir0, 'platform', 'storage.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-sg-'));
+  const runnerPath = path.join(dir, 'sg-runner.cjs');
+  fs.writeFileSync(runnerPath, SG_RUNNER_CJS);
+  const tz = spec.tz || 'Europe/Madrid';
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedApp, breathingAppPath, hydroAppPath, challengePath, storageEmitted, casesPath], {
+    env: { ...process.env, TZ: tz },
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'sessionguard',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo sessionguard: la App real del oráculo en composición con la BreathingApp, la HydroApp y la ChallengesScreen reales sobre UN bus de ventana síncrono y total, en proceso hijo con TZ fijada; cuatro raíces con un doble de React de slots por raíz y asiento hijos-antes-que-el-padre, los hijos de cáscara reducidos a identidades cuyos props son los manejadores reales, dos relojes inyectados por op, el servicio nativo capturado (keep-awake en el registro de efectos de cáscara y el manejador del botón atrás invocable), las escrituras y el estado final filtrados de las claves de la cáscara de tema/zoom/config; mock registrable con inyección de fallos)',
+    tz,
+    scenarios: JSON.parse(stdout.toString('utf8')),
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`sessionguard: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

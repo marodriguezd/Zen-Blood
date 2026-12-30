@@ -1,0 +1,415 @@
+/// El guardia de sesión (pieza S-05): la política
+/// transversal que protege las sesiones en curso cuando el
+/// usuario navega, extraída de src/App.tsx del oráculo (el
+/// shell del hub) y de su segundo emisor,
+/// src/components/breathing/BreathingSessionHeader.tsx,
+/// como lógica pura componible con los motores de
+/// S-01/S-02/S-03. Es la última pieza del bloque S: los
+/// tres motores ya portaban su LISTENER del bus; aquí vive
+/// el EMISOR y su política.
+///
+/// EL MAPA DEL MECANISMO (medido en los fuentes, no
+/// supuesto):
+/// - PUBLICAN 'zen-session-state' los tres motores, cada
+///   uno con su forma y sus dependencias: respiración
+///   {active, isPaused, app:'bubble'} con deps
+///   [phase, isPaused] (active = fase en
+///   breathing/retention/recovery); hidro
+///   {active, isPlaying, app:'hydro'} con deps
+///   [phase, isPlaying] (active = fase en hot/cold; el
+///   campo de pausa se llama isPlaying, NO isPaused: el
+///   contrato ZenSessionStateDetail declara isPaused? y
+///   el shell solo lee active y app, así que la divergencia
+///   es invisible para el guardia); el reto
+///   {app:'challenge', active} con deps [isSessionActive]
+///   (sin campo de pausa y con el orden de claves
+///   invertido: active nace de un useState, no de la fase).
+/// - El shell guarda UN slot booleano por app
+///   (sessionStatesRef): la última publicación de cada app
+///   manda; una app desconocida se ignora. Y la consulta
+///   isSessionActive() mira SOLO el slot de la pestaña
+///   ACTUAL: una sesión viva en una vista oculta no
+///   intercepta nada.
+/// - DECIDE el shell (App) en dos entradas: la selección
+///   de pestaña de las barras de navegación
+///   (handleSelectTab, compartida por BottomNav y
+///   NavigationRail) y el botón atrás de hardware
+///   (registerBackButtonHandler). El Dashboard NO pasa por
+///   el guardia: sus tarjetas llaman a setActiveTab a pelo
+///   (onNavigate en App.tsx) — la vía sin interceptar,
+///   modelada como guard_dashboard_navigate.
+/// - El segundo emisor es el ✕ de BreathingSessionHeader:
+///   el MISMO protocolo (pausa → su propio modal → exit o
+///   reanudar) pero SIN navegación ni keep-awake: su
+///   veredicto no toca la pestaña ni pendingTab del shell,
+///   y su modal es un estado independiente del modal del
+///   shell (pueden coexistir dos ExitConfirmModal).
+/// - La pantalla del reto NO es emisora: su flujo de
+///   salida guardada es interno (pliega y descarta sin
+///   tocar el bus), ya portado en S-03.
+///
+/// EL PROTOCOLO DEL VEREDICTO: no hay veredicto devuelto.
+/// 'zen-pause-session' es un CustomEvent SÍNCRONO y de
+/// difusión total (dispatchEvent ejecuta a TODOS los
+/// listeners registrados antes de volver; el detail no lo
+/// muta nadie y ningún listener responde): el emisor
+/// despacha {pause:true} y abre su modal en el mismo gesto;
+/// la «respuesta» es la elección del usuario en ESE modal,
+/// que el propio emisor traduce a un segundo despacho —
+/// {pause:false, exit:true} al confirmar,
+/// {pause:false} al cancelar —. Sin consumidor (ningún
+/// motor escucha, o el detalle no trae ni exit ni pause
+/// booleano) el despacho no hace nada y la navegación del
+/// shell sigue su curso igualmente al confirmar. Como la
+/// difusión es total, un despacho pensado para un motor lo
+/// reciben los tres: las reacciones cruzadas son parte de
+/// la paridad (ver las asimetrías).
+///
+/// LAS ASIMETRÍAS POR MÓDULO (fijadas por los dorados de
+/// composición):
+/// - La pausa es CIEGA A LA FASE solo en respiración: su
+///   listener fija isPaused al booleano dado esté en la
+///   fase que esté — un {pause:true} difundido por la
+///   sesión de OTRO módulo deja isPaused=true en una
+///   respiración en idle, y start() NO lo limpia (S-01):
+///   si ningún {pause:false} ni {exit} lo barre después
+///   (el descarte del modal por botón atrás no emite
+///   nada), la próxima sesión de respiración ARRANCA EN
+///   PAUSA. Hidro no se contamina (pausar pone isPlaying
+///   a false, que ya es su reposo; reanudar solo actúa en
+///   fase hot/cold) ni el reto (pliega un segmento que no
+///   existe y apaga isPlaying, ya apagado).
+/// - Reanudar al cancelar: respiración reanuda siempre
+///   (isPaused=false), hidro solo si está en fase activa,
+///   el reto NUNCA reanuda por el bus (su {pause:false} es
+///   un no-op: su listener solo mira exit y pause en
+///   verdadero) — tras un cancelar, el reto queda parado
+///   hasta que el usuario lo reanuda a mano.
+/// - El {exit} difundido resetea a los TRES motores,
+///   estén como estén (y el reto en idle emite además su
+///   disableKeepAwake). Confirmar la salida de una sesión
+///   descarta también cualquier otra que constara viva.
+/// - El botón atrás con el modal abierto SOLO cierra el
+///   modal (consume el evento y no emite nada): la sesión
+///   queda en pausa y pendingTab queda puesto — un
+///   pendiente OBSOLETO que ningún confirmar posterior
+///   puede consumir sin que una interceptación nueva lo
+///   sobrescriba antes (toda apertura del modal por
+///   navegación escribe pendingTab en el mismo gesto).
+///
+/// LA FRONTERA: fuera queda la cáscara de App.tsx — el
+/// render de las vistas y su visibilidad CSS, los efectos
+/// de tema/idioma/zoom (escriben zen_theme/zen_zoom y las
+/// claves de config: el arnés los filtra de los registros
+/// de escrituras y del estado final, declarados abajo),
+/// el hook de stats (L-12: su carga sobre siembras
+/// canónicas no escribe) y el registro nativo del botón
+/// atrás (la op back invoca el manejador capturado, como
+/// el arnés del oráculo) —. Dentro queda la DECISIÓN:
+/// interceptar o no, qué se despacha y en qué orden, qué
+/// pestaña queda pendiente y cuándo se consume. La señal
+/// hermana 'zen-session-active' (inmersiva: el shell
+/// oculta las barras de navegación) entra como UN solo
+/// slot global — la última publicación de cualquier app
+/// manda, sin slots por app — alimentada por los wrappers
+/// (BreathingApp/HydroApp derivan de la fase; la pantalla
+/// del reto, de su isSessionActive): su asimetría con el
+/// registro por app es la del fuente. Los motores en
+/// Blood no cuentan los despachos del wrapper de
+/// respiración/hidro: el arnés de composición los detecta
+/// por el cambio de fase, como el efecto [phase] del
+/// wrapper; el del reto sí sale de su contador
+/// session_active.
+///
+/// EL ORDEN DE MONTAJE: en el oráculo los efectos de los
+/// hijos corren antes que los del padre, así que las
+/// publicaciones iniciales de los motores (todas en
+/// inactive) se pierden antes de que el shell registre su
+/// listener — indistinguible de su default a false — y el
+/// listener del shell queda registrado el último. Los
+/// efectos de montaje del propio shell que aquí se
+/// modelan salen en su orden de declaración:
+/// 'zen-tab-change' con la pestaña inicial y el
+/// keep-awake (hub → disable).
+///
+/// Sin desviaciones declaradas en la pieza.
+namespace zenblood
+
+/// El estado del guardia: la foto del shell que decide
+/// (pestaña activa, los tres slots por app, el slot único
+/// inmersivo, el modal del shell con su pestaña pendiente
+/// y el modal propio de la cabecera de respiración) más
+/// las dos colas de salida que cada operación drena: los
+/// despachos 'zen-pause-session' en orden (el detail tal
+/// cual sale al bus) y los efectos de cáscara en orden
+/// ({tabChange} por el efecto de pestaña y {keepAwake}
+/// por el efecto de pestaña y la llamada directa del
+/// confirmar).
+pub struct SessionGuard {
+    active_tab: str
+    slot_bubble: bool
+    slot_hydro: bool
+    slot_challenge: bool
+    immersive: bool
+    show_exit_modal: bool
+    pending_tab: Option<str>
+    header_modal: bool
+    out_events: Vec<Json>
+    out_fx: Vec<Json>
+}
+
+/// El guardia recién montado, antes de sus efectos: la
+/// pestaña inicial del shell es 'hub' y todo lo demás
+/// nace apagado (los slots nacen a false, que es también
+/// lo que las publicaciones iniciales perdidas habrían
+/// dejado).
+pub fn guard_new() -> SessionGuard {
+    SessionGuard {
+        active_tab: "hub",
+        slot_bubble: false,
+        slot_hydro: false,
+        slot_challenge: false,
+        immersive: false,
+        show_exit_modal: false,
+        pending_tab: .None,
+        header_modal: false,
+        out_events: Vec.new(),
+        out_fx: Vec.new(),
+    }
+}
+
+/// Los efectos de montaje del shell que la pieza modela,
+/// en su orden de declaración en App.tsx: el despacho
+/// 'zen-tab-change' con la pestaña vigente ('hub') y el
+/// efecto de keep-awake (ni breathing ni hydro → disable).
+pub fn guard_mount(mut g: SessionGuard) {
+    let tab = g.active_tab.clone()
+    sg_fx_tab(mut g, tab)
+    sg_fx_keep_awake(mut g, sg_keep_awake_for(tab))
+}
+
+/// El listener 'zen-session-state' del shell: fija el
+/// slot de la app del detail con Boolean(active); una app
+/// fuera del trío se ignora (el detail ausente también:
+/// el arnés solo alimenta detalles bien formados, como
+/// los tres publicadores reales).
+pub fn guard_publish_state(mut g: SessionGuard, app: str, active: bool) {
+    if app == "bubble" {
+        g.slot_bubble = active
+    } else if app == "hydro" {
+        g.slot_hydro = active
+    } else if app == "challenge" {
+        g.slot_challenge = active
+    }
+}
+
+/// El listener 'zen-session-active': UN slot global; la
+/// última publicación manda, venga de la app que venga.
+pub fn guard_publish_active(mut g: SessionGuard, active: bool) {
+    g.immersive = active
+}
+
+/// handleSelectTab: la entrada guardada de las barras de
+/// navegación. La misma pestaña es un no-op. Con sesión
+/// activa en la pestaña ACTUAL: la destino queda
+/// pendiente, se despacha {pause:true} y se abre el modal
+/// del shell, sin cambiar de pestaña. Sin sesión: el
+/// cambio es directo.
+pub fn guard_select_tab(mut g: SessionGuard, target: str) {
+    if target == g.active_tab {
+        return
+    }
+    if sg_current_active(g) {
+        g.pending_tab = .Some(target.clone())
+        sg_emit_pause(mut g, true, false)
+        g.show_exit_modal = true
+        return
+    }
+    sg_set_tab(mut g, target)
+}
+
+/// La vía del Dashboard: setActiveTab a pelo, sin pasar
+/// por el guardia (el onNavigate de App.tsx). Un cambio
+/// a la misma pestaña se apaga solo (el setState de React
+/// con el mismo valor no re-renderiza ni dispara
+/// efectos); cualquier otro cambio entra directo, haya
+/// la sesión que haya en el slot que sea.
+pub fn guard_dashboard_navigate(mut g: SessionGuard, target: str) {
+    sg_set_tab(mut g, target)
+}
+
+/// El confirmar del modal del shell (handleConfirmExit):
+/// cierra el modal, apaga el keep-awake A MANO (antes de
+/// cualquier efecto), despacha {pause:false, exit:true}
+/// y navega a la pestaña pendiente — o al hub si no hay
+/// ninguna — consumiéndola. El manejador no comprueba que
+/// el modal estuviera abierto: el arnés solo lo invoca
+/// con el modal abierto, que es lo alcanzable por la UI.
+pub fn guard_confirm_exit(mut g: SessionGuard) {
+    g.show_exit_modal = false
+    sg_fx_keep_awake(mut g, false)
+    sg_emit_pause(mut g, false, true)
+    let target = match g.pending_tab {
+        .Some(t) => t.clone()
+        .None => "hub"
+    }
+    g.pending_tab = .None
+    sg_set_tab(mut g, target)
+}
+
+/// El cancelar del modal del shell (handleCancelExit):
+/// cierra el modal, despacha {pause:false} (la reanudación
+/// que cada motor interpreta a su manera) y descarta la
+/// pestaña pendiente. La navegación no ocurre.
+pub fn guard_cancel_exit(mut g: SessionGuard) {
+    g.show_exit_modal = false
+    sg_emit_pause(mut g, false, false)
+    g.pending_tab = .None
+}
+
+/// El manejador del botón atrás de hardware: devuelve si
+/// el evento quedó consumido (true) o si la app puede
+/// salir (false, solo en el hub sin modal). Con el modal
+/// abierto SOLO lo cierra — no emite nada: la sesión
+/// queda en pausa y pendingTab queda puesto, obsoleto —.
+/// Fuera del hub: con sesión activa en la pestaña actual
+/// intercepta hacia el hub (pendiente, {pause:true},
+/// modal); sin sesión, va al hub directo.
+pub fn guard_back_button(mut g: SessionGuard) -> bool {
+    if g.show_exit_modal {
+        g.show_exit_modal = false
+        return true
+    }
+    if g.active_tab != "hub" {
+        if sg_current_active(g) {
+            g.pending_tab = .Some("hub")
+            sg_emit_pause(mut g, true, false)
+            g.show_exit_modal = true
+            return true
+        }
+        sg_set_tab(mut g, "hub")
+        return true
+    }
+    false
+}
+
+/// El ✕ de BreathingSessionHeader (requestExit): despacha
+/// {pause:true} por el mismo bus y abre SU modal. No
+/// navega, no toca pendingTab ni el keep-awake.
+pub fn guard_header_request_exit(mut g: SessionGuard) {
+    sg_emit_pause(mut g, true, false)
+    g.header_modal = true
+}
+
+/// El confirmar del modal de la cabecera (confirmExit):
+/// lo cierra y despacha {pause:false, exit:true} — el
+/// mismo detail que el confirmar del shell, sin su
+/// navegación ni su keep-awake —.
+pub fn guard_header_confirm_exit(mut g: SessionGuard) {
+    g.header_modal = false
+    sg_emit_pause(mut g, false, true)
+}
+
+/// El cancelar del modal de la cabecera (cancelExit): lo
+/// cierra y despacha {pause:false}.
+pub fn guard_header_cancel_exit(mut g: SessionGuard) {
+    g.header_modal = false
+    sg_emit_pause(mut g, false, false)
+}
+
+/// La foto del guardia, en la forma que los dorados
+/// fijan: la pestaña, los tres slots, el slot inmersivo,
+/// los dos modales y la pestaña pendiente (null si no
+/// hay).
+pub fn guard_snapshot(g: SessionGuard) -> Json {
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "activeTab", value: Json.Str(g.active_tab.clone()) })
+    fields.push(JsonField { key: "bubble", value: Json.Bool(g.slot_bubble) })
+    fields.push(JsonField { key: "hydro", value: Json.Bool(g.slot_hydro) })
+    fields.push(JsonField { key: "challenge", value: Json.Bool(g.slot_challenge) })
+    fields.push(JsonField { key: "immersive", value: Json.Bool(g.immersive) })
+    fields.push(JsonField { key: "showExitModal", value: Json.Bool(g.show_exit_modal) })
+    fields.push(JsonField {
+        key: "pendingTab",
+        value: match g.pending_tab {
+            .Some(t) => Json.Str(t.clone())
+            .None => Json.Null
+        },
+    })
+    fields.push(JsonField { key: "headerModal", value: Json.Bool(g.header_modal) })
+    Json.Obj(fields)
+}
+
+/// Recoge los despachos 'zen-pause-session' desde la
+/// última recogida (la lista queda vacía): cada detail
+/// tal cual salió al bus — {pause} o {pause, exit} —.
+pub fn guard_take_events(mut g: SessionGuard) -> Vec<Json> {
+    std.mem.take(mut g.out_events)
+}
+
+/// Recoge los efectos de cáscara desde la última
+/// recogida, en orden: {"tabChange": pestaña} por el
+/// efecto [activeTab] y {"keepAwake": bool} por el efecto
+/// de keep-awake y la llamada directa del confirmar.
+pub fn guard_take_fx(mut g: SessionGuard) -> Vec<Json> {
+    std.mem.take(mut g.out_fx)
+}
+
+/// isSessionActive() del shell: SOLO el slot de la
+/// pestaña actual; fuera de las tres pestañas de módulo,
+/// false siempre.
+priv fn sg_current_active(g: SessionGuard) -> bool {
+    if g.active_tab == "breathing" {
+        g.slot_bubble
+    } else if g.active_tab == "hydro" {
+        g.slot_hydro
+    } else if g.active_tab == "challenges" {
+        g.slot_challenge
+    } else {
+        false
+    }
+}
+
+/// El keep-awake que el efecto [activeTab] decide para
+/// una pestaña: enable solo en breathing/hydro.
+priv fn sg_keep_awake_for(tab: str) -> bool {
+    tab == "breathing" || tab == "hydro"
+}
+
+/// setActiveTab con su estela de efectos: si la pestaña
+/// no cambia, React apaga el setState y no hay efectos;
+/// si cambia, el efecto de pestaña despacha
+/// 'zen-tab-change' y el de keep-awake aplica su regla,
+/// en ese orden de declaración.
+priv fn sg_set_tab(mut g: SessionGuard, target: str) {
+    if target == g.active_tab {
+        return
+    }
+    g.active_tab = target.clone()
+    sg_fx_tab(mut g, target)
+    sg_fx_keep_awake(mut g, sg_keep_awake_for(target))
+}
+
+/// Un despacho 'zen-pause-session' al bus: el detail en
+/// la forma literal del fuente ({pause:true} /
+/// {pause:false} / {pause:false, exit:true}).
+priv fn sg_emit_pause(mut g: SessionGuard, pause: bool, exit: bool) {
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "pause", value: Json.Bool(pause) })
+    if exit {
+        fields.push(JsonField { key: "exit", value: Json.Bool(true) })
+    }
+    g.out_events.push(Json.Obj(fields))
+}
+
+priv fn sg_fx_tab(mut g: SessionGuard, tab: str) {
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "tabChange", value: Json.Str(tab.clone()) })
+    g.out_fx.push(Json.Obj(fields))
+}
+
+priv fn sg_fx_keep_awake(mut g: SessionGuard, on: bool) {
+    let fields: Vec<JsonField> = Vec.new()
+    fields.push(JsonField { key: "keepAwake", value: Json.Bool(on) })
+    g.out_fx.push(Json.Obj(fields))
+}

@@ -10,7 +10,7 @@
 /// Each test asserts, per op, the state snapshot read from the hook slots
 /// (flat JSON form), the cue list, the event counter deltas and the exact
 /// write log, plus the final backend state.
-/// Oracle: marodriguezd/Zen @ a482e1f51ba01fada1c61df091059b0c7993011f.
+/// Oracle: marodriguezd/Zen @ d332084fe1961ab97af14804f00a248c0aaf2ee9.
 namespace zenblood
 
 /// Compara dos fotos de estado (pares en orden de inserción).

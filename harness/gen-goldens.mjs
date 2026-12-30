@@ -502,6 +502,38 @@
  * stats; el porte devuelve las stats con la ISO que la
  * aritmética civil calcula.
  *
+ * Modo "i18n" (campo "mode": "i18n", pieza L-13): la pieza es
+ * src/translations.ts del oráculo — el diccionario
+ * HUB_TRANSLATIONS como datos, SUPPORTED_LANGUAGES,
+ * normalizeLanguage, la fusión initAllTranslations y el lookup
+ * getActiveTranslation en composición sobre la fachada de
+ * storage.ts. El dorado lleva, además de los escenarios, el
+ * diccionario ENTERO extraído del módulo real (campo "hub") y
+ * la lista de idiomas (campo "supported"): el dato en repo
+ * (src/i18n_data.blood, generado desde este dorado por
+ * gen_i18n_data.mjs) se verifica contra él byte a byte y clave
+ * a clave en la batería, no por muestreo. Los escenarios
+ * declaran "window": null (sin global window: getActive-
+ * Translation devuelve el default sin tocar el almacén) o un
+ * objeto con los textos JSON de window.translations /
+ * bubbleTranslations / hydroTranslations (campo ausente =
+ * global ausente). Las ops: normalize (valueText JSON),
+ * supported, lookup (acceso crudo HUB[lang][key], null si
+ * ausente), init (initAllTranslations sobre la ventana del
+ * escenario; el resultado es un DIGESTO del fusionado — por
+ * idioma: número de claves, primera y última clave en orden
+ * de enumeración de JS y, por cada clave que algún diccionario
+ * de entrada trae para ese idioma, si está y con qué valor —
+ * porque el fusionado entero son los 326 del hub por idioma
+ * y ya lo fija el campo "hub") y get (getActiveTranslation;
+ * el resultado se registra como la cadena, o como
+ * {other: <typeof>} si el oráculo devuelve algo que no es una
+ * cadena: la familia del prototipo, desviación declarada).
+ * La interpolación de marcadores ({day}, {seconds}, ...) NO
+ * vive en este fichero: la hacen los llamantes con
+ * String.replace sobre el valor devuelto, y los dorados lo
+ * fijan devolviendo los valores con el marcador intacto.
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -2952,6 +2984,226 @@ process.stdout.write(JSON.stringify(out));
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
   console.log(`stats: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "i18n": translations.ts en composición sobre storage.ts
+// (ver la cabecera). Proceso hijo con el mock registrable de
+// store/configs, la ventana instalada por escenario y el
+// diccionario entero en el dorado.
+// ---------------------------------------------------------------------
+if (spec.mode === 'i18n') {
+  const I18N_RUNNER_CJS = `
+const fs = require('node:fs');
+// El mock registrable de los modos store/configs, espejado:
+// setItem coacciona con String() y su fallo es
+// QuotaExceededError; fallos por clave en get/set/remove y
+// el de set de un solo intento; el registro anota solo las
+// escrituras EFECTIVAS.
+class StoreMock {
+  constructor(faults) {
+    this.map = new Map();
+    this.log = [];
+    this.failGet = new Set((faults && faults.get) || []);
+    this.failSet = new Set((faults && faults.set) || []);
+    this.failRemove = new Set((faults && faults.remove) || []);
+    this.failSetOnce = new Set((faults && faults.setOnce) || []);
+  }
+  getItem(k) {
+    if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetOnce.has(k)) {
+      this.failSetOnce.delete(k);
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    if (this.failSet.has(k)) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    this.map.set(String(k), String(v));
+    this.log.push(['set', String(k), String(v)]);
+  }
+  removeItem(k) {
+    if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+    this.map.delete(k);
+    this.log.push(['remove', k]);
+  }
+  clear() { this.map.clear(); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
+}
+// Se instala ANTES de cargar los módulos: el storage.ts del
+// oráculo migra claves al importarse y construye su backend
+// contra el localStorage presente.
+let currentMock = new StoreMock({});
+globalThis.localStorage = currentMock;
+const translationsMod = require(process.argv[2]);
+const storageMod = require(process.argv[3]);
+const spec = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+for (const n of ['normalizeLanguage', 'initAllTranslations', 'getActiveTranslation']) {
+  if (typeof translationsMod[n] !== 'function') {
+    console.error('falta translations.' + n + ' (¿cambió el oráculo?)');
+    process.exit(1);
+  }
+}
+if (!translationsMod.HUB_TRANSLATIONS || !Array.isArray(translationsMod.SUPPORTED_LANGUAGES)) {
+  console.error('falta HUB_TRANSLATIONS o SUPPORTED_LANGUAGES (¿cambió el oráculo?)');
+  process.exit(1);
+}
+// La ventana del escenario: null = sin global (el typeof
+// window === 'undefined' del oráculo); un objeto instala los
+// globales cuyos textos trae (campo ausente = global
+// ausente).
+function installWindow(w) {
+  if (w === null || w === undefined) {
+    delete globalThis.window;
+    return;
+  }
+  const win = {};
+  if (w.translationsText !== undefined) win.translations = JSON.parse(w.translationsText);
+  if (w.bubbleText !== undefined) win.bubbleTranslations = JSON.parse(w.bubbleText);
+  if (w.hydroText !== undefined) win.hydroTranslations = JSON.parse(w.hydroText);
+  globalThis.window = win;
+}
+// El digesto del fusionado de initAllTranslations (ver la
+// cabecera del modo): el fusionado entero es el hub ya
+// fijado por el campo "hub"; lo que la fusión decide —
+// precedencia, cierre de idiomas, spreads y orden de
+// enumeración — se fija por idioma con el conteo, la
+// primera y la última clave y el destino de cada clave que
+// algún diccionario de entrada trae para ese idioma.
+function digestMerged(merged, winSpec) {
+  const inputs = [winSpec && winSpec.bubbleText, winSpec && winSpec.hydroText, winSpec && winSpec.translationsText]
+    .map((t) => (t === undefined ? undefined : JSON.parse(t)));
+  const langs = Object.keys(merged);
+  const per = {};
+  for (const lang of langs) {
+    const obj = merged[lang];
+    const keys = Object.keys(obj);
+    const probeKeys = [];
+    for (const src of inputs) {
+      if (src === undefined || src === null) continue;
+      const d = src[lang];
+      if (d === undefined || d === null) continue;
+      for (const k of Object.keys(Object(d))) {
+        if (!probeKeys.includes(k)) probeKeys.push(k);
+      }
+    }
+    const probes = probeKeys.map((k) => {
+      const present = Object.prototype.hasOwnProperty.call(obj, k);
+      return [k, present ? 1 : 0, present ? obj[k] : null];
+    });
+    per[lang] = {
+      count: keys.length,
+      first: keys.length ? keys[0] : null,
+      last: keys.length ? keys[keys.length - 1] : null,
+      probes,
+    };
+  }
+  return { langs, per };
+}
+function runOp(sc, op) {
+  currentMock.log = [];
+  let result;
+  switch (op.op) {
+    case 'normalize':
+      result = translationsMod.normalizeLanguage(JSON.parse(op.valueText));
+      break;
+    case 'supported':
+      result = [...translationsMod.SUPPORTED_LANGUAGES];
+      break;
+    case 'lookup': {
+      const v = translationsMod.HUB_TRANSLATIONS[op.lang]?.[op.key];
+      result = v === undefined ? null : v;
+      break;
+    }
+    case 'init':
+      translationsMod.initAllTranslations();
+      result = digestMerged(globalThis.window.translations, sc.window);
+      break;
+    case 'get': {
+      const r = translationsMod.getActiveTranslation(op.key, op.default);
+      // Lo que no es una cadena (la familia del prototipo:
+      // una función heredada, un número indexado de una
+      // cadena) se registra por su typeof: es el observable
+      // que la desviación declarada fija.
+      result = typeof r === 'string' ? r : { other: typeof r };
+      break;
+    }
+    default:
+      console.error('op de i18n desconocida: ' + op.op);
+      process.exit(1);
+  }
+  const rec = { ...op };
+  rec.result = result;
+  rec.writes = currentMock.log.map((w) => [...w]);
+  return rec;
+}
+const out = spec.scenarios.map((sc) => {
+  const mock = new StoreMock(sc.faults || {});
+  for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+  currentMock = mock;
+  globalThis.localStorage = mock;
+  storageMod.__resetStorageBackend();
+  // Calentamiento: absorbe la sonda '__zen_probe__' de la
+  // fachada, como en los modos store/configs.
+  storageMod.storageGetItem('__zen_warmup__');
+  mock.log = [];
+  installWindow(sc.window === undefined ? {} : sc.window);
+  const ops = (sc.ops || []).map((op) => runOp(sc, op));
+  return {
+    name: sc.name,
+    ...(sc.faults ? { faults: sc.faults } : {}),
+    ...(sc.deviation ? { deviation: sc.deviation } : {}),
+    ...(sc.window !== undefined ? { window: sc.window } : {}),
+    seed: sc.seed || [],
+    ops,
+    final: [...mock.map.entries()],
+  };
+});
+const payload = {
+  hub: translationsMod.HUB_TRANSLATIONS,
+  supported: [...translationsMod.SUPPORTED_LANGUAGES],
+  scenarios: out,
+};
+process.stdout.write(JSON.stringify(payload));
+`;
+  const emittedTranslations = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  const storageEmitted = path.join(path.dirname(emittedTranslations), 'platform', 'storage.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenblood-i18n-'));
+  const runnerPath = path.join(dir, 'i18n-runner.cjs');
+  fs.writeFileSync(runnerPath, I18N_RUNNER_CJS);
+  const stdout = execFileSync(process.execPath, [runnerPath, emittedTranslations, storageEmitted, casesPath], {
+    stdio: 'pipe',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const payload = JSON.parse(stdout.toString('utf8'));
+  const goldens = {
+    fn: spec.fn,
+    mode: 'i18n',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo i18n: TS real del oráculo en composición — translations.ts sobre storage.ts — en proceso hijo; el diccionario entero extraído del módulo real, mock registrable con inyección de fallos y la ventana instalada por escenario)',
+    hub: payload.hub,
+    supported: payload.supported,
+    scenarios: payload.scenarios,
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = goldens.scenarios.reduce((n, s) => n + s.ops.length, 0);
+  const hubKeys = Object.values(goldens.hub).reduce((n, d) => n + Object.keys(d).length, 0);
+  console.log(
+    `i18n: ${goldens.scenarios.length} escenarios, ${totalOps} operaciones, ` +
+      `diccionario de ${Object.keys(goldens.hub).length} idiomas y ${hubKeys} entradas -> ${outPath}`,
+  );
   process.exit(0);
 }
 

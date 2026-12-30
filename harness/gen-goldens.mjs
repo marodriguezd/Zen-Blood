@@ -84,6 +84,48 @@
  * zona, porque Blood no tiene base TZ — la cáscara futura aporta
  * el offset por instante, igual que aporta el reloj.
  *
+ * Modo "storage" (campo "mode": "storage", pieza L-04): la pieza
+ * es la capa síncrona de src/platform/storage.ts (fachada sobre
+ * backend, migración omega_* -> zen_*, ayudantes JSON y el
+ * MemoryBackend). Es una pieza CON ESTADO, así que el fichero de
+ * casos declara escenarios: una siembra, una secuencia de
+ * operaciones y el dorado guarda el resultado de cada operación
+ * más el estado final ordenado del almacén (patrón Tier 5 del
+ * propio oráculo: el TS real contra un MockStorage con inyección
+ * de fallos). Dos clases de escenario:
+ * - "facade": las operaciones corren contra las exportaciones
+ *   reales de la fachada con un MockStorage como localStorage
+ *   global (el espejo del de la Tier 5: setItem coacciona con
+ *   String() y puede lanzar QuotaExceededError) al que el caso
+ *   puede inyectar fallos por clave en get/set/remove
+ *   ("faults": {get, set, remove, quotaSet}; quotaSet entra en
+ *   set con el error de cuota del oráculo: la fachada lo aplana
+ *   al mismo false). La siembra entra directa en el mapa del
+ *   mock, sin pasar por los fallos. Entre escenarios se llama a
+ *   __resetStorageBackend() y se instala un mock nuevo.
+ * - "memory": las operaciones corren contra la clase
+ *   MemoryBackend real. MemoryBackend e isAppStorageKey NO están
+ *   exportados por el módulo: el arnés los alcanza con un shim
+ *   de dos líneas añadido a la SALIDA transpilada en el dir
+ *   temporal (module.exports.__MemoryBackend / __isAppStorageKey);
+ *   el fuente del oráculo no se toca y el código ejecutado es el
+ *   suyo, entero. Las claves/valores de un caso memory son
+ *   valores etiquetados ({t:"str"|"num"|"bool", v} | {t:"null"} |
+ *   {t:"undef"}) para poder pasar por la coerción String() real;
+ *   el dorado guarda, por operación, los argumentos YA
+ *   coaccionados que el lado Blood debe reproducir, porque en
+ *   Blood la frontera ya es str. La única operación sin coerción
+ *   en el oráculo es getItem (una clave no cadena no encuentra
+ *   nada en JS): por eso un get de un caso memory exige clave
+ *   {t:"str"} — el caso «get con clave no cadena» no es
+ *   expresable en el porte y está declarado en src/storage.blood.
+ * Los valores de getJson/setJson viajan como TEXTO JSON
+ * (fallbackText / valueText) y el oráculo los analiza con su
+ * JSON.parse: así un 1e999 del caso es el Infinity real y no el
+ * null que el JSON del propio fichero de casos haría de él. El
+ * resultado de un getJson se guarda por su forma canónica (la
+ * definición de la casa, arriba).
+ *
  * FORMA CANÓNICA de un valor JSON (definición de esta casa):
  * - objetos: claves ordenadas lexicográficamente por unidades de
  *   código UTF-16 (el orden de Array.prototype.sort aplicado a las
@@ -405,6 +447,226 @@ process.stdout.write(JSON.stringify(out));
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
   console.log(`streak: ${goldens.cases.length} casos (TZ=${tz}) -> ${outPath}`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------
+// Modo "storage": almacenamiento lógico con estado (L-04). Ver la
+// cabecera: escenarios facade (TS real + MockStorage con fallos)
+// y memory (la clase MemoryBackend real vía shim sobre la salida
+// transpilada). El padre ejecuta todo en proceso: no hay TZ ni
+// reloj implicados en esta pieza.
+// ---------------------------------------------------------------------
+if (spec.mode === 'storage') {
+  // La forma canónica de la casa (la misma definición que el
+  // modo json aplica dentro de su bloque).
+  function canonicalJson(v) {
+    if (v === null) return 'null';
+    if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+    switch (typeof v) {
+      case 'number':
+      case 'boolean':
+        return JSON.stringify(v);
+      case 'string':
+        return JSON.stringify(v);
+      case 'object': {
+        const keys = Object.keys(v).sort();
+        return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
+      }
+      default:
+        throw new Error(`valor no JSON: ${typeof v}`);
+    }
+  }
+
+  const emittedStorage = transpileToCjs(path.join(ORACLE, spec.source), spec);
+  fs.writeFileSync(
+    emittedStorage,
+    fs.readFileSync(emittedStorage, 'utf8') +
+      '\n// Shim del arnés: expone dos internos no exportados del módulo\n' +
+      '// (MemoryBackend e isAppStorageKey) sobre la salida transpilada.\n' +
+      '// El fuente del oráculo no se toca; el código ejecutado es el suyo.\n' +
+      'module.exports.__MemoryBackend = MemoryBackend;\n' +
+      'module.exports.__isAppStorageKey = isAppStorageKey;\n',
+  );
+  // El localStorage global en este punto es el MockStorage vacío
+  // instalado arriba: la migración de módulo del oráculo corre
+  // sobre vacío al hacer require, como en la Tier 5.
+  const mod = require(emittedStorage);
+  if (typeof mod.__MemoryBackend !== 'function' || typeof mod.__isAppStorageKey !== 'function') {
+    console.error('el shim no alcanzó los internos de storage.ts (¿cambió el oráculo?)');
+    process.exit(1);
+  }
+
+  // El MockStorage de la fachada: espejo del de la Tier 5 del
+  // oráculo (setItem coacciona con String() y su fallo es un
+  // QuotaExceededError), extendido con fallos por clave también
+  // en get/remove para cazar las ramas catch de la fachada.
+  class FacadeMock {
+    constructor(faults) {
+      this.map = new Map();
+      this.failGet = new Set(faults.get || []);
+      this.failSet = new Set([...(faults.set || []), ...(faults.quotaSet || [])]);
+      this.failRemove = new Set(faults.remove || []);
+    }
+    getItem(k) {
+      if (this.failGet.has(k)) throw new Error('fallo de lectura inyectado');
+      return this.map.has(k) ? this.map.get(k) : null;
+    }
+    setItem(k, v) {
+      if (this.failSet.has(k)) {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      this.map.set(String(k), String(v));
+    }
+    removeItem(k) {
+      if (this.failRemove.has(k)) throw new Error('fallo de borrado inyectado');
+      this.map.delete(k);
+    }
+    clear() {
+      this.map.clear();
+    }
+    key(i) {
+      return [...this.map.keys()][i] ?? null;
+    }
+    get length() {
+      return this.map.size;
+    }
+  }
+
+  const tagVal = (t) => {
+    switch (t.t) {
+      case 'str':
+      case 'num':
+      case 'bool':
+        return t.v;
+      case 'null':
+        return null;
+      case 'undef':
+        return undefined;
+      default:
+        throw new Error(`etiqueta de valor desconocida: ${JSON.stringify(t)}`);
+    }
+  };
+
+  function runFacade(sc) {
+    const faults = sc.faults || {};
+    const mock = new FacadeMock(faults);
+    for (const [k, v] of sc.seed || []) mock.map.set(k, v);
+    globalThis.localStorage = mock;
+    mod.__resetStorageBackend();
+    const ops = (sc.ops || []).map((op) => {
+      switch (op.op) {
+        case 'get':
+          return { op: 'get', key: op.key, result: mod.storageGetItem(op.key) };
+        case 'set':
+          return { op: 'set', key: op.key, value: op.value, result: mod.storageSetItem(op.key, op.value) };
+        case 'remove':
+          mod.storageRemoveItem(op.key);
+          return { op: 'remove', key: op.key, result: null };
+        case 'migrate':
+          mod.migrateLegacyStorageKeys();
+          return { op: 'migrate', result: null };
+        case 'getJson': {
+          const v = mod.storageGetJson(op.key, JSON.parse(op.fallbackText));
+          return { op: 'getJson', key: op.key, fallbackText: op.fallbackText, result: { canon: canonicalJson(v) } };
+        }
+        case 'setJson':
+          return { op: 'setJson', key: op.key, valueText: op.valueText, result: mod.storageSetJson(op.key, JSON.parse(op.valueText)) };
+        case 'isAppKey':
+          return { op: 'isAppKey', key: op.key, result: mod.__isAppStorageKey(op.key) };
+        default:
+          throw new Error(`op de fachada desconocida: ${op.op}`);
+      }
+    });
+    const bloodFaults = {
+      get: faults.get || [],
+      set: [...(faults.set || []), ...(faults.quotaSet || [])],
+      remove: faults.remove || [],
+    };
+    const hasFaults = bloodFaults.get.length + bloodFaults.set.length + bloodFaults.remove.length > 0;
+    return {
+      name: sc.name,
+      kind: 'facade',
+      ...(hasFaults ? { faults: bloodFaults } : {}),
+      seed: sc.seed || [],
+      ops,
+      final: [...mock.map.entries()],
+    };
+  }
+
+  function runMemory(sc) {
+    const be = new mod.__MemoryBackend();
+    const seed = [];
+    for (const [tk, tv] of sc.seed || []) {
+      const k = tagVal(tk);
+      const v = tagVal(tv);
+      be.setItem(k, v);
+      seed.push([String(k), String(v)]);
+    }
+    const ops = (sc.ops || []).map((op) => {
+      switch (op.op) {
+        case 'get': {
+          if (!op.key || op.key.t !== 'str') {
+            console.error(
+              `caso memory "${sc.name}": un get exige clave {t:"str"} ` +
+                '(getItem del oráculo no coacciona: el caso no es expresable en el porte)',
+            );
+            process.exit(1);
+          }
+          return { op: 'get', key: op.key.v, result: be.getItem(op.key.v) };
+        }
+        case 'set': {
+          const k = tagVal(op.key);
+          const v = tagVal(op.value);
+          be.setItem(k, v);
+          return { op: 'set', key: String(k), value: String(v), result: null };
+        }
+        case 'remove': {
+          const k = tagVal(op.key);
+          be.removeItem(k);
+          return { op: 'remove', key: String(k), result: null };
+        }
+        case 'clear':
+          be.clear();
+          return { op: 'clear', result: null };
+        case 'key':
+          return { op: 'key', index: op.index, result: be.key(op.index) };
+        case 'length':
+          return { op: 'length', result: be.length };
+        default:
+          throw new Error(`op memory desconocida: ${op.op}`);
+      }
+    });
+    const final = [];
+    for (let i = 0; i < be.length; i++) {
+      const k = be.key(i);
+      final.push([k, be.getItem(k)]);
+    }
+    return { name: sc.name, kind: 'memory', seed, ops, final };
+  }
+
+  const scenarios = spec.scenarios.map((sc) => {
+    if (sc.kind === 'facade') return runFacade(sc);
+    if (sc.kind === 'memory') return runMemory(sc);
+    console.error(`clase de escenario desconocida: ${sc.kind}`);
+    process.exit(1);
+  });
+  const goldens = {
+    fn: spec.fn,
+    mode: 'storage',
+    source: spec.source,
+    oracle: 'marodriguezd/Zen',
+    oracle_sha: ORACLE_SHA,
+    generated_by:
+      'harness/gen-goldens.mjs (modo storage: TS real del oráculo; fachada contra MockStorage con inyección de fallos, MemoryBackend vía shim sobre la salida transpilada)',
+    scenarios,
+  };
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(goldens, null, 2) + '\n');
+  const totalOps = scenarios.reduce((n, s) => n + s.ops.length, 0);
+  console.log(`storage: ${scenarios.length} escenarios, ${totalOps} operaciones -> ${outPath}`);
   process.exit(0);
 }
 

@@ -1,0 +1,973 @@
+/// Pieza U-05 de la fase UI de Zen-Blood: Respiración ·
+/// Configuración (BreathingConfigScreen) — réplica en Blood
+/// 0.0.26 de las dos stories en puerta del oráculo
+/// (Zen-refresh @ 57bf2eb3): «Aviso pendiente» (perfil demo sin
+/// el ack de seguridad: tarjeta de seguridad visible y botón de
+/// inicio deshabilitado, bajo el pliegue) y «Aviso aceptado»
+/// (ack aceptado, sin tarjeta). Ambas stories siembran la
+/// config por defecto de L-10 (support.tsx del pin:
+/// `bubbleBreathingConfig = {...DEFAULT_BREATHING_CONFIG}` —
+/// velocidad standard, 3 rondas, 30 respiraciones, objetivo
+/// libre, recuperación 15 s, volumen 50 %, soundscape none) y
+/// componen la pantalla con el marco real (`BreathingFrame`:
+/// cabecera de sesión en fase idle + la pantalla), que la
+/// captura incluye y esta pieza reproduce.
+///
+/// Lienzo canónico: 412×915 pt, tema oscuro, español. En ese
+/// lienzo el oráculo fija 1 rem = 13.184 px (hub.css); las
+/// medidas salen de esa rem y de los barridos de píxel sobre
+/// las capturas del oráculo (ficha U-05).
+///
+/// Los textos son literales del diccionario L-13 (es) del
+/// oráculo @ 57bf2eb3: `tabBreathing`, `yourSessionLabel`,
+/// `breathsUnit`, `roundsPlural`, `targetRetentionFree`,
+/// `phaseBreathing`, `phaseRetention`, `phaseRecovery`,
+/// `previewLabel`, `speedSlow`, `speedStandard`, `speedFast`,
+/// `speedCustom`, `roundsLabel`, `breathsLabel`,
+/// `targetRetentionLabel`, `advancedSettingsLabel`,
+/// `estimated_time`, `safetyTitle`, `safetyText`, `safetyAckBtn`,
+/// `resetConfigBtn`, `statsBtn`, `startBtn`.
+///
+/// Los iconos Lucide van como trazos nativos del canvas con AA
+/// (Mountain 14, Hexagon 20, Settings2 16, ChevronDown 16,
+/// ShieldAlert 20) a partir de los datos de lucide-react; el
+/// Play del CTA va relleno por triángulos (sin AA: suelo de la
+/// pila). La insignia de la cabecera reproduce `.zen-hex-badge`
+/// CON la imagen del icono embutida (la ruta de U-03/U-06): la
+/// captura de la story de aviso-pendiente la muestra
+/// rasterizada, como la app real y las capturas de U-03/U-06;
+/// la de aviso-aceptado la perdió en la carga del storybook
+/// (su campo de píxeles es el gradiente puro) — divergencia
+/// entre las dos capturas del oráculo, documentada en la
+/// ficha U-05 (ronda 7 de aceptado).
+namespace breathing_config
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {
+    img: ui.ImageId,
+}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_INTER_BOLD: u8 = 18u8
+const FACE_SYNE_BOLD: u8 = 19u8
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+// Fondo ambiental: el decorador de Storybook pinta
+// --zen-bg-ambient (base #11131A y dos lavados radiales) SIN
+// el velo de diálogo de las piezas modales: la mezcla va en
+// sRGB y sin el factor 0.9 de U-01/U-04.
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = 17.0 * (1.0 - a) + wr * a
+    let g = 19.0 * (1.0 - a) + wg * a
+    let b = 26.0 * (1.0 - a) + wb * a
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+fn wash_band(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, band: u64, cs: Vec<f32>, sn: Vec<f32>, ts: Vec<f32>) {
+    let t_in = ts[band]
+    let t_out = ts[band + 1]
+    let ink_in = wash_color(t_in, wr, wg, wb, a0)
+    let ink_out = wash_color(t_out, wr, wg, wb, a0)
+    for j in 0..24 {
+        let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+        ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+    }
+}
+
+fn wash_part(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, part: u8) {
+    let cs: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let sn: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    if part == 0u8 {
+        let center = ui.canvas.Pt { x: cx, y: cy }
+        let ink0 = wash_color(0.0, wr, wg, wb, a0)
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        for j in 0..24 {
+            let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+            let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+            ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+        }
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 1u64, cs, sn, ts)
+    } else {
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 2u64, cs, sn, ts)
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 3u64, cs, sn, ts)
+    }
+}
+
+// Lavado 1: radial 120%×90% en (85%, -10%), (165,212,139) al
+// 6 % CSS. Lavado 2: radial 110%×85% en (-10%, 105%),
+// (133,215,174) al 5 %. Geometría de U-01/U-04 (el mismo
+// decorador); fuerza calibrada sobre los píxeles del fondo de
+// esta pantalla (esquinas y bordes medidos en la ficha).
+fn paint_wash1a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 0u8)
+}
+
+fn paint_wash1b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 1u8)
+}
+
+fn paint_wash2a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 0u8)
+}
+
+fn paint_wash2b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 1u8)
+}
+
+// Insignia de la cabecera (28×28): el hexágono de
+// `.zen-hex-badge` (27.7 px en el lienzo) con el gradiente
+// 135° del tema oscuro (#A5D48B -> #295017, tokens.css) como
+// abanico de 6 triángulos con color por vértice MUESTREADO
+// sobre la captura del oráculo de esta pantalla (la receta
+// de U-03, con sus píxeles). Encima va la imagen del icono,
+// embutida 2.5 px y con su propia máscara hexagonal (la
+// prepara main(), ruta de U-03/U-06): la captura de
+// aviso-pendiente la muestra rasterizada (como la app real);
+// la de aviso-aceptado la perdió en la carga del storybook y
+// su campo es el gradiente puro — la réplica pinta la imagen
+// en ambas escenas, como la app, y la ficha documenta la
+// divergencia entre capturas del oráculo.
+fn paint_badge(mut ctx: ui.canvas.Ctx) {
+    let center = ui.canvas.Pt { x: 13.85, y: 13.85 }
+    let inkc = ui.Color.from_rgb(pack(101.0, 143.0, 79.0), 1.0)
+    let xs: Vec<f32> = [13.85, 27.7, 27.7, 13.85, 0.0, 0.0, 13.85]
+    let ys: Vec<f32> = [0.0, 6.93, 20.78, 27.7, 20.78, 6.93, 0.0]
+    let rs: Vec<f32> = [127.0, 79.0, 55.0, 74.0, 114.0, 146.0, 127.0]
+    let gs: Vec<f32> = [172.0, 116.0, 91.0, 115.0, 158.0, 191.0, 172.0]
+    let bs: Vec<f32> = [104.0, 60.0, 38.0, 54.0, 91.0, 121.0, 104.0]
+    for j in 0..6 {
+        let a1 = ui.canvas.Pt { x: xs[j], y: ys[j] }
+        let a2 = ui.canvas.Pt { x: xs[j + 1], y: ys[j + 1] }
+        let i1 = ui.Color.from_rgb(pack(rs[j], gs[j], bs[j]), 1.0)
+        let i2 = ui.Color.from_rgb(pack(rs[j + 1], gs[j + 1], bs[j + 1]), 1.0)
+        ctx.tri(center, a1, a2, inkc, i1, i2, 0u32)
+    }
+}
+
+// Icono Mountain de Lucide a 14 px (×0.5833): el camino
+// vigente en lucide-react@1.96.0 del oráculo —
+// M9.895 2.553a1 1 0 0 0-1.777-.021l-.061.135-6 17A1 1 0 0 0
+// 3 21h18a1 1 0 0 0 .942-1.336l-5-14a1 1 0 0 0-1.717-.296
+// l-1.208 1.993a1 1 0 0 1-1.752-.067z — descompuesto en
+// líneas (los arcos r=1 del viewBox son subpíxel a esta
+// escala). La forma se contrastó contra la tinta medida de
+// la captura (pico, muesca superior derecha y base). Grosor
+// CSS 2 × 0.5833 con la corrección ×0.8 de U-03 = 0.93.
+fn paint_mountain(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 0.93, ink: c(0xA5D48B, 1.0), caps: 1u32 }
+    // Pico y ladera izquierda.
+    ctx.line(ui.canvas.Pt { x: 4.77, y: 1.99 }, ui.canvas.Pt { x: 3.70, y: 2.06 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.70, y: 2.06 }, ui.canvas.Pt { x: 0.20, y: 11.97 }, st)
+    ctx.line(ui.canvas.Pt { x: 0.20, y: 11.97 }, ui.canvas.Pt { x: 0.75, y: 12.75 }, st)
+    // Base.
+    ctx.line(ui.canvas.Pt { x: 0.75, y: 12.75 }, ui.canvas.Pt { x: 11.25, y: 12.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.25, y: 12.75 }, ui.canvas.Pt { x: 11.80, y: 11.97 }, st)
+    // Ladera derecha hasta la muesca.
+    ctx.line(ui.canvas.Pt { x: 11.80, y: 11.97 }, ui.canvas.Pt { x: 8.88, y: 3.80 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.88, y: 3.80 }, ui.canvas.Pt { x: 7.88, y: 3.63 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.88, y: 3.63 }, ui.canvas.Pt { x: 7.18, y: 4.79 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.18, y: 4.79 }, ui.canvas.Pt { x: 6.15, y: 4.76 }, st)
+    // Cierre: del valle de la muesca al pico.
+    ctx.line(ui.canvas.Pt { x: 6.15, y: 4.76 }, ui.canvas.Pt { x: 4.77, y: 1.99 }, st)
+}
+
+// Icono Hexagon de Lucide a 20 px (×0.8333): el camino
+// M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0
+// 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16
+// (lucide-react@1.96.0) descompuesto en líneas y arcos de
+// esquina r=2 del viewBox (centros (19,8), (12,4), (5,8),
+// (5,16), (12,20), (19,16) en el viewBox). Grosor
+// 2 × 0.8333 × 0.8 = 1.33.
+fn paint_hexagon(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.33, ink: c(0xA5D48B, 1.0), caps: 1u32 }
+    // Verticales.
+    ctx.line(ui.canvas.Pt { x: 17.5, y: 6.67 }, ui.canvas.Pt { x: 17.5, y: 13.33 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.5, y: 6.67 }, ui.canvas.Pt { x: 2.5, y: 13.33 }, st)
+    // Diagonales.
+    ctx.line(ui.canvas.Pt { x: 16.67, y: 5.23 }, ui.canvas.Pt { x: 10.83, y: 1.89 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.17, y: 1.89 }, ui.canvas.Pt { x: 3.33, y: 5.23 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.33, y: 14.78 }, ui.canvas.Pt { x: 9.17, y: 18.11 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.83, y: 18.11 }, ui.canvas.Pt { x: 16.67, y: 14.78 }, st)
+    // Esquinas (arcos r=1.67 en el espacio de 20 px).
+    ctx.arc(ui.canvas.Pt { x: 15.83, y: 6.67 }, 1.67, -1.0472, 0.0, st)
+    ctx.arc(ui.canvas.Pt { x: 10.0, y: 3.33 }, 1.67, -2.0944, -1.0472, st)
+    ctx.arc(ui.canvas.Pt { x: 4.17, y: 6.67 }, 1.67, 3.1416, 4.1888, st)
+    ctx.arc(ui.canvas.Pt { x: 4.17, y: 13.33 }, 1.67, 2.0944, 3.1416, st)
+    ctx.arc(ui.canvas.Pt { x: 10.0, y: 16.67 }, 1.67, 1.0472, 2.0944, st)
+    ctx.arc(ui.canvas.Pt { x: 15.83, y: 13.33 }, 1.67, 0.0, 1.0472, st)
+}
+
+// Icono Settings2 de Lucide a 16 px (×0.6667), datos de
+// lucide-react@1.96.0: M19 7h-9 (línea superior de (10,7) a
+// (19,7)), círculo (7,7) r3, M14 17H5 (línea inferior de
+// (14,17) a (5,17)), círculo (17,17) r3. Grosor 1.07.
+fn paint_settings(mut ctx: ui.canvas.Ctx) {
+    // Settings2 de Lucide: la tinta del oráculo mide la caja
+    // a 15 px efectivos (×0.625), no a 16 (ficha U-05, ronda 2).
+    let st = ui.canvas.StrokeStyle { width: 1.2, ink: c(0xEDF2E9, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 6.25, y: 4.38 }, ui.canvas.Pt { x: 11.88, y: 4.38 }, st)
+    ctx.arc(ui.canvas.Pt { x: 4.38, y: 4.38 }, 1.88, 0.0, 6.2832, st)
+    ctx.line(ui.canvas.Pt { x: 3.13, y: 10.63 }, ui.canvas.Pt { x: 8.75, y: 10.63 }, st)
+    ctx.arc(ui.canvas.Pt { x: 10.63, y: 10.63 }, 1.88, 0.0, 6.2832, st)
+}
+
+// Icono ChevronDown de Lucide a 16 px (×0.6667): m6 9 6 6 6-6.
+// Grosor 1.07.
+fn paint_chevron(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.2, ink: c(0xEDF2E9, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 4.0, y: 6.0 }, ui.canvas.Pt { x: 8.0, y: 10.0 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.0, y: 10.0 }, ui.canvas.Pt { x: 12.0, y: 6.0 }, st)
+}
+
+// Icono ShieldAlert de Lucide a 20 px: los segmentos son los
+// de U-04 (allí a 20 px en color destructive); aquí la tinta
+// es un parámetro (terciario en la tarjeta de seguridad,
+// foreground en la fila de detalles).
+fn paint_shield_ink(mut ctx: ui.canvas.Ctx, rgb: u32, dx: f32, dy: f32) {
+    let st = ui.canvas.StrokeStyle { width: 1.45, ink: c(rgb, 1.0), caps: 1u32 }
+    ctx.cubic_bezier(ui.canvas.Pt { x: 16.67 + dx, y: 10.84 + dy }, ui.canvas.Pt { x: 16.67 + dx, y: 15.00 + dy }, ui.canvas.Pt { x: 13.75 + dx, y: 17.08 + dy }, ui.canvas.Pt { x: 10.28 + dx, y: 18.29 + dy }, st)
+    ctx.arc(ui.canvas.Pt { x: 10.01 + dx, y: 17.51 + dy }, 0.84, 1.2441, 1.9274, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 9.73 + dx, y: 18.28 + dy }, ui.canvas.Pt { x: 6.25 + dx, y: 17.08 + dy }, ui.canvas.Pt { x: 3.33 + dx, y: 15.00 + dy }, ui.canvas.Pt { x: 3.33 + dx, y: 10.84 + dy }, st)
+    ctx.line(ui.canvas.Pt { x: 3.33 + dx, y: 10.84 + dy }, ui.canvas.Pt { x: 3.33 + dx, y: 5.00 + dy }, st)
+    ctx.arc(ui.canvas.Pt { x: 4.16 + dx, y: 5.00 + dy }, 0.84, 3.1416, 4.7124, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 4.16 + dx, y: 4.16 + dy }, ui.canvas.Pt { x: 5.84 + dx, y: 4.16 + dy }, ui.canvas.Pt { x: 7.92 + dx, y: 3.16 + dy }, ui.canvas.Pt { x: 9.36 + dx, y: 1.89 + dy }, st)
+    ctx.arc(ui.canvas.Pt { x: 10.00 + dx, y: 2.65 + dy }, 0.98, -2.2778, -0.8638, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 10.64 + dx, y: 1.89 + dy }, ui.canvas.Pt { x: 12.09 + dx, y: 3.18 + dy }, ui.canvas.Pt { x: 14.16 + dx, y: 4.16 + dy }, ui.canvas.Pt { x: 15.84 + dx, y: 4.16 + dy }, st)
+    ctx.arc(ui.canvas.Pt { x: 15.84 + dx, y: 5.00 + dy }, 0.84, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 16.67 + dx, y: 5.00 + dy }, ui.canvas.Pt { x: 16.67 + dx, y: 10.84 + dy }, st)
+    ctx.line(ui.canvas.Pt { x: 10.00 + dx, y: 6.67 + dy }, ui.canvas.Pt { x: 10.00 + dx, y: 10.00 + dy }, st)
+    ctx.line(ui.canvas.Pt { x: 10.00 + dx, y: 13.33 + dy }, ui.canvas.Pt { x: 10.01 + dx, y: 13.33 + dy }, st)
+}
+
+fn paint_shield(mut ctx: ui.canvas.Ctx) {
+    // La tinta medida del oráculo en la tarjeta de seguridad
+    // va desplazada (-1, +1) frente a la caja del lienzo (la
+    // fase de entrega del trazo; verificado por meseta en la
+    // ronda 1 de pendiente de la ficha U-05).
+    paint_shield_ink(mut ctx, 0xFFB86A, -1.0, 1.0)
+}
+
+fn paint_shield_fg(mut ctx: ui.canvas.Ctx) {
+    paint_shield_ink(mut ctx, 0xEDF2E9, 0.0, 0.0)
+}
+
+// Variante a 16 px del escudo (×0.8): la fila de detalles
+// «Seguridad» del oráculo pinta el icono en caja de 16 px
+// (tinta 12×15 medida), no en la de 20 de la tarjeta.
+fn paint_shield16_ink(mut ctx: ui.canvas.Ctx, rgb: u32) {
+    let st = ui.canvas.StrokeStyle { width: 1.16, ink: c(rgb, 1.0), caps: 1u32 }
+    ctx.cubic_bezier(ui.canvas.Pt { x: 13.34, y: 8.67 }, ui.canvas.Pt { x: 13.34, y: 12.00 }, ui.canvas.Pt { x: 11.00, y: 13.66 }, ui.canvas.Pt { x: 8.22, y: 14.63 }, st)
+    ctx.arc(ui.canvas.Pt { x: 8.01, y: 14.01 }, 0.67, 1.2441, 1.9274, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 7.78, y: 14.62 }, ui.canvas.Pt { x: 5.00, y: 13.66 }, ui.canvas.Pt { x: 2.66, y: 12.00 }, ui.canvas.Pt { x: 2.66, y: 8.67 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.66, y: 8.67 }, ui.canvas.Pt { x: 2.66, y: 4.00 }, st)
+    ctx.arc(ui.canvas.Pt { x: 3.33, y: 4.00 }, 0.67, 3.1416, 4.7124, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 3.33, y: 3.33 }, ui.canvas.Pt { x: 4.67, y: 3.33 }, ui.canvas.Pt { x: 6.34, y: 2.53 }, ui.canvas.Pt { x: 7.49, y: 1.51 }, st)
+    ctx.arc(ui.canvas.Pt { x: 8.00, y: 2.12 }, 0.78, -2.2778, -0.8638, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 8.51, y: 1.51 }, ui.canvas.Pt { x: 9.67, y: 2.54 }, ui.canvas.Pt { x: 11.33, y: 3.33 }, ui.canvas.Pt { x: 12.67, y: 3.33 }, st)
+    ctx.arc(ui.canvas.Pt { x: 12.67, y: 4.00 }, 0.67, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 13.34, y: 4.00 }, ui.canvas.Pt { x: 13.34, y: 8.67 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.00, y: 5.34 }, ui.canvas.Pt { x: 8.00, y: 8.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.00, y: 10.66 }, ui.canvas.Pt { x: 8.01, y: 10.66 }, st)
+}
+
+fn paint_shield_fg16(mut ctx: ui.canvas.Ctx) {
+    paint_shield16_ink(mut ctx, 0xEDF2E9)
+}
+
+// Play del CTA (18 px, relleno currentColor): el camino de
+// Lucide (M5 5 … l11.997 6.998 … l-12 7 … z, caja útil
+// x 5..20, y 3.3..20.7 del viewBox) escalado ×0.75 y
+// aproximado por su triángulo envolvente; los vértices se
+// calibran contra la tinta medida (ficha U-05). Relleno por
+// triángulos: sin AA en las aristas (suelo de la pila).
+fn paint_play(mut ctx: ui.canvas.Ctx) {
+    let ink = c(0xC4EEB2, 1.0)
+    let a = ui.canvas.Pt { x: 5.2, y: 3.6 }
+    let b = ui.canvas.Pt { x: 5.2, y: 14.2 }
+    let d = ui.canvas.Pt { x: 15.4, y: 8.9 }
+    ctx.tri(a, b, d, ink, ink, ink, 0u32)
+}
+
+// Sliders (componente `Slider` de shadcn: pista de 3.3 px,
+// rango en primary y thumb blanco de 9.9 px con borde ring).
+// Lienzo de 368×26 con el centro de la pista en y=13.6: la
+// pista va de x=0 a x=367 (el interior de la tarjeta).
+// Rondas: valor 3 en [1, 11] -> fracción 0.2 -> centro del
+// thumb en x=73.6. Respiraciones: valor 30 en [5, 60] ->
+// fracción 25/55 -> centro en x=167.3. Sin halo en reposo
+// (medido: los píxeles sobre y bajo el thumb son el relleno
+// de la tarjeta); la sombra del thumb se aproxima con un
+// disco oscuro desplazado bajo el disco blanco.
+fn paint_slider(mut ctx: ui.canvas.Ctx, thumb_x: f32) {
+    // Sonda de orden del lienzo (verificada en esta pieza):
+    // los TRAZOS se pintan siempre SOBRE los rellenos de
+    // triángulos, sin importar el orden de envío; por eso la
+    // pista y el rango van como rectángulos de triángulos
+    // enviados ANTES del thumb — con líneas, la pista partía
+    // el disco (divergencia 4 de Neon, ronda 1).
+    let bgc = c(0x1E1F27, 1.0)
+    ctx.tri(ui.canvas.Pt { x: 0.0, y: 11.9 }, ui.canvas.Pt { x: 368.0, y: 11.9 }, ui.canvas.Pt { x: 0.0, y: 15.9 }, bgc, bgc, bgc, 0u32)
+    ctx.tri(ui.canvas.Pt { x: 368.0, y: 11.9 }, ui.canvas.Pt { x: 368.0, y: 15.9 }, ui.canvas.Pt { x: 0.0, y: 15.9 }, bgc, bgc, bgc, 0u32)
+    // Extremos redondeados de la pista (cápsula en el oráculo).
+    let csx: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let snx: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    for j in 0..16 {
+        let a1 = ui.canvas.Pt { x: 2.0 + 2.0 * csx[j], y: 13.8 + 2.0 * snx[j] }
+        let a2 = ui.canvas.Pt { x: 2.0 + 2.0 * csx[j + 1], y: 13.8 + 2.0 * snx[j + 1] }
+        ctx.tri(ui.canvas.Pt { x: 2.0, y: 13.8 }, a1, a2, bgc, bgc, bgc, 0u32)
+        let b1 = ui.canvas.Pt { x: 365.0 + 2.0 * csx[j], y: 13.8 + 2.0 * snx[j] }
+        let b2 = ui.canvas.Pt { x: 365.0 + 2.0 * csx[j + 1], y: 13.8 + 2.0 * snx[j + 1] }
+        ctx.tri(ui.canvas.Pt { x: 365.0, y: 13.8 }, b1, b2, bgc, bgc, bgc, 0u32)
+    }
+    let rng = c(0xA5D48B, 1.0)
+    ctx.tri(ui.canvas.Pt { x: 0.0, y: 11.9 }, ui.canvas.Pt { x: thumb_x, y: 11.9 }, ui.canvas.Pt { x: 0.0, y: 15.9 }, rng, rng, rng, 0u32)
+    ctx.tri(ui.canvas.Pt { x: thumb_x, y: 11.9 }, ui.canvas.Pt { x: thumb_x, y: 15.9 }, ui.canvas.Pt { x: 0.0, y: 15.9 }, rng, rng, rng, 0u32)
+    // Sombra, halo verdoso y disco blanco por abanicos de
+    // triángulos (relleno sin AA: suelo de la pila). El halo
+    // (146,182,128) y los radios salen de la sonda de píxeles
+    // del thumb del oráculo: núcleo blanco r≈4.4 y halo hasta
+    // r≈5.5 (ficha U-05, ronda 2).
+    let cs: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let sn: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    let shadow = c(0x1E2124, 1.0)
+    for j in 0..24 {
+        let a1 = ui.canvas.Pt { x: thumb_x + 5.3 * cs[j], y: 14.5 + 5.3 * sn[j] }
+        let a2 = ui.canvas.Pt { x: thumb_x + 5.3 * cs[j + 1], y: 14.5 + 5.3 * sn[j + 1] }
+        ctx.tri(ui.canvas.Pt { x: thumb_x, y: 14.5 }, a1, a2, shadow, shadow, shadow, 0u32)
+    }
+    let halo = c(0x9FC889, 1.0)
+    for j in 0..24 {
+        let a1 = ui.canvas.Pt { x: thumb_x + 5.0 * cs[j], y: 13.7 + 5.0 * sn[j] }
+        let a2 = ui.canvas.Pt { x: thumb_x + 5.0 * cs[j + 1], y: 13.7 + 5.0 * sn[j + 1] }
+        ctx.tri(ui.canvas.Pt { x: thumb_x, y: 13.7 }, a1, a2, halo, halo, halo, 0u32)
+    }
+    let white = c(0xFFFFFF, 1.0)
+    for j in 0..24 {
+        let a1 = ui.canvas.Pt { x: thumb_x + 4.15 * cs[j], y: 13.7 + 4.15 * sn[j] }
+        let a2 = ui.canvas.Pt { x: thumb_x + 4.15 * cs[j + 1], y: 13.7 + 4.15 * sn[j + 1] }
+        ctx.tri(ui.canvas.Pt { x: thumb_x, y: 13.7 }, a1, a2, white, white, white, 0u32)
+    }
+}
+
+fn paint_slider_rounds(mut ctx: ui.canvas.Ctx) {
+    paint_slider(mut ctx, 76.3)
+}
+
+fn paint_slider_breaths(mut ctx: ui.canvas.Ctx) {
+    paint_slider(mut ctx, 168.0)
+}
+
+
+// ------------------------------------------------------------------
+// Dibujo (API de vistas de la pila: estilos por `v.style` y
+// contenedores con cierre, como en U-03/U-04). Los size_pt se
+// calibran contra las cajas de tinta del oráculo (ficha
+// U-05); el registro de pesos variables es inoperante en la
+// pila (suelo verificado en U-02/U-04): semibold y extrabold
+// van por la cara Bold registrada.
+// ------------------------------------------------------------------
+
+fn gap(mut v: ui.View<Msg>, key: str, h: f32) {
+    v.col(key, ui.Box { w: .Fill, h: .Fixed(h) }) { _v => }
+}
+
+// Cabecera de la sesión (BreathingSessionHeader en fase
+// idle): insignia hexagonal con la imagen del icono y el
+// título en Syne.
+fn header(s: State, mut v: ui.View<Msg>) {
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 16.5, align: ui.TextAlign.Left },
+    })
+    v.row("header", ui.Box { w: .Fill, h: .Fixed(27.7), pad: ui.Insets { left: 5.94, top: 0.0, right: 0.0, bottom: 0.0, specified: true }, gap: 8.24, align: ui.Align.Center, justify: ui.Justify.Start }) { mut v =>
+        v.stack("badge", ui.Box { w: .Fixed(27.7), h: .Fixed(27.7) }) { mut v =>
+            v.canvas_static("badgehex", ui.Size { w: 27.7, h: 27.7 }, paint_badge)
+            v.col("badgeimgw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(2.5) }) { mut v =>
+            v.image("badgeimg", ui.Size { w: 22.7, h: 22.7 }, s.img)
+        }
+        }
+        v.text("title", "Respiración", title_st)
+    }
+}
+
+// Tarjeta 1: «Tu sesión» (el resumen de ConfigDetails).
+fn session_card(mut v: ui.View<Msg>) {
+    let rim = v.style(ui.Style {
+        bg: .Some(c(0x272A2F, 1.0)),
+        radius: 37.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card = v.style(ui.Style {
+        bg: .Some(c(0x171921, 1.0)),
+        radius: 36.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let label_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 9.4, align: ui.TextAlign.Left },
+    })
+    let summary_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 12.0, line_height: 19.78, align: ui.TextAlign.Left },
+    })
+    let phase_off = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 9.4, align: ui.TextAlign.Left },
+    })
+    let phase_on = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 9.4, align: ui.TextAlign.Left },
+    })
+    let dot_st = v.style(ui.Style {
+        color: .Some(c(0x6E7573, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 9.4, align: ui.TextAlign.Left },
+    })
+    let preview_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.5, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    v.stack("c1", ui.Box { w: .Fill, h: .Fixed(137.0) }) { mut v =>
+        v.col("c1.rim", ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+        v.col("c1.cardw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+            v.col("c1.card", ui.Box { w: .Fill, h: .Fill, style: card }) { _v => }
+        }
+        v.col("c1.hexw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 364.66, top: 34.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.canvas_static("c1.hex", ui.Size { w: 20.0, h: 20.0 }, paint_hexagon)
+        }
+        v.col("c1.content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 14.76, top: 33.0, right: 14.76, bottom: 0.0, specified: true } }) { mut v =>
+            v.row("c1.row1", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 4.0, align: ui.Align.Center, justify: ui.Justify.Start }) { mut v =>
+                v.canvas_static("c1.mtn", ui.Size { w: 14.0, h: 14.0 }, paint_mountain)
+                v.col("c1.lblw", ui.Box { pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.text("c1.label", "TU SESIÓN", label_st)
+                }
+            }
+            gap(mut v, "c1.g1", 6.59)
+            v.text_box("c1.summary", "30 respiraciones · 3 rondas · Libre", .Fill, .Fixed(19.78), summary_st)
+            gap(mut v, "c1.g2", 6.59)
+            v.row("c1.phases", ui.Box { w: .Fill, h: .Fixed(13.18), gap: 3.3, align: ui.Align.Center, justify: ui.Justify.Start }) { mut v =>
+                v.text("c1.ph1", "RESPIRACIÓN", phase_on)
+                v.text("c1.phd1", "•", dot_st)
+                v.text("c1.ph2", "APNEA", phase_off)
+                v.text("c1.phd2", "•", dot_st)
+                v.text("c1.ph3", "RECUPERACIÓN", phase_off)
+            }
+            gap(mut v, "c1.g3", 6.59)
+            v.text_box("c1.preview", "Previsualización de respiración", .Fill, .Fixed(16.48), preview_st)
+        }
+    }
+}
+
+// Chip de grupo de alternancia (ToggleGroupItem): píldora de
+// 31.7 px; activa en primary-container con texto #C4EEB2,
+// inactiva con fondo foreground/5 pre-mezclado sobre su
+// superficie y borde foreground/15 pre-mezclado.
+priv fn chip(mut v: ui.View<Msg>, key: str, label: str, w: f32, h: f32, on: bool, on_card: bool) {
+    let fill: u32 = if on { 0x224434 } else if on_card { 0x21232A } else { 0x1C1E24 }
+    let ring: u32 = if on { 0x224434 } else if on_card { 0x404247 } else { 0x3B3E42 }
+    let ink: u32 = if on { 0xC4EEB2 } else { 0xEDF2E9 }
+    let bg = v.style(ui.Style {
+        bg: .Some(c(fill, 1.0)),
+        radius: 6.5,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(ring, 1.0)),
+    })
+    let tx = v.style(ui.Style {
+        color: .Some(c(ink, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 10.5, align: ui.TextAlign.Center },
+    })
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.col("${key}.bg", ui.Box { w: .Fill, h: .Fill, style: bg }) { _v => }
+        v.col("${key}.cen", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.text("${key}.tx", label, tx)
+        }
+    }
+}
+
+fn speed_chips(mut v: ui.View<Msg>) {
+    v.row("speed", ui.Box { w: .Fill, h: .Fixed(32.2), gap: 6.59, justify: ui.Justify.Start }) { mut v =>
+        chip(mut v, "sp0", "Lento", 93.8, 32.2, false, false)
+        chip(mut v, "sp1", "Estándar", 93.8, 32.2, true, false)
+        chip(mut v, "sp2", "Rápido", 93.8, 32.2, false, false)
+        chip(mut v, "sp3", "Personalizado", 93.8, 32.2, false, false)
+    }
+}
+
+fn target_chips(mut v: ui.View<Msg>) {
+    v.row("target", ui.Box { w: .Fill, h: .Fixed(32.0), gap: 7.0, justify: ui.Justify.Start }) { mut v =>
+        chip(mut v, "tg0", "Libre", 68.2, 32.0, true, true)
+        chip(mut v, "tg1", "60s", 68.2, 32.0, false, true)
+        chip(mut v, "tg2", "90s", 68.2, 32.0, false, true)
+        chip(mut v, "tg3", "120s", 68.2, 32.0, false, true)
+        chip(mut v, "tg4", "180s", 68.2, 32.0, false, true)
+    }
+}
+
+// Tarjeta con slider (rondas / respiraciones): etiqueta con
+// el valor en primary a la derecha y el lienzo del slider
+// bajo ella (capas de la pila, posiciones exactas).
+fn slider_card(mut v: ui.View<Msg>, key: str, label: str, value: str, painter: (mut ui.canvas.Ctx) -> ()) {
+    let rim = v.style(ui.Style {
+        bg: .Some(c(0x272A2F, 1.0)),
+        radius: 32.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card = v.style(ui.Style {
+        bg: .Some(c(0x171921, 1.0)),
+        radius: 31.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let label_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.5, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let value_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 10.5, line_height: 16.48, align: ui.TextAlign.Right },
+    })
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed(75.0) }) { mut v =>
+        v.col("${key}.rim", ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+        v.col("${key}.cardw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+            v.col("${key}.card", ui.Box { w: .Fill, h: .Fill, style: card }) { _v => }
+        }
+        v.col("${key}.lw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 14.76, top: 34.0, right: 14.76, bottom: 0.0, specified: true } }) { mut v =>
+            v.text_box("${key}.label", label, .Fill, .Fixed(16.48), label_st)
+        }
+        v.col("${key}.vw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 34.0, right: 14.76, bottom: 0.0, specified: true }, align: ui.Align.End }) { mut v =>
+            v.text_box("${key}.value", value, .Fixed(60.0), .Fixed(16.48), value_st)
+        }
+        v.col("${key}.sw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 14.76, top: 45.2, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.canvas_static("${key}.slider", ui.Size { w: 368.0, h: 26.0 }, painter)
+        }
+    }
+}
+
+// Tarjeta de la meta de apnea: etiqueta con el valor a la
+// derecha y la fila de cinco chips.
+fn target_card(mut v: ui.View<Msg>) {
+    let rim = v.style(ui.Style {
+        bg: .Some(c(0x272A2F, 1.0)),
+        radius: 36.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card = v.style(ui.Style {
+        bg: .Some(c(0x171921, 1.0)),
+        radius: 35.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let label_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.5, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let value_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 10.5, line_height: 16.48, align: ui.TextAlign.Right },
+    })
+    v.stack("tc", ui.Box { w: .Fill, h: .Fixed(103.0) }) { mut v =>
+        v.col("tc.rim", ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+        v.col("tc.cardw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+            v.col("tc.card", ui.Box { w: .Fill, h: .Fill, style: card }) { _v => }
+        }
+        v.col("tc.lw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 14.76, top: 34.0, right: 14.76, bottom: 0.0, specified: true } }) { mut v =>
+            v.text_box("tc.label", "Meta de apnea por ronda:", .Fill, .Fixed(16.48), label_st)
+        }
+        v.col("tc.vw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 34.0, right: 14.76, bottom: 0.0, specified: true }, align: ui.Align.End }) { mut v =>
+            v.text_box("tc.value", "Libre", .Fixed(60.0), .Fixed(16.48), value_st)
+        }
+        v.col("tc.cw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 13.76, top: 56.3, right: 14.76, bottom: 0.0, specified: true } }) { mut v =>
+            target_chips(mut v)
+        }
+    }
+}
+
+// Fila <details> cerrada (ajustes avanzados / seguridad):
+// cristal propio (23,24,32) con borde (44,47,53), icono y
+// etiqueta semibold a la izquierda y chevron a la derecha.
+fn details_row(mut v: ui.View<Msg>, key: str, label: str, icon: (mut ui.canvas.Ctx) -> (), icon_size: f32, box_h: f32, dy: f32) {
+    // A diferencia de las tarjetas (ring exterior), el
+    // <details> pinta su borde DENTRO de la caja CSS
+    // (8.24..403.76): una sola caja con borde, sin rim.
+    let bg = v.style(ui.Style {
+        bg: .Some(c(0x171820, 1.0)),
+        radius: 22.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x2C2F35, 1.0)),
+    })
+    let label_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 10.5, align: ui.TextAlign.Left },
+    })
+    let icon_top = (box_h - icon_size) / 2.0 + dy
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed(box_h) }) { mut v =>
+        v.col("${key}.card", ui.Box { w: .Fill, h: .Fill, style: bg }) { _v => }
+        v.col("${key}.cw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 365.66, top: (box_h - 16.0) / 2.0 + dy, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.canvas_static("${key}.chev", ui.Size { w: 16.0, h: 16.0 }, paint_chevron)
+        }
+        v.col("${key}.lw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 13.76, top: icon_top, right: 13.76, bottom: 0.0, specified: true } }) { mut v =>
+            v.row("${key}.row", ui.Box { w: .Fill, h: .Fixed(icon_size), gap: 6.59, align: ui.Align.Center, justify: ui.Justify.Start }) { mut v =>
+                v.canvas_static("${key}.icon", ui.Size { w: icon_size, h: icon_size }, icon)
+                v.text("${key}.label", label, label_st)
+            }
+        }
+    }
+}
+
+// Línea del tiempo estimado: etiqueta en muted-foreground y
+// valor semibold en foreground, centrados como un bloque.
+fn estimated(mut v: ui.View<Msg>) {
+    let label_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.5, align: ui.TextAlign.Left },
+    })
+    let value_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 10.5, align: ui.TextAlign.Left },
+    })
+    v.row("est", ui.Box { w: .Fill, h: .Fixed(16.48), pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0, specified: true }, gap: 1.0, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+        v.text("est.label", "Tiempo estimado:", label_st)
+        v.text("est.value", "~9m 18s", value_st)
+    }
+}
+
+// Botón outline de la fila de acciones (h-8): relleno
+// bg-input/30 pre-mezclado (26,29,36) y borde #33343D.
+fn outline_btn(mut v: ui.View<Msg>, key: str, label: str) {
+    let bg = v.style(ui.Style {
+        bg: .Some(c(0x1A1D24, 1.0)),
+        radius: 6.0,
+        corners: ui.CornerShape.Squircle,
+        border_w: 1.0,
+        border: .Some(c(0x33343D, 1.0)),
+    })
+    let tx = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 10.5, align: ui.TextAlign.Center },
+    })
+    v.stack(key, ui.Box { w: .Fixed(194.5), h: .Fixed(26.4) }) { mut v =>
+        v.col("${key}.bg", ui.Box { w: .Fill, h: .Fill, style: bg }) { _v => }
+        v.col("${key}.cen", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.text("${key}.tx", label, tx)
+        }
+    }
+}
+
+fn actions_row(mut v: ui.View<Msg>) {
+    v.row("actions", ui.Box { w: .Fill, h: .Fixed(26.4), gap: 6.59, justify: ui.Justify.Start }) { mut v =>
+        outline_btn(mut v, "act0", "Resetear")
+        outline_btn(mut v, "act1", "Estadísticas")
+    }
+}
+
+// CTA «Comenzar» (primary-container). En el estado pendiente
+// va deshabilitado (opacity-50), bajo el pliegue en la
+// captura: su mezcla se declara en la ficha, no se mide.
+fn cta(mut v: ui.View<Msg>, disabled: bool) {
+    let fill: u32 = if disabled { 0x1A2B26 } else { 0x224434 }
+    let ink: u32 = if disabled { 0x6E8371 } else { 0xC4EEB2 }
+    let bg = v.style(ui.Style {
+        bg: .Some(c(fill, 1.0)),
+        radius: 10.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let tx = v.style(ui.Style {
+        color: .Some(c(ink, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 12.0, align: ui.TextAlign.Left },
+    })
+    v.stack("cta", ui.Box { w: .Fill, h: .Fixed(38.5) }) { mut v =>
+        v.col("cta.bg", ui.Box { w: .Fill, h: .Fill, style: bg }) { _v => }
+        v.row("cta.row", ui.Box { w: .Fill, h: .Fill, gap: 2.94, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.canvas_static("cta.play", ui.Size { w: 18.0, h: 18.0 }, paint_play)
+            v.text("cta.tx", "Comenzar", tx)
+        }
+    }
+}
+
+// Tarjeta de seguridad (solo en el estado pendiente): cristal
+// terciario (29,25,25), título en #FFB86A y el texto
+// `safetyText` en foreground/85 pre-mezclado (206,210,202).
+// Los cortes de línea son los del oráculo, verificados por
+// las extensiones de tinta medidas línea a línea y por las
+// avanzadas reales de Inter (la envoltura por líneas
+// separadas es el rodeo del suelo de centrado de U-02).
+fn safety_card(mut v: ui.View<Msg>) {
+    let rim = v.style(ui.Style {
+        bg: .Some(c(0x272A2F, 1.0)),
+        radius: 37.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let bg = v.style(ui.Style {
+        bg: .Some(c(0x1D1919, 1.0)),
+        radius: 36.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xFFB86A, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.6, align: ui.TextAlign.Left },
+    })
+    let body_st = v.style(ui.Style {
+        color: .Some(c(0xCED2CA, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.0, line_height: 18.75, align: ui.TextAlign.Left },
+    })
+    let btn_bg = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 5.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let btn_st = v.style(ui.Style {
+        color: .Some(c(0x123802, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 10.5, align: ui.TextAlign.Center },
+    })
+    v.stack("safe", ui.Box { w: .Fill, h: .Fixed(282.6) }) { mut v =>
+        v.col("safe.rim", ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+        v.col("safe.cardw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+            v.col("safe.card", ui.Box { w: .Fill, h: .Fill, style: bg }) { _v => }
+        }
+        v.col("safe.content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 14.76, top: 33.0, right: 14.76, bottom: 0.0, specified: true } }) { mut v =>
+            v.row("safe.trow", ui.Box { w: .Fill, h: .Fixed(20.0), gap: 6.59, align: ui.Align.Center, justify: ui.Justify.Start }) { mut v =>
+                v.canvas_static("safe.shield", ui.Size { w: 20.0, h: 20.0 }, paint_shield)
+                v.text("safe.title", "Seguridad", title_st)
+            }
+            gap(mut v, "safe.g1", 9.89)
+            v.text_box("safe.l1", "La respiración profunda con hiperventilación y las retenciones", .Fill, .Fixed(18.75), body_st)
+            v.text_box("safe.l2", "(apnea) producen efectos fisiológicos intensos y pueden provocar", .Fill, .Fixed(18.75), body_st)
+            v.text_box("safe.l3", "desmayos. Nunca practiques en el agua (piscina, bañera),", .Fill, .Fixed(18.75), body_st)
+            v.text_box("safe.l4", "conduciendo, de pie o manejando maquinaria: practica siempre", .Fill, .Fixed(18.75), body_st)
+            v.text_box("safe.l5", "tumbado o sentado en un lugar seguro. Detente y respira con", .Fill, .Fixed(18.75), body_st)
+            v.text_box("safe.l6", "normalidad si sientes mareo, hormigueo o malestar. Consulta a un", .Fill, .Fixed(18.75), body_st)
+            v.text_box("safe.l7", "médico antes de practicar si tienes problemas cardiovasculares,", .Fill, .Fixed(18.75), body_st)
+            v.text_box("safe.l8", "epilepsia o estás embarazada. Estas técnicas no son un tratamiento", .Fill, .Fixed(18.75), body_st)
+            v.text_box("safe.l9", "médico.", .Fill, .Fixed(18.75), body_st)
+            gap(mut v, "safe.g2", 12.89)
+            v.stack("safe.btn", ui.Box { w: .Fill, h: .Fixed(23.4) }) { mut v =>
+                v.col("safe.btn.bg", ui.Box { w: .Fill, h: .Fill, style: btn_bg }) { _v => }
+                v.col("safe.btn.cen", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                    v.text("safe.btn.tx", "Entendido", btn_st)
+                }
+            }
+        }
+    }
+}
+
+// La página completa tras el fondo: cabecera y la columna de
+// bloques con sus huecos medidos. En el estado pendiente se
+// inserta la tarjeta de seguridad tras la línea de estimado
+// y el resto (acciones, CTA deshabilitado y detalles de
+// seguridad) queda bajo el pliegue, como en el oráculo.
+fn page(s: State, mut v: ui.View<Msg>, pending: bool) {
+    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 7.24, top: 0.0, right: 7.24, bottom: 0.0, specified: true } }) { mut v =>
+        gap(mut v, "p.g0", 13.18)
+        header(s, mut v)
+        gap(mut v, "p.g1", 19.12)
+        session_card(mut v)
+        gap(mut v, "p.g2", 14.7)
+        v.col("p.spw", ui.Box { w: .Fill, pad: ui.Insets { left: 1.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            speed_chips(mut v)
+        }
+        gap(mut v, "p.g3", 15.1)
+        slider_card(mut v, "rd", "Rondas:", "3", paint_slider_rounds)
+        gap(mut v, "p.g4", 14.0)
+        slider_card(mut v, "br", "Respiraciones:", "30", paint_slider_breaths)
+        gap(mut v, "p.g5", 14.0)
+        target_card(mut v)
+        gap(mut v, "p.g6", 16.0)
+        v.col("p.advw", ui.Box { w: .Fill, pad: ui.Insets { left: 1.0, top: 0.0, right: 1.0, bottom: 0.0, specified: true } }) { mut v =>
+            details_row(mut v, "adv", "Ajustes avanzados", paint_settings, 16.0, 41.0, -0.5)
+        }
+        gap(mut v, "p.g7", 15.7)
+        estimated(mut v)
+        if pending {
+            gap(mut v, "p.g8", 15.8)
+            safety_card(mut v)
+        }
+        gap(mut v, "p.g9", if pending { 15.5 } else { 16.8 })
+        v.col("p.actw", ui.Box { w: .Fill, pad: ui.Insets { left: 1.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            actions_row(mut v)
+        }
+        gap(mut v, "p.g10", 17.4)
+        v.col("p.ctaw", ui.Box { w: .Fill, pad: ui.Insets { left: 1.0, top: 0.0, right: 1.0, bottom: 0.0, specified: true } }) { mut v =>
+            cta(mut v, pending)
+        }
+        gap(mut v, "p.g11", 16.9)
+        v.col("p.safedw", ui.Box { w: .Fill, pad: ui.Insets { left: 1.0, top: 0.0, right: 1.0, bottom: 0.0, specified: true } }) { mut v =>
+            details_row(mut v, "safed", "Seguridad", paint_shield_fg16, 16.0, 42.0, 0.0)
+        }
+    }
+}
+
+fn draw_accepted(s: State, mut v: ui.View<Msg>) {
+    let ambient = v.style(ui.Style { bg: .Some(c(0x11131A, 1.0)) })
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1a", ui.Size { w: W, h: H }, paint_wash1a)
+        v.canvas_static("wash1b", ui.Size { w: W, h: H }, paint_wash1b)
+        v.canvas_static("wash2a", ui.Size { w: W, h: H }, paint_wash2a)
+        v.canvas_static("wash2b", ui.Size { w: W, h: H }, paint_wash2b)
+        page(s, mut v, false)
+    }
+}
+
+fn draw_pending(s: State, mut v: ui.View<Msg>) {
+    let ambient = v.style(ui.Style { bg: .Some(c(0x11131A, 1.0)) })
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1a", ui.Size { w: W, h: H }, paint_wash1a)
+        v.canvas_static("wash1b", ui.Size { w: W, h: H }, paint_wash1b)
+        v.canvas_static("wash2a", ui.Size { w: W, h: H }, paint_wash2a)
+        v.canvas_static("wash2b", ui.Size { w: W, h: H }, paint_wash2b)
+        page(s, mut v, true)
+    }
+}
+
+// Máscara hexagonal del clip-path sobre el PNG 512 (la de
+// U-03): semiancho por tramos según la altura.
+fn in_hex(x: f32, y: f32) -> bool {
+    if y < 128.0 {
+        let t = y / 128.0
+        let lx = 256.0 * (1.0 - t)
+        let rx = 256.0 + 256.0 * t
+        return x >= lx && x <= rx
+    }
+    if y > 384.0 {
+        let t = (y - 384.0) / 128.0
+        let lx = 256.0 * t
+        let rx = 512.0 - 256.0 * t
+        return x >= lx && x <= rx
+    }
+    return true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            // Activo de la insignia: el PNG 512×512 extraído del
+            // SVG del oráculo, versionado junto al paquete (el
+            // mismo fichero que U-03/U-06, byte a byte). El CWD
+            // de captura es captures/blood.
+            let bytes: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/breathing_config/zen-icon.png")? } catch { std.sys.IoError { .. } => [] }
+            if bytes.len() == 0u64 {
+                return 10
+            }
+            let img = try { image.decode(bytes, image.Caps.default())? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => image.Image { w: 0u32, h: 0u32, pixels: [] } }
+            if img.w == 0u32 {
+                return 11
+            }
+            let w = img.w.to_u64()
+            let bpp = img.pixels.len() / (w * img.h.to_u64())
+            if bpp != 3u64 && bpp != 4u64 {
+                return 12
+            }
+            // RGBA 23×23: máscara hexagonal a 512 y reducción
+            // por ÁREA ponderada por alfa directamente al
+            // tamaño de pantalla (512 -> 23), la ruta de U-03.
+            let out_dim = 23u64
+            let cell = 512.0f32 / 23.0f32
+            let rgba: Vec<u8> = []
+            for ty in 0..out_dim {
+                for tx in 0..out_dim {
+                    let x0 = tx.to_f32() * cell
+                    let x1 = x0 + cell
+                    let y0 = ty.to_f32() * cell
+                    let y1 = y0 + cell
+                    let px0 = x0.floor().to_u64()
+                    let py0 = y0.floor().to_u64()
+                    let sa = 0.0f32
+                    let sr = 0.0f32
+                    let sg = 0.0f32
+                    let sb = 0.0f32
+                    for py in py0..(py0 + 20u64) {
+                        let fy = py.to_f32()
+                        let oy = (if y1 < fy + 1.0 { y1 } else { fy + 1.0 }) - (if y0 > fy { y0 } else { fy })
+                        if oy > 0.0 && py < 512u64 {
+                            for px in px0..(px0 + 20u64) {
+                                let fx = px.to_f32()
+                                let ox = (if x1 < fx + 1.0 { x1 } else { fx + 1.0 }) - (if x0 > fx { x0 } else { fx })
+                                if ox > 0.0 && px < 512u64 && in_hex(fx + 0.5, fy + 0.5) {
+                                    let idx = (py * w + px) * bpp
+                                    let a = if bpp == 4u64 { img.pixels[idx + 3].to_f32() / 255.0 } else { 1.0 }
+                                    let wgt = ox * oy * a
+                                    sa = sa + wgt
+                                    sr = sr + img.pixels[idx].to_f32() * wgt
+                                    sg = sg + img.pixels[idx + 1].to_f32() * wgt
+                                    sb = sb + img.pixels[idx + 2].to_f32() * wgt
+                                }
+                            }
+                        }
+                    }
+                    if sa > 0.0 {
+                        rgba.push((sr / sa).round().to_u8())
+                        rgba.push((sg / sa).round().to_u8())
+                        rgba.push((sb / sa).round().to_u8())
+                        rgba.push((sa / (cell * cell) * 255.0).round().to_u8())
+                    } else {
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                    }
+                }
+            }
+            // El lienzo de la puerta es 412×915 px a escala 1:
+            // el modo Headless arranca a escala 2 por defecto y
+            // hay que pedir BackingScale.Scale1x al abrir.
+            let sh = ui.Window.open(W, H, "breathing_config", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+            if !sh.is_open() {
+                return 2
+            }
+            // Las mismas tipografías empaquetadas del oráculo,
+            // resueltas por fontconfig desde ~/.fonts/zen.
+            let _ = sh.font(FACE_INTER, "Inter", 4u8)
+            let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+            let _ = sh.font(FACE_INTER_BOLD, "Inter", 7u8)
+            let _ = sh.font(FACE_SYNE_BOLD, "Syne", 7u8)
+            let id = sh.upload_image(rgba, out_dim, out_dim)
+            let s = State { img: id }
+            let w1 = ui.Scene.open<Msg>(64u64, W, H)
+            w1.prefer(.Instant)
+            let kind1 = w1.step_host_with(s, mut sh, draw_accepted)
+            let _ = sh.present_offscreen(mut w1, kind1, true)
+            if !sh.screenshot("pantallas-respiración-configuración--aviso-aceptado.png") {
+                return 3
+            }
+            let w2 = ui.Scene.open<Msg>(64u64, W, H)
+            w2.prefer(.Instant)
+            let kind2 = w2.step_host_with(s, mut sh, draw_pending)
+            let _ = sh.present_offscreen(mut w2, kind2, true)
+            if sh.screenshot("pantallas-respiración-configuración--aviso-pendiente.png") {
+                0
+            } else {
+                4
+            }
+        }
+    }
+}

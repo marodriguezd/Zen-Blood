@@ -1,0 +1,889 @@
+/// Pieza U-17 de la fase UI de Zen-Blood: Frío · Ducha
+/// (HydroShowerScreen) — réplica en Blood 0.0.26 de las
+/// stories «frío-ducha--fase-caliente» y
+/// «frío-ducha--fase-fria» del oráculo (Zen-refresh @
+/// 57bf2eb3) y sus capturas headless.
+///
+/// Lienzo canónico: 412×915 pt, tema oscuro, español; en
+/// ese lienzo 1rem = 13.184px (hub.css del oráculo).
+///
+/// Datos (HydroShowerScreen.stories.tsx y el código de
+/// la pantalla @ 57bf2eb3, verificados): la story render
+/// crea la sesión con makeHydroSession({ phase,
+/// currentRound: 1, timeLeft: 95 (caliente) / 42 (fría),
+/// isPlaying: true }) dentro de HydroFrame, con
+/// DEFAULT_HYDRO_CONFIG (L-10): hotDuration 120,
+/// coldDuration 60, rounds 1. Progreso del anillo:
+/// caliente (120−95)/120 = 20.83 %; fría (60−42)/60 =
+/// 30 %. El ritmo 4s/6s (zen_cold_pacing) arranca
+/// inactivo en el iframe → chip «Ritmo 4s/6s: OFF» y, en
+/// fría, la instrucción es hydroColdPhase (sin pacing).
+/// Escala del anillo: isPlaying → 1.05 en ambas fases.
+///
+/// El anillo (SVG 200×200 en una caja de 320×320,
+/// escalada 1.05): centro medido (206, 368.06), radio
+/// de la pista 84 u → 141.12 px de pantalla, trazo 11 u
+/// → 18.48 px. Detrás, el resplandor radial del color
+/// de fase (alfa 0.349 en el centro → 0 a 154.43 px,
+/// perfil CSS verificado por sonda contra la captura).
+/// El arco va en el color de fase pleno (#EB6B5E
+/// caliente / #6CAEF2 fría, tokens del pin) con
+/// drop-shadow de 5px del mismo color: su cola medida
+/// decae ≈0.45·e^(−0.19·t) fuera de la silueta (perfil
+/// por tramos en shadow_alpha). La pista es
+/// foreground/10 sobre ambiental+resplandor.
+///
+/// El contenido central va DENTRO del div escalado
+/// (×1.05): icono de fase 40→42 px, contador Syne
+/// text-7xl (59.33→62.3 px), instrucción text-2xl en el
+/// color de fase e etiqueta de agua de 11 px con
+/// tracking 0.35em (inoperante en la pila, suelo nº 8:
+/// la tinta sale más estrecha, centrada en el mismo
+/// centro medido).
+///
+/// Hogar (convención de U-01): paquete Blood
+/// independiente en `ui/shower/`; el binario se ejecuta
+/// con CWD = `captures/blood/` y escribe los PNG
+/// nombrados por los id de sus stories. La lógica de
+/// `src/` no se toca. Sin activos: la pantalla es
+/// lienzo y texto puros.
+namespace shower
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {
+    cold: bool,
+}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_INTER_SEMI: u8 = 18u8
+const FACE_INTER_BOLD: u8 = 19u8
+const FACE_SYNE_BOLD: u8 = 20u8
+
+// Geometría del anillo (medida sobre las capturas).
+const CX: f32 = 206.0
+const CY: f32 = 368.06
+const RING_R: f32 = 141.12
+const RING_W: f32 = 18.48
+// Resplandor radial: alfa central y radio de extinción.
+const GLOW_A: f32 = 0.349
+const GLOW_R: f32 = 154.43
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+fn phase_rgb(cold: bool) -> (f32, f32, f32) {
+    if cold {
+        (108.0, 174.0, 242.0)
+    } else {
+        (235.0, 107.0, 94.0)
+    }
+}
+
+fn quad(mut ctx: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
+    let a = ui.canvas.Pt { x: x0, y: y0 }
+    let b = ui.canvas.Pt { x: x1, y: y0 }
+    let cc = ui.canvas.Pt { x: x1, y: y1 }
+    let d = ui.canvas.Pt { x: x0, y: y1 }
+    ctx.tri(a, b, cc, ink, ink, ink, 0u32)
+    ctx.tri(a, cc, d, ink, ink, ink, 0u32)
+}
+
+// --- Fondo ambiental (receta de U-05/U-06/U-07) ----------------
+// --zen-bg-ambient: base #11131A y dos lavados radiales; cada
+// lavado va en DOS canvas (fan 24 segmentos + bandas = 168
+// triángulos > el límite de 128 por llamada).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = 17.0 * (1.0 - a) + wr * a
+    let g = 19.0 * (1.0 - a) + wg * a
+    let b = 26.0 * (1.0 - a) + wb * a
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+fn wash_band(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, band: u64, cs: Vec<f32>, sn: Vec<f32>, ts: Vec<f32>) {
+    let t_in = ts[band]
+    let t_out = ts[band + 1]
+    let ink_in = wash_color(t_in, wr, wg, wb, a0)
+    let ink_out = wash_color(t_out, wr, wg, wb, a0)
+    for j in 0..24 {
+        let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+        ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+    }
+}
+
+fn wash_part(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, part: u8) {
+    let cs: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let sn: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    if part == 0u8 {
+        let center = ui.canvas.Pt { x: cx, y: cy }
+        let ink0 = wash_color(0.0, wr, wg, wb, a0)
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        for j in 0..24 {
+            let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+            let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+            ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+        }
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 1u64, cs, sn, ts)
+    } else {
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 2u64, cs, sn, ts)
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 3u64, cs, sn, ts)
+    }
+}
+
+// Lavado 1: radial 120%×90% en (85%, -10%), (165,212,139) al 6 %.
+// Lavado 2: radial 110%×85% en (-10%, 105%), (133,215,174) al 5 %.
+fn paint_wash1a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 0u8)
+}
+
+fn paint_wash1b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 1u8)
+}
+
+fn paint_wash2a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 0u8)
+}
+
+fn paint_wash2b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 1u8)
+}
+
+// El campo ambiental analítico (la misma matemática que los
+// lavados pintados): sirve para premezclar colores sobre el
+// fondo real en cada punto (receta de U-12).
+fn ambient_at(x: f32, y: f32) -> (f32, f32, f32) {
+    let r = 17.0f32
+    let g = 19.0f32
+    let b = 26.0f32
+    let dx1 = (x - 350.2) / 494.4
+    let dy1 = (y + 91.5) / 823.5
+    let f1 = (dx1 * dx1 + dy1 * dy1).sqrt()
+    if f1 < 0.55 {
+        let a = 0.06 * (1.0 - f1 / 0.55)
+        r = r + (165.0 - r) * a
+        g = g + (212.0 - g) * a
+        b = b + (139.0 - b) * a
+    }
+    let dx2 = (x + 41.2) / 453.2
+    let dy2 = (y - 960.8) / 777.8
+    let f2 = (dx2 * dx2 + dy2 * dy2).sqrt()
+    if f2 < 0.55 {
+        let a = 0.05 * (1.0 - f2 / 0.55)
+        r = r + (133.0 - r) * a
+        g = g + (215.0 - g) * a
+        b = b + (174.0 - b) * a
+    }
+    return (r, g, b)
+}
+
+// --- Resplandor radial de la fase -----------------------------
+// radial-gradient(circle, fase@0.349 0%, transparente 65%) de
+// la caja de 320 escalada 1.05: alfa(d) = 0.349·(1 − d/154.43)
+// sobre el ambiental, compuesto en sRGB (verificado por sonda:
+// el ajuste reproduce las muestras del oráculo a ±1 nivel).
+fn glow_col(x: f32, y: f32, cold: bool) -> (f32, f32, f32) {
+    let (r0, g0, b0) = ambient_at(x, y)
+    let dx = x - CX
+    let dy = y - CY
+    let d = (dx * dx + dy * dy).sqrt()
+    if d >= GLOW_R {
+        return (r0, g0, b0)
+    }
+    let a = GLOW_A * (1.0 - d / GLOW_R)
+    let (pr, pg, pb) = phase_rgb(cold)
+    (r0 + a * (pr - r0), g0 + a * (pg - g0), b0 + a * (pb - b0))
+}
+
+fn glow_col_c(x: f32, y: f32, cold: bool) -> ui.Color {
+    let (r, g, b) = glow_col(x, y, cold)
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+// Abanico central (0..22) y bandas anulares de 22 px, 36
+// segmentos: el color de cada vértice es el compuesto exacto
+// en su punto; la interpolación por vértice de la pila es en
+// espacio lineal (suelo nº 13), mitigada por la banda fina.
+fn glow_fan(mut ctx: ui.canvas.Ctx, cold: bool) {
+    let cc = ui.canvas.Pt { x: CX, y: CY }
+    let ink0 = glow_col_c(CX, CY, cold)
+    for j in 0..36 {
+        let t0 = 6.2831853 * j.to_f32() / 36.0
+        let t1 = 6.2831853 * (j + 1).to_f32() / 36.0
+        let p0 = ui.canvas.Pt { x: CX + 22.0 * t0.cos(), y: CY + 22.0 * t0.sin() }
+        let p1 = ui.canvas.Pt { x: CX + 22.0 * t1.cos(), y: CY + 22.0 * t1.sin() }
+        ctx.tri(cc, p0, p1, ink0, glow_col_c(p0.x, p0.y, cold), glow_col_c(p1.x, p1.y, cold), 0u32)
+    }
+}
+
+fn glow_band(mut ctx: ui.canvas.Ctx, r_in: f32, r_out: f32, cold: bool) {
+    for j in 0..36 {
+        let t0 = 6.2831853 * j.to_f32() / 36.0
+        let t1 = 6.2831853 * (j + 1).to_f32() / 36.0
+        let c0 = t0.cos()
+        let s0 = t0.sin()
+        let c1 = t1.cos()
+        let s1 = t1.sin()
+        let p00 = ui.canvas.Pt { x: CX + r_in * c0, y: CY + r_in * s0 }
+        let p01 = ui.canvas.Pt { x: CX + r_in * c1, y: CY + r_in * s1 }
+        let p10 = ui.canvas.Pt { x: CX + r_out * c0, y: CY + r_out * s0 }
+        let p11 = ui.canvas.Pt { x: CX + r_out * c1, y: CY + r_out * s1 }
+        let i00 = glow_col_c(p00.x, p00.y, cold)
+        let i01 = glow_col_c(p01.x, p01.y, cold)
+        let i10 = glow_col_c(p10.x, p10.y, cold)
+        let i11 = glow_col_c(p11.x, p11.y, cold)
+        ctx.tri(p00, p10, p11, i00, i10, i11, 0u32)
+        ctx.tri(p00, p11, p01, i00, i11, i01, 0u32)
+    }
+}
+
+fn paint_glow_h0(mut ctx: ui.canvas.Ctx) { glow_fan(mut ctx, false) }
+fn paint_glow_h1(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 22.0, 44.0, false) }
+fn paint_glow_h2(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 44.0, 66.0, false) }
+fn paint_glow_h3(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 66.0, 88.0, false) }
+fn paint_glow_h4(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 88.0, 110.0, false) }
+fn paint_glow_h5(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 110.0, 132.0, false) }
+fn paint_glow_h6(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 132.0, 154.43, false) }
+fn paint_glow_c0(mut ctx: ui.canvas.Ctx) { glow_fan(mut ctx, true) }
+fn paint_glow_c1(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 22.0, 44.0, true) }
+fn paint_glow_c2(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 44.0, 66.0, true) }
+fn paint_glow_c3(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 66.0, 88.0, true) }
+fn paint_glow_c4(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 88.0, 110.0, true) }
+fn paint_glow_c5(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 110.0, 132.0, true) }
+fn paint_glow_c6(mut ctx: ui.canvas.Ctx) { glow_band(mut ctx, 132.0, 154.43, true) }
+
+// --- Pista del anillo ------------------------------------------
+// stroke-foreground/10 sobre ambiental+resplandor: a la
+// distancia del anillo el resplandor es constante (a=0.0300),
+// así que el color solo varía con el ambiental (sonda:
+// (44,43,48) caliente / (40,45,52) fría, uniforme a ±1).
+fn track_col_at(x: f32, y: f32, cold: bool) -> ui.Color {
+    let (r, g, b) = glow_col(x, y, cold)
+    let rr = r + 0.10 * (237.0 - r)
+    let gg = g + 0.10 * (242.0 - g)
+    let bb = b + 0.10 * (233.0 - b)
+    ui.Color.from_rgb(pack(rr, gg, bb), 1.0)
+}
+
+fn track_ring(mut ctx: ui.canvas.Ctx, cold: bool) {
+    for j in 0..72 {
+        let t0 = 6.2831853 * j.to_f32() / 72.0
+        let t1 = 6.2831853 * (j + 1).to_f32() / 72.0
+        let tm = (t0 + t1) / 2.0
+        let mx = CX + RING_R * tm.cos()
+        let my = CY + RING_R * tm.sin()
+        let st = ui.canvas.StrokeStyle { width: RING_W, ink: track_col_at(mx, my, cold), caps: 1u32 }
+        ctx.line(ui.canvas.Pt { x: CX + RING_R * t0.cos(), y: CY + RING_R * t0.sin() }, ui.canvas.Pt { x: CX + RING_R * t1.cos(), y: CY + RING_R * t1.sin() }, st)
+    }
+}
+
+fn paint_track_h(mut ctx: ui.canvas.Ctx) { track_ring(mut ctx, false) }
+fn paint_track_c(mut ctx: ui.canvas.Ctx) { track_ring(mut ctx, true) }
+
+// --- Sombra del arco (drop-shadow 0 0 5px del color de fase) --
+// Perfil medido sobre la captura: el alfa justo fuera de la
+// silueta es ≈0.45 y decae con cola pesada (≈ e^(−0.19·t),
+// t = distancia a la silueta en px). Sin exp() en la casa:
+// perfil por tramos ajustado a las muestras.
+fn shadow_alpha(t: f32) -> f32 {
+    if t <= 0.0 {
+        0.45
+    } else if t < 2.3 {
+        0.45 + (0.33 - 0.45) * (t / 2.3)
+    } else if t < 4.8 {
+        0.33 + (0.235 - 0.33) * ((t - 2.3) / 2.5)
+    } else if t < 7.3 {
+        0.235 + (0.16 - 0.235) * ((t - 4.8) / 2.5)
+    } else if t < 9.8 {
+        0.16 + (0.105 - 0.16) * ((t - 7.3) / 2.5)
+    } else if t < 12.3 {
+        0.105 + (0.065 - 0.105) * ((t - 9.8) / 2.5)
+    } else if t < 14.8 {
+        0.065 + (0.04 - 0.065) * ((t - 12.3) / 2.5)
+    } else if t < 17.3 {
+        0.04 + (0.022 - 0.04) * ((t - 14.8) / 2.5)
+    } else if t < 20.3 {
+        0.022 + (0.008 - 0.022) * ((t - 17.3) / 3.0)
+    } else {
+        0.0
+    }
+}
+
+// Extremos del arco: arranque en la vertical (−90°) y fin
+// según el progreso (caliente 20.83 % → −15°; fría 30 % → 18°).
+fn arc_a1(cold: bool) -> f32 {
+    if cold { 0.3141593 } else { -0.2617994 }
+}
+
+fn shadow_col(x: f32, y: f32, cold: bool) -> ui.Color {
+    let dx = x - CX
+    let dy = y - CY
+    let r = (dx * dx + dy * dy).sqrt()
+    let a0 = -1.5707963f32
+    let a1 = arc_a1(cold)
+    // ¿Dentro del vano angular del arco? (producto cruz con
+    // las direcciones extremas; el vano es < 180° en ambos
+    // estados.)
+    let d0x = a0.cos()
+    let d0y = a0.sin()
+    let d1x = a1.cos()
+    let d1y = a1.sin()
+    let cr0 = d0x * dy - d0y * dx
+    let cr1 = dx * d1y - dy * d1x
+    let t = if cr0 >= 0.0 && cr1 >= 0.0 {
+        let dr = r - RING_R
+        if dr < 0.0 { 0.0 - dr } else { dr } - RING_W / 2.0
+    } else {
+        let c0x = CX + RING_R * d0x
+        let c0y = CY + RING_R * d0y
+        let c1x = CX + RING_R * d1x
+        let c1y = CY + RING_R * d1y
+        let e0x = x - c0x
+        let e0y = y - c0y
+        let e1x = x - c1x
+        let e1y = y - c1y
+        let dc0 = (e0x * e0x + e0y * e0y).sqrt()
+        let dc1 = (e1x * e1x + e1y * e1y).sqrt()
+        (if dc0 < dc1 { dc0 } else { dc1 }) - RING_W / 2.0
+    }
+    let a = shadow_alpha(t)
+    // Fondo bajo la sombra: la pista si el punto cae en su
+    // banda; si no, ambiental+resplandor.
+    let dr2 = r - RING_R
+    let adr = if dr2 < 0.0 { 0.0 - dr2 } else { dr2 }
+    let (br, bg, bb) = if adr <= RING_W / 2.0 {
+        let (gr, gg, gb) = glow_col(x, y, cold)
+        (gr + 0.10 * (237.0 - gr), gg + 0.10 * (242.0 - gg), gb + 0.10 * (233.0 - gb))
+    } else {
+        glow_col(x, y, cold)
+    }
+    let (pr, pg, pb) = phase_rgb(cold)
+    ui.Color.from_rgb(pack(br + a * (pr - br), bg + a * (pg - bg), bb + a * (pb - bb)), 1.0)
+}
+
+// Bandas radiales de la sombra a ambos lados de la pista,
+// entre los desplazamientos OFFS[band] y OFFS[band+1] desde
+// la línea central; el vano angular se extiende 12° más
+// allá de cada tapa. Paso angular 4.5°.
+fn shadow_band(mut ctx: ui.canvas.Ctx, band: u64, cold: bool) {
+    let offs: Vec<f32> = [9.24, 12.5, 16.0, 20.0, 24.5, 29.5]
+    let o0 = offs[band]
+    let o1 = offs[band + 1]
+    let a0 = -1.5707963f32 - 0.2094395
+    let a1 = arc_a1(cold) + 0.2094395
+    let steps = ((a1 - a0) / 0.0785398).ceil().to_u64()
+    for side in 0..2 {
+        let (ri, ro) = if side == 0u8 {
+            (RING_R + o0, RING_R + o1)
+        } else {
+            (RING_R - o1, RING_R - o0)
+        }
+        for j in 0..steps {
+            let t0 = a0 + (a1 - a0) * j.to_f32() / steps.to_f32()
+            let t1 = a0 + (a1 - a0) * (j + 1).to_f32() / steps.to_f32()
+            let p00 = ui.canvas.Pt { x: CX + ri * t0.cos(), y: CY + ri * t0.sin() }
+            let p01 = ui.canvas.Pt { x: CX + ri * t1.cos(), y: CY + ri * t1.sin() }
+            let p10 = ui.canvas.Pt { x: CX + ro * t0.cos(), y: CY + ro * t0.sin() }
+            let p11 = ui.canvas.Pt { x: CX + ro * t1.cos(), y: CY + ro * t1.sin() }
+            let i00 = shadow_col(p00.x, p00.y, cold)
+            let i01 = shadow_col(p01.x, p01.y, cold)
+            let i10 = shadow_col(p10.x, p10.y, cold)
+            let i11 = shadow_col(p11.x, p11.y, cold)
+            ctx.tri(p00, p10, p11, i00, i10, i11, 0u32)
+            ctx.tri(p00, p11, p01, i00, i11, i01, 0u32)
+        }
+    }
+}
+
+fn paint_sh_h0(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 0u64, false) }
+fn paint_sh_h1(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 1u64, false) }
+fn paint_sh_h2(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 2u64, false) }
+fn paint_sh_h3(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 3u64, false) }
+fn paint_sh_h4(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 4u64, false) }
+fn paint_sh_c0(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 0u64, true) }
+fn paint_sh_c1(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 1u64, true) }
+fn paint_sh_c2(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 2u64, true) }
+fn paint_sh_c3(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 3u64, true) }
+fn paint_sh_c4(mut ctx: ui.canvas.Ctx) { shadow_band(mut ctx, 4u64, true) }
+
+// --- Arco de progreso -------------------------------------------
+// Trazo del color de fase pleno sobre la pista, del arranque
+// (arriba) al progreso; segmentos de 2° con tapas redondas
+// (la primera y la última dan las tapas del arco).
+fn arc_ring(mut ctx: ui.canvas.Ctx, cold: bool) {
+    let (pr, pg, pb) = phase_rgb(cold)
+    let ink = ui.Color.from_rgb(pack(pr, pg, pb), 1.0)
+    let a0 = -1.5707963f32
+    let a1 = arc_a1(cold)
+    let steps = ((a1 - a0) / 0.0349066).ceil().to_u64()
+    let st = ui.canvas.StrokeStyle { width: RING_W, ink: ink, caps: 1u32 }
+    for j in 0..steps {
+        let t0 = a0 + (a1 - a0) * j.to_f32() / steps.to_f32()
+        let t1 = a0 + (a1 - a0) * (j + 1).to_f32() / steps.to_f32()
+        ctx.line(ui.canvas.Pt { x: CX + RING_R * t0.cos(), y: CY + RING_R * t0.sin() }, ui.canvas.Pt { x: CX + RING_R * t1.cos(), y: CY + RING_R * t1.sin() }, st)
+    }
+}
+
+fn paint_arc_h(mut ctx: ui.canvas.Ctx) { arc_ring(mut ctx, false) }
+fn paint_arc_c(mut ctx: ui.canvas.Ctx) { arc_ring(mut ctx, true) }
+
+// --- Iconos Lucide (trazos de lienzo, con AA) -------------------
+// Polilíneas muestreadas de los paths oficiales (viewBox 24).
+
+// Flame: contorno cerrado de 64 puntos muestreados del
+// path de la lucide instalada (v1.96: contorno simple
+// con muesca de arco r2.5 a la izquierda del centro).
+fn flame_xs() -> Vec<f32> {
+    [12.00, 12.28, 12.62, 13.03, 13.50, 14.03, 14.62, 15.28, 16.00, 16.70, 17.31, 17.83, 18.25, 18.58, 18.81, 18.95, 19.00, 18.66, 17.66, 16.11, 14.16, 12.00, 9.84, 7.89, 6.34, 5.34, 5.00, 5.01, 5.04, 5.09, 5.16, 5.26, 5.37, 5.50, 5.65, 5.82, 6.00, 6.12, 6.48, 7.03, 7.73, 8.50, 9.27, 9.97, 10.52, 10.88, 11.00, 10.94, 10.77, 10.53, 10.25, 9.97, 9.73, 9.56, 9.50, 9.54, 9.66, 9.85, 10.12, 10.48, 10.91, 11.41, 12.00, 12.00]
+}
+
+fn flame_ys() -> Vec<f32> {
+    [3.00, 3.98, 4.91, 5.79, 6.62, 7.41, 8.16, 8.85, 9.50, 10.13, 10.78, 11.45, 12.12, 12.82, 13.53, 14.26, 15.00, 17.16, 19.11, 20.66, 21.66, 22.00, 21.66, 20.66, 19.11, 17.16, 15.00, 14.68, 14.36, 14.04, 13.73, 13.42, 13.12, 12.82, 12.54, 12.26, 12.00, 12.77, 13.47, 14.02, 14.38, 14.50, 14.38, 14.02, 13.47, 12.77, 12.00, 11.29, 10.66, 10.07, 9.50, 8.93, 8.34, 7.71, 7.00, 6.50, 6.00, 5.50, 5.00, 4.50, 4.00, 3.50, 3.00, 3.00]
+}
+
+fn paint_flame(mut ctx: ui.canvas.Ctx, f: f32, ink: ui.Color, width: f32) {
+    let xs = flame_xs()
+    let ys = flame_ys()
+    let st = ui.canvas.StrokeStyle { width: width, ink: ink, caps: 1u32 }
+    for j in 0..63 {
+        ctx.line(ui.canvas.Pt { x: xs[j] * f, y: ys[j] * f }, ui.canvas.Pt { x: xs[j + 1] * f, y: ys[j + 1] * f }, st)
+    }
+}
+
+fn paint_flame20_h(mut ctx: ui.canvas.Ctx) { paint_flame(mut ctx, 20.0 / 24.0, c(0xEB6B5E, 1.0), 1.45) }
+fn paint_flame42_h(mut ctx: ui.canvas.Ctx) { paint_flame(mut ctx, 42.0 / 24.0, c(0xEB6B5E, 1.0), 3.0) }
+fn paint_snow20_c(mut ctx: ui.canvas.Ctx) { paint_snow(mut ctx, 20.0 / 24.0, c(0x6CAEF2, 1.0), 1.45) }
+fn paint_snow42_c(mut ctx: ui.canvas.Ctx) { paint_snow(mut ctx, 42.0 / 24.0, c(0x6CAEF2, 1.0), 3.0) }
+
+// Snowflake: 12 subpaths de 2 segmentos de la lucide
+// instalada (v1.96: sin ejes largos; brazos en diagonal
+// con puntas en V en los seis extremos).
+fn paint_snow(mut ctx: ui.canvas.Ctx, f: f32, ink: ui.Color, width: f32) {
+    let st = ui.canvas.StrokeStyle { width: width, ink: ink, caps: 1u32 }
+    let segs: Vec<(f32, f32, f32, f32)> = [
+        (10.0, 20.0, 8.75, 17.5),
+        (8.75, 17.5, 6.0, 18.0),
+        (10.0, 4.0, 8.75, 6.5),
+        (8.75, 6.5, 6.0, 6.0),
+        (14.0, 20.0, 15.25, 17.5),
+        (15.25, 17.5, 18.0, 18.0),
+        (14.0, 4.0, 15.25, 6.5),
+        (15.25, 6.5, 18.0, 6.0),
+        (17.0, 21.0, 14.0, 15.0),
+        (14.0, 15.0, 10.0, 15.0),
+        (17.0, 3.0, 14.0, 9.0),
+        (14.0, 9.0, 15.5, 12.0),
+        (2.0, 12.0, 8.5, 12.0),
+        (8.5, 12.0, 10.0, 9.0),
+        (20.0, 10.0, 18.5, 12.0),
+        (18.5, 12.0, 20.0, 14.0),
+        (22.0, 12.0, 15.5, 12.0),
+        (15.5, 12.0, 14.0, 15.0),
+        (4.0, 10.0, 5.5, 12.0),
+        (5.5, 12.0, 4.0, 14.0),
+        (7.0, 21.0, 10.0, 15.0),
+        (10.0, 15.0, 8.5, 12.0),
+        (7.0, 3.0, 10.0, 9.0),
+        (10.0, 9.0, 14.0, 9.0),
+    ]
+    for (x0, y0, x1, y1) in segs {
+        ctx.line(ui.canvas.Pt { x: x0 * f, y: y0 * f }, ui.canvas.Pt { x: x1 * f, y: y1 * f }, st)
+    }
+}
+
+// X de la cabecera, 20 px (viewBox 24 ×20/24, trazo 1.67),
+// color foreground. (Receta de U-16.)
+fn paint_x(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.67, ink: c(0xEDF2E9, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 15.0, y: 5.0 }, ui.canvas.Pt { x: 5.0, y: 15.0 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.0, y: 5.0 }, ui.canvas.Pt { x: 15.0, y: 15.0 }, st)
+}
+
+// RotateCcw del botón de reinicio, 22 px (×22/24, trazo
+// 1.83), color foreground: el arco de 270° como polilínea
+// de 18 segmentos (receta de U-13/U-14), el cierre y la
+// punta. (Receta de U-16.)
+fn paint_rotate(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.6, ink: c(0xEDF2E9, 1.0), caps: 1u32 }
+    let xs: Vec<f32> = [2.75, 3.03, 3.86, 5.17, 6.87, 8.86, 11.00, 13.14, 15.12, 16.83, 18.14, 18.97, 19.25, 18.97, 18.14, 16.83, 15.13, 13.14, 11.00, 7.88, 4.82, 2.75]
+    let ys: Vec<f32> = [11.00, 13.14, 15.12, 16.83, 18.14, 18.97, 19.25, 18.97, 18.14, 16.83, 15.12, 13.14, 11.00, 8.86, 6.87, 5.17, 3.86, 3.03, 2.75, 3.57, 5.26, 7.33]
+    for j in 0..21 {
+        ctx.line(ui.canvas.Pt { x: xs[j], y: ys[j] }, ui.canvas.Pt { x: xs[j + 1], y: ys[j + 1] }, st)
+    }
+    ctx.line(ui.canvas.Pt { x: 2.75, y: 2.75 }, ui.canvas.Pt { x: 2.75, y: 7.33 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.75, y: 7.33 }, ui.canvas.Pt { x: 7.33, y: 7.33 }, st)
+}
+
+// SkipForward del botón de salto, 22 px (×22/24, trazo
+// 1.83), color foreground: el play redondeado de la
+// lucide instalada (v1.96: arco r2 a la izquierda, punta
+// redondeada a la derecha) y la barra x=21.
+fn paint_skip(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.6, ink: c(0xEDF2E9, 1.0), caps: 1u32 }
+    let f = 22.0 / 24.0
+    let xs: Vec<f32> = [6.03, 5.65, 5.24, 4.81, 4.40, 4.01, 3.67, 3.39, 3.18, 3.04, 3.00, 3.00, 3.04, 3.18, 3.39, 3.67, 4.01, 4.40, 4.81, 5.24, 5.65, 6.03, 16.03, 16.36, 16.63, 16.83, 16.96, 17.00, 16.96, 16.83, 16.63, 16.36, 16.03, 6.03]
+    let ys: Vec<f32> = [4.29, 4.11, 4.01, 4.01, 4.09, 4.26, 4.50, 4.82, 5.18, 5.58, 6.00, 18.00, 18.42, 18.82, 19.18, 19.50, 19.74, 19.91, 19.99, 19.99, 19.89, 19.72, 13.72, 13.47, 13.16, 12.80, 12.41, 12.00, 11.59, 11.20, 10.84, 10.53, 10.28, 4.29]
+    for j in 0..32 {
+        ctx.line(ui.canvas.Pt { x: xs[j] * f, y: ys[j] * f }, ui.canvas.Pt { x: xs[j + 1] * f, y: ys[j + 1] * f }, st)
+    }
+    ctx.line(ui.canvas.Pt { x: 21.0 * f, y: 4.0 * f }, ui.canvas.Pt { x: 21.0 * f, y: 20.0 * f }, st)
+}
+
+// RefreshCw del chip de ronda, 15 px (×15/24, trazo 1.25),
+// color primary: dos arcos de r=9 con sus puntas de
+// flecha (polilíneas muestreadas de los paths de Lucide).
+fn paint_refresh(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.1, ink: c(0xA5D48B, 1.0), caps: 1u32 }
+    let f = 15.0 / 24.0
+    let a1x: Vec<f32> = [3.0, 3.17, 3.69, 4.52, 5.64, 7.0, 8.56, 10.24, 12.0, 13.76, 15.44, 17.0, 18.36]
+    let a1y: Vec<f32> = [12.0, 10.24, 8.56, 7.0, 5.64, 4.52, 3.69, 3.17, 3.0, 3.17, 3.69, 4.52, 5.64]
+    for j in 0..12 {
+        ctx.line(ui.canvas.Pt { x: a1x[j] * f, y: a1y[j] * f }, ui.canvas.Pt { x: a1x[j + 1] * f, y: a1y[j + 1] * f }, st)
+    }
+    ctx.line(ui.canvas.Pt { x: 18.36 * f, y: 5.64 * f }, ui.canvas.Pt { x: 21.0 * f, y: 8.0 * f }, st)
+    ctx.line(ui.canvas.Pt { x: 21.0 * f, y: 3.0 * f }, ui.canvas.Pt { x: 21.0 * f, y: 8.0 * f }, st)
+    ctx.line(ui.canvas.Pt { x: 21.0 * f, y: 8.0 * f }, ui.canvas.Pt { x: 16.0 * f, y: 8.0 * f }, st)
+    let a2x: Vec<f32> = [21.0, 20.75, 20.02, 18.84, 17.29, 15.44, 13.41, 11.29, 9.22, 7.3, 5.64]
+    let a2y: Vec<f32> = [12.0, 14.1, 16.09, 17.85, 19.28, 20.31, 20.89, 20.97, 20.56, 19.67, 18.36]
+    for j in 0..10 {
+        ctx.line(ui.canvas.Pt { x: a2x[j] * f, y: a2y[j] * f }, ui.canvas.Pt { x: a2x[j + 1] * f, y: a2y[j + 1] * f }, st)
+    }
+    ctx.line(ui.canvas.Pt { x: 5.64 * f, y: 18.36 * f }, ui.canvas.Pt { x: 3.0 * f, y: 16.0 * f }, st)
+    ctx.line(ui.canvas.Pt { x: 8.0 * f, y: 16.0 * f }, ui.canvas.Pt { x: 3.0 * f, y: 16.0 * f }, st)
+    ctx.line(ui.canvas.Pt { x: 3.0 * f, y: 16.0 * f }, ui.canvas.Pt { x: 3.0 * f, y: 21.0 * f }, st)
+}
+
+// Waves del chip de ritmo, 15 px (×15/24, trazo 1.25),
+// color muted-foreground: tres filas de jorobas
+// cuadráticas alternas (waves-horizontal de la lucide
+// instalada, filas en y=5/12/19).
+fn paint_waves(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.1, ink: c(0x9AA79B, 1.0), caps: 1u32 }
+    let f = 15.0 / 24.0
+    let xs: Vec<f32> = [2.00, 2.62, 3.25, 3.88, 4.50, 5.12, 5.75, 6.38, 7.00, 7.62, 8.25, 8.88, 9.50, 10.12, 10.75, 11.38, 12.00, 12.62, 13.25, 13.88, 14.50, 15.12, 15.75, 16.38, 17.00, 17.62, 18.25, 18.88, 19.50, 20.12, 20.75, 21.38, 22.00]
+    let dy: Vec<f32> = [0.00, 0.44, 0.75, 0.94, 1.00, 0.94, 0.75, 0.44, 0.00, -0.44, -0.75, -0.94, -1.00, -0.94, -0.75, -0.44, 0.00, 0.44, 0.75, 0.94, 1.00, 0.94, 0.75, 0.44, 0.00, -0.44, -0.75, -0.94, -1.00, -0.94, -0.75, -0.44, 0.00]
+    for row in 0..3 {
+        let base = 5.0 + 7.0 * row.to_f32()
+        for j in 0..32 {
+            ctx.line(ui.canvas.Pt { x: xs[j] * f, y: (base + dy[j]) * f }, ui.canvas.Pt { x: xs[j + 1] * f, y: (base + dy[j + 1]) * f }, st)
+        }
+    }
+}
+
+// --- Ayudantes de posición (patrón de U-07) --------------------
+
+fn tbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, text: str, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.text_box(key, text, .Fixed(w), .Fixed(h), st)
+    }
+}
+
+fn cbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, paint: (mut ui.canvas.Ctx) -> (), mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.canvas_static(key, ui.Size { w: w, h: h }, paint)
+    }
+}
+
+fn fillbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.col(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: st }) { _v => }
+    }
+}
+
+// Caja con borde de 1px: anillo exterior + relleno interior
+// (el patrón de U-07: el estilo va en columnas sin pad y el
+// relleno en una interior con pad 1, para que el fondo no
+// tape el filete).
+fn rimbox(wrap: str, kstk: str, krim: str, kin: str, kfill: str, x: f32, y: f32, w: f32, h: f32, rim: ui.StyleId, fill: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack(kstk, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            v.col(krim, ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+            v.col(kin, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                v.col(kfill, ui.Box { w: .Fill, h: .Fill, style: fill }) { _v => }
+            }
+        }
+    }
+}
+
+fn page(s: State, mut v: ui.View<Msg>) {
+    let cold = s.cold
+    let (pr, pg, pb) = phase_rgb(cold)
+    let phase_u = pack(pr, pg, pb)
+    // --- Estilos ------------------------------------------------
+    let ambient = v.style(ui.Style { bg: .Some(c(0x11131A, 1.0)) })
+    // Botón ✕: borde foreground/15 y relleno foreground/5
+    // premezclados (par verificado en U-16 para este botón).
+    let ghost_rim = v.style(ui.Style {
+        bg: .Some(c(0x414446, 1.0)),
+        radius: 10.1,
+        corners: ui.CornerShape.Squircle,
+    })
+    let ghost_fill = v.style(ui.Style {
+        bg: .Some(c(0x212529, 1.0)),
+        radius: 9.1,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Chip de ronda (glass): mesetas medidas (44,47,53) /
+    // (23,25,33) sobre el ambiental de su zona.
+    let chip1_rim = v.style(ui.Style {
+        bg: .Some(c(0x2C2F35, 1.0)),
+        radius: 15.83,
+        corners: ui.CornerShape.Circle,
+    })
+    let chip1_fill = v.style(ui.Style {
+        bg: .Some(c(0x171921, 1.0)),
+        radius: 14.83,
+        corners: ui.CornerShape.Circle,
+    })
+    // Chip de ritmo (inactivo): border-foreground/10,
+    // bg-card/70; mesetas medidas (40,42,49) / (23,24,32).
+    let chip2_rim = v.style(ui.Style {
+        bg: .Some(c(0x2C2F35, 1.0)),
+        radius: 9.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let chip2_fill = v.style(ui.Style {
+        bg: .Some(c(0x171820, 1.0)),
+        radius: 8.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Botones de reinicio/salto: borde foreground/15,
+    // relleno foreground/5; mesetas medidas (55,57,62) /
+    // (28,30,36).
+    let ctl_rim = v.style(ui.Style {
+        bg: .Some(c(0x37393E, 1.0)),
+        radius: 11.2,
+        corners: ui.CornerShape.Squircle,
+    })
+    let ctl_fill = v.style(ui.Style {
+        bg: .Some(c(0x1C1E24, 1.0)),
+        radius: 10.2,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Botón de pausa: primary-container pleno.
+    let pause_fill = v.style(ui.Style {
+        bg: .Some(c(0x224434, 1.0)),
+        radius: 13.5,
+        corners: ui.CornerShape.Squircle,
+    })
+    let pause_bar = v.style(ui.Style {
+        bg: .Some(c(0xC4EEB2, 1.0)),
+        radius: 2.2,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Botón Finalizar: solo borde foreground/20 (relleno
+    // transparente: se pinta el ambiental medido de la
+    // zona, (20,24,30); la diferencia con el punteado del
+    // oráculo queda bajo el umbral de comparación).
+    let fin_rim = v.style(ui.Style {
+        bg: .Some(c(0x3D4043, 1.0)),
+        radius: 12.3,
+        corners: ui.CornerShape.Squircle,
+    })
+    let fin_fill = v.style(ui.Style {
+        bg: .Some(c(0x14181E, 1.0)),
+        radius: 11.3,
+        corners: ui.CornerShape.Squircle,
+    })
+
+    // --- Textos -------------------------------------------------
+    let hdr_st = v.style(ui.Style {
+        color: .Some(ui.Color.from_rgb(phase_u, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.54, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    // Contador: Syne text-7xl dentro del div escalado
+    // (59.33 × 1.05 = 62.3 px de pantalla).
+    let counter_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 62.3, line_height: 62.3, align: ui.TextAlign.Center },
+    })
+    let instr_st = v.style(ui.Style {
+        color: .Some(ui.Color.from_rgb(phase_u, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 20.77, line_height: 27.7, align: ui.TextAlign.Center },
+    })
+    // Etiqueta de agua: foreground/60 premezclado sobre el
+    // resplandor en su centro (206, 441.7), por estado.
+    let water_col = if cold { c(0x9BA4A6, 1.0) } else { c(0xA59F9B, 1.0) }
+    let water_st = v.style(ui.Style {
+        color: .Some(water_col),
+        font: ui.Font { face: FACE_INTER_SEMI, explicit_face: true, size_pt: 11.55, line_height: 17.3, align: ui.TextAlign.Center },
+    })
+    let chip1_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_SEMI, explicit_face: true, size_pt: 11.54, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let chip2_st = v.style(ui.Style {
+        color: .Some(c(0x9AA79B, 1.0)),
+        font: ui.Font { face: FACE_INTER_SEMI, explicit_face: true, size_pt: 11.54, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let pause_st = v.style(ui.Style {
+        color: .Some(c(0xC4EEB2, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 14.84, line_height: 23.07, align: ui.TextAlign.Left },
+    })
+    let fin_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_SEMI, explicit_face: true, size_pt: 13.18, line_height: 19.78, align: ui.TextAlign.Center },
+    })
+
+    let hdr_label = if cold { "DUCHA FRÍA" } else { "DUCHA CALIENTE" }
+    let counter = if cold { "0:42" } else { "1:35" }
+    let instr = if cold { "Ducha Fría" } else { "Ducha Caliente" }
+    let water = if cold { "AGUA FRÍA" } else { "AGUA CALIENTE" }
+
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1a", ui.Size { w: W, h: H }, paint_wash1a)
+        v.canvas_static("wash1b", ui.Size { w: W, h: H }, paint_wash1b)
+        v.canvas_static("wash2a", ui.Size { w: W, h: H }, paint_wash2a)
+        v.canvas_static("wash2b", ui.Size { w: W, h: H }, paint_wash2b)
+
+        // --- Resplandor + anillo ---
+        if cold {
+            v.canvas_static("glow0", ui.Size { w: W, h: H }, paint_glow_c0)
+            v.canvas_static("glow1", ui.Size { w: W, h: H }, paint_glow_c1)
+            v.canvas_static("glow2", ui.Size { w: W, h: H }, paint_glow_c2)
+            v.canvas_static("glow3", ui.Size { w: W, h: H }, paint_glow_c3)
+            v.canvas_static("glow4", ui.Size { w: W, h: H }, paint_glow_c4)
+            v.canvas_static("glow5", ui.Size { w: W, h: H }, paint_glow_c5)
+            v.canvas_static("glow6", ui.Size { w: W, h: H }, paint_glow_c6)
+            v.canvas_static("track", ui.Size { w: W, h: H }, paint_track_c)
+            v.canvas_static("sh0", ui.Size { w: W, h: H }, paint_sh_c0)
+            v.canvas_static("sh1", ui.Size { w: W, h: H }, paint_sh_c1)
+            v.canvas_static("sh2", ui.Size { w: W, h: H }, paint_sh_c2)
+            v.canvas_static("sh3", ui.Size { w: W, h: H }, paint_sh_c3)
+            v.canvas_static("sh4", ui.Size { w: W, h: H }, paint_sh_c4)
+            v.canvas_static("arc", ui.Size { w: W, h: H }, paint_arc_c)
+            cbox("ctr.iconw", "ctr.icon", 185.0, 285.6, 42.0, 42.0, paint_snow42_c, mut v)
+        } else {
+            v.canvas_static("glow0", ui.Size { w: W, h: H }, paint_glow_h0)
+            v.canvas_static("glow1", ui.Size { w: W, h: H }, paint_glow_h1)
+            v.canvas_static("glow2", ui.Size { w: W, h: H }, paint_glow_h2)
+            v.canvas_static("glow3", ui.Size { w: W, h: H }, paint_glow_h3)
+            v.canvas_static("glow4", ui.Size { w: W, h: H }, paint_glow_h4)
+            v.canvas_static("glow5", ui.Size { w: W, h: H }, paint_glow_h5)
+            v.canvas_static("glow6", ui.Size { w: W, h: H }, paint_glow_h6)
+            v.canvas_static("track", ui.Size { w: W, h: H }, paint_track_h)
+            v.canvas_static("sh0", ui.Size { w: W, h: H }, paint_sh_h0)
+            v.canvas_static("sh1", ui.Size { w: W, h: H }, paint_sh_h1)
+            v.canvas_static("sh2", ui.Size { w: W, h: H }, paint_sh_h2)
+            v.canvas_static("sh3", ui.Size { w: W, h: H }, paint_sh_h3)
+            v.canvas_static("sh4", ui.Size { w: W, h: H }, paint_sh_h4)
+            v.canvas_static("arc", ui.Size { w: W, h: H }, paint_arc_h)
+            cbox("ctr.iconw", "ctr.icon", 185.0, 285.6, 42.0, 42.0, paint_flame42_h, mut v)
+        }
+
+        // --- Cabecera ---
+        if cold {
+            cbox("hdr.iconw", "hdr.icon", 13.18, 21.31, 20.0, 20.0, paint_snow20_c, mut v)
+        } else {
+            cbox("hdr.iconw", "hdr.icon", 13.18, 21.31, 20.0, 20.0, paint_flame20_h, mut v)
+        }
+        tbox("hdr.labelw", "hdr.label", 40.5, 22.4, 220.0, 16.48, hdr_label, hdr_st, mut v)
+        rimbox("hdr.xw", "hdr.xstk", "hdr.xrim", "hdr.xin", "hdr.xfill", 362.5, 12.5, 36.5, 36.5, ghost_rim, ghost_fill, mut v)
+        cbox("hdr.xiconw", "hdr.xicon", 370.75, 20.75, 20.0, 20.0, paint_x, mut v)
+
+        // --- Contenido central (dentro del div escalado) ---
+        tbox("ctr.counterw", "ctr.counter", 56.0, 333.0, 300.0, 62.3, counter, counter_st, mut v)
+        tbox("ctr.instrw", "ctr.instr", 56.0, 401.0, 300.0, 27.7, instr, instr_st, mut v)
+        tbox("ctr.waterw", "ctr.water", 56.0, 431.5, 300.0, 17.3, water, water_st, mut v)
+
+        // --- Fila de chips ---
+        rimbox("chip1w", "chip1stk", "chip1rim", "chip1in", "chip1fill", 73.5, 686.5, 109.5, 32.5, chip1_rim, chip1_fill, mut v)
+        cbox("chip1.iconw", "chip1.icon", 86.9, 695.2, 15.0, 15.0, paint_refresh, mut v)
+        tbox("chip1.textw", "chip1.text", 108.5, 694.5, 75.0, 16.48, "Ronda 1 / 1", chip1_st, mut v)
+        rimbox("chip2w", "chip2stk", "chip2rim", "chip2in", "chip2fill", 191.5, 686.5, 146.5, 32.5, chip2_rim, chip2_fill, mut v)
+        cbox("chip2.iconw", "chip2.icon", 205.9, 695.2, 15.0, 15.0, paint_waves, mut v)
+        tbox("chip2.textw", "chip2.text", 227.5, 694.5, 108.0, 16.48, "Ritmo 4s/6s: OFF", chip2_st, mut v)
+
+        // --- Fila de controles (reinicio / salto) ---
+        rimbox("ctl1w", "ctl1stk", "ctl1rim", "ctl1in", "ctl1fill", 159.6, 732.3, 40.0, 39.0, ctl_rim, ctl_fill, mut v)
+        cbox("ctl1.iconw", "ctl1.icon", 168.6, 740.8, 22.0, 22.0, paint_rotate, mut v)
+        rimbox("ctl2w", "ctl2stk", "ctl2rim", "ctl2in", "ctl2fill", 212.1, 732.3, 40.0, 39.0, ctl_rim, ctl_fill, mut v)
+        cbox("ctl2.iconw", "ctl2.icon", 221.1, 740.8, 22.0, 22.0, paint_skip, mut v)
+
+        // --- Botón de pausa ---
+        fillbox("pausew", "pause", 47.5, 784.5, 316.4, 52.4, pause_fill, mut v)
+        fillbox("pause.b1w", "pause.b1", 171.8, 800.5, 6.6, 20.7, pause_bar, mut v)
+        fillbox("pause.b2w", "pause.b2", 181.4, 800.5, 6.6, 20.7, pause_bar, mut v)
+        tbox("pause.textw", "pause.text", 201.3, 801.5, 70.0, 23.07, "Pausa", pause_st, mut v)
+
+        // --- Botón Finalizar ---
+        rimbox("finw", "finstk", "finrim", "finin", "finfill", 47.5, 849.5, 316.4, 45.4, fin_rim, fin_fill, mut v)
+        tbox("fin.textw", "fin.text", 47.8, 862.2, 316.4, 19.78, "Finalizar", fin_st, mut v)
+    }
+}
+
+fn draw_hot(s: State, mut v: ui.View<Msg>) {
+    page(s, mut v)
+}
+
+fn draw_cold(s: State, mut v: ui.View<Msg>) {
+    page(s, mut v)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            // El lienzo de la puerta es 412×915 px a escala
+            // 1: el modo Headless arranca a escala 2 por
+            // defecto y hay que pedir BackingScale.Scale1x
+            // al abrir.
+            let sh = ui.Window.open(W, H, "shower", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+            if !sh.is_open() {
+                return 2
+            }
+            // Las mismas tipografías empaquetadas del
+            // oráculo, resueltas por fontconfig desde
+            // ~/.fonts/zen.
+            let _ = sh.font(FACE_INTER, "Inter", 4u8)
+            let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+            let _ = sh.font(FACE_INTER_SEMI, "Inter", 6u8)
+            let _ = sh.font(FACE_INTER_BOLD, "Inter", 7u8)
+            let _ = sh.font(FACE_SYNE_BOLD, "Syne", 7u8)
+            let s1 = State { cold: false }
+            let w1 = ui.Scene.open<Msg>(64u64, W, H)
+            w1.prefer(.Instant)
+            let kind1 = w1.step_host_with(s1, mut sh, draw_hot)
+            let _ = sh.present_offscreen(mut w1, kind1, true)
+            if !sh.screenshot("pantallas-frío-ducha--fase-caliente.png") {
+                return 3
+            }
+            let s2 = State { cold: true }
+            let w2 = ui.Scene.open<Msg>(64u64, W, H)
+            w2.prefer(.Instant)
+            let kind2 = w2.step_host_with(s2, mut sh, draw_cold)
+            let _ = sh.present_offscreen(mut w2, kind2, true)
+            if sh.screenshot("pantallas-frío-ducha--fase-fria.png") {
+                0
+            } else {
+                4
+            }
+        }
+    }
+}

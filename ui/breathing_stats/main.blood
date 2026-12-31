@@ -1,0 +1,631 @@
+/// Pieza U-09 de la fase UI de Zen-Blood: Respiración ·
+/// Estadísticas (BreathingStatsScreen) — réplica en Blood
+/// 0.0.26 de las stories «respiración-estadísticas--vacio» y
+/// «respiración-estadísticas--con-datos» del oráculo
+/// (Zen-refresh @ 57bf2eb3) y sus capturas headless.
+///
+/// Lienzo canónico: 412×915 pt, tema oscuro, español. En ese
+/// lienzo 1rem = 13.184px (hub.css del oráculo). La pantalla va
+/// dentro de BreathingFrame con la sesión en fase 'stats': la
+/// cabecera de sesión pinta solo la etiqueta «RESPIRACIÓN»
+/// (no es idle ni in-session: sin insignia ni ✕).
+///
+/// Datos (src/stories/support.tsx del pin): el estado
+/// con-datos siembra el historial demo de respiración — tres
+/// entradas hoy/ayer/anteayer a las 07:45/07:50/08:05 con
+/// retentionSeconds 337/307/282 y 3 rondas — y el vacío deja
+/// el almacén sin historial. Los derivados se calculan en el
+/// propio binario con las reglas del oráculo: rachas por días
+/// civiles (services/streak.ts, la L-03 portada), promedio con
+/// Math.round y formatTime de breathing/text.ts (L-02).
+///
+/// Las fechas de las filas son relativas a «hoy» (la siembra
+/// usa daysAgoAt): el binario necesita la fecha civil del día
+/// de captura. La pila no ofrece reloj de pared (std.sys.Clock
+/// es monotónico desde el arranque, medido), así que el epoch
+/// se reconstruye como btime de /proc/stat + Clock.now():
+/// exacto al segundo, verificado contra el reloj del sistema.
+/// La VM corre en UTC y el Chromium del arnés también, así
+/// que la fecha civil UTC es la que el oráculo renderiza.
+///
+/// Hogar (convención de U-01): paquete Blood independiente en
+/// `ui/breathing_stats/`; el binario se ejecuta con CWD =
+/// `captures/blood/` y escribe los dos PNG nombrados por los
+/// ids de sus stories. La lógica de `src/` no se toca. Sin
+/// activos: los únicos iconos son trazos Lucide (Zap, X).
+namespace breathing_stats
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {
+    today: i64,
+}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_INTER_BOLD: u8 = 18u8
+const FACE_SYNE_BOLD: u8 = 19u8
+
+// --- Utilidades de relleno en canvas ---------------------------
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+fn quad(mut ctx: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
+    let a = ui.canvas.Pt { x: x0, y: y0 }
+    let b = ui.canvas.Pt { x: x1, y: y0 }
+    let cc = ui.canvas.Pt { x: x1, y: y1 }
+    let d = ui.canvas.Pt { x: x0, y: y1 }
+    ctx.tri(a, b, cc, ink, ink, ink, 0u32)
+    ctx.tri(a, cc, d, ink, ink, ink, 0u32)
+}
+
+// --- Fondo ambiental (receta de U-05/U-06/U-07) ----------------
+// --zen-bg-ambient: base #11131A y dos lavados radiales; cada
+// lavado va en DOS canvas (fan 24 segmentos + bandas = 168
+// triángulos > el límite de 128 por llamada).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = 17.0 * (1.0 - a) + wr * a
+    let g = 19.0 * (1.0 - a) + wg * a
+    let b = 26.0 * (1.0 - a) + wb * a
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+fn wash_band(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, band: u64, cs: Vec<f32>, sn: Vec<f32>, ts: Vec<f32>) {
+    let t_in = ts[band]
+    let t_out = ts[band + 1]
+    let ink_in = wash_color(t_in, wr, wg, wb, a0)
+    let ink_out = wash_color(t_out, wr, wg, wb, a0)
+    for j in 0..24 {
+        let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+        ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+    }
+}
+
+fn wash_part(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, part: u8) {
+    let cs: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let sn: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    if part == 0u8 {
+        let center = ui.canvas.Pt { x: cx, y: cy }
+        let ink0 = wash_color(0.0, wr, wg, wb, a0)
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        for j in 0..24 {
+            let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+            let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+            ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+        }
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 1u64, cs, sn, ts)
+    } else {
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 2u64, cs, sn, ts)
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 3u64, cs, sn, ts)
+    }
+}
+
+// Lavado 1: radial 120%×90% en (85%, -10%), (165,212,139) al 6 %.
+// Lavado 2: radial 110%×85% en (-10%, 105%), (133,215,174) al 5 %.
+fn paint_wash1a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 0u8)
+}
+
+fn paint_wash1b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 1u8)
+}
+
+fn paint_wash2a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 0u8)
+}
+
+fn paint_wash2b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 1u8)
+}
+
+// --- Fecha civil (días desde epoch, algoritmo de Hinnant) ------
+
+fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if a % b != 0i64 && (a < 0i64) != (b < 0i64) {
+        return q - 1i64
+    }
+    return q
+}
+
+// Día civil (año, mes, día) de un número de día desde epoch.
+fn civil_from_days(z0: i64) -> (i64, i64, i64) {
+    let z = z0 + 719468i64
+    let era = floor_div(z, 146097i64)
+    let doe = z - era * 146097i64
+    let yoe = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+    let y = yoe + era * 400i64
+    let doy = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp = (5i64 * doy + 2i64) / 153i64
+    let d = doy - (153i64 * mp + 2i64) / 5i64 + 1i64
+    let m = if mp < 10i64 { mp + 3i64 } else { mp - 9i64 }
+    let yy = if m <= 2i64 { y + 1i64 } else { y }
+    return (yy, m, d)
+}
+
+// «M/D/YYYY» como toLocaleDateString() en-US del Chromium del
+// arnés (sin ceros a la izquierda en mes y día).
+fn fmt_date(daynum: i64) -> str {
+    let (y, m, d) = civil_from_days(daynum)
+    return "${m}/${d}/${y}"
+}
+
+// «HH:MM AM» como toLocaleTimeString([], {hour:'2-digit',
+// minute:'2-digit'}) en-US: hora de 12 con cero a la izquierda.
+fn fmt_time12(h: i64, mi: i64) -> str {
+    let ap = if h < 12i64 { "AM" } else { "PM" }
+    let h12 = if h % 12i64 == 0i64 { 12i64 } else { h % 12i64 }
+    let hs = if h12 < 10i64 { "0${h12}" } else { "${h12}" }
+    let ms = if mi < 10i64 { "0${mi}" } else { "${mi}" }
+    return "${hs}:${ms} ${ap}"
+}
+
+// formatTime de breathing/text.ts (L-02): «Ns» bajo un minuto;
+// si no, «Ns (Mm)» o «Ns (Mm Rs)».
+fn fmt_ret(sec: i64) -> str {
+    if sec < 60i64 {
+        return "${sec}s"
+    }
+    let m = sec / 60i64
+    let r = sec % 60i64
+    if r > 0i64 {
+        return "${sec}s (${m}m ${r}s)"
+    }
+    return "${sec}s (${m}m)"
+}
+
+// Epoch del arranque (btime de /proc/stat) leído como bytes:
+// la pila no ofrece stat ni reloj de pared.
+fn read_btime() -> i64 needs { std.sys.Fs } {
+    let bytes: Vec<u8> = try { std.sys.Fs.read("/proc/stat")? } catch { std.sys.IoError { .. } => [] }
+    let n = bytes.len()
+    let i = 0u64
+    let val = 0i64
+    while i + 6u64 < n {
+        if bytes[i] == 98u8 && bytes[i + 1] == 116u8 && bytes[i + 2] == 105u8 && bytes[i + 3] == 109u8 && bytes[i + 4] == 101u8 && bytes[i + 5] == 32u8 {
+            let j = i + 6u64
+            while j < n && bytes[j] >= 48u8 && bytes[j] <= 57u8 {
+                val = val * 10i64 + (bytes[j].to_i64() - 48i64)
+                j = j + 1u64
+            }
+            return val
+        }
+        i = i + 1u64
+    }
+    return 0i64
+}
+
+// --- Iconos Lucide (trazos nativos con AA) ---------------------
+
+// Zap 20×20, color secondary (todas las entradas demo retienen
+// ≥60 s: statusFor da Zap + text-secondary). Descomposición
+// del path de lucide del pin a líneas y arcos exactos
+// (conversión SVG extremo→centro; ×20/24, trazo 1.67).
+fn icon_zap(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.5, ink: ink, caps: 1u32 }
+    ctx.arc(ui.canvas.Pt { x: 12.08, y: 2.92 }, 1.25, -2.3551, 0.3393, st)
+    ctx.line(ui.canvas.Pt { x: 11.20, y: 2.03 }, ui.canvas.Pt { x: 3.70, y: 9.53 }, st)
+    ctx.arc(ui.canvas.Pt { x: 4.58, y: 10.42 }, 1.25, 1.5710, 3.9273, st)
+    ctx.line(ui.canvas.Pt { x: 4.58, y: 11.67 }, ui.canvas.Pt { x: 7.92, y: 11.67 }, st)
+    ctx.arc(ui.canvas.Pt { x: 7.92, y: 12.08 }, 0.42, -1.5695, 0.3384, st)
+    ctx.line(ui.canvas.Pt { x: 8.31, y: 12.22 }, ui.canvas.Pt { x: 6.74, y: 16.67 }, st)
+    ctx.arc(ui.canvas.Pt { x: 7.92, y: 17.08 }, 1.25, 0.7856, 3.4809, st)
+    ctx.line(ui.canvas.Pt { x: 8.80, y: 17.97 }, ui.canvas.Pt { x: 16.30, y: 10.47 }, st)
+    ctx.arc(ui.canvas.Pt { x: 15.42, y: 9.58 }, 1.25, -1.5706, 0.7848, st)
+    ctx.line(ui.canvas.Pt { x: 15.42, y: 8.33 }, ui.canvas.Pt { x: 12.09, y: 8.33 }, st)
+    ctx.arc(ui.canvas.Pt { x: 12.09, y: 7.92 }, 0.42, 1.5694, 3.4822, st)
+    ctx.line(ui.canvas.Pt { x: 11.69, y: 7.78 }, ui.canvas.Pt { x: 13.26, y: 3.33 }, st)
+}
+
+fn paint_zap(mut ctx: ui.canvas.Ctx) {
+    icon_zap(mut ctx, c(0x85D7AE, 1.0))
+}
+
+// X 18×18 (botón de borrado por fila), color destructive:
+// «M18 6 6 18» y «m6 6 12 12» (×18/24, trazo 1.5).
+// Calibración del refinamiento (crítica fresca, HIGH-1): los
+// extremos van recogidos 0.5 por lado (5.0..13.0 en vez del
+// 4.5..13.5 nominal) y el lienzo se desplaza (+0.46, +0.5)
+// — con la geometría nominal la cobertura de la pila pintaba
+// 11×11/57 px de tinta rojiza frente a 10×10/52 del oráculo;
+// con esta, la sonda simétrica (R−G≥25, R−B≥25) mide
+// 10×10/52 en las tres filas, idéntico al oráculo.
+fn icon_x(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.5, ink: ink, caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 13.0, y: 5.0 }, ui.canvas.Pt { x: 5.0, y: 13.0 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.0, y: 5.0 }, ui.canvas.Pt { x: 13.0, y: 13.0 }, st)
+}
+
+fn paint_x(mut ctx: ui.canvas.Ctx) {
+    icon_x(mut ctx, c(0xF07A70, 1.0))
+}
+
+// --- Ayudantes de posición (patrón de U-07) --------------------
+
+fn tbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, text: str, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.text_box(key, text, .Fixed(w), .Fixed(h), st)
+    }
+}
+
+fn cbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, paint: (mut ui.canvas.Ctx) -> (), mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.canvas_static(key, ui.Size { w: w, h: h }, paint)
+    }
+}
+
+// Caja con borde de 1px: anillo exterior + relleno interior
+// (el patrón de U-07: el estilo va en columnas sin pad y el
+// relleno en una interior con pad 1, para que el fondo no
+// tape el filete).
+fn rimbox(wrap: str, kstk: str, krim: str, kin: str, kfill: str, x: f32, y: f32, w: f32, h: f32, rim: ui.StyleId, fill: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack(kstk, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            v.col(krim, ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+            v.col(kin, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                v.col(kfill, ui.Box { w: .Fill, h: .Fill, style: fill }) { _v => }
+            }
+        }
+    }
+}
+
+// Punto de estado: círculo relleno secondary de 8.24px (h-2.5
+// w-2.5 rounded-full bg-current con text-secondary).
+fn dotbox(wrap: str, key: str, x: f32, y: f32, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.col(key, ui.Box { w: .Fixed(8.4), h: .Fixed(8.4), style: st }) { _v => }
+    }
+}
+
+// Rachas por días civiles (services/streak.ts del oráculo,
+// la L-03 portada): days viene único y en orden descendente.
+fn streaks(days: Vec<i64>, today: i64) -> (i64, i64) {
+    let n = days.len()
+    let longest = 0i64
+    let run = 0i64
+    let prev = 0i64
+    let i = 0u64
+    while i < n {
+        let d = days[i]
+        if i > 0u64 && prev - d == 1i64 {
+            run = run + 1i64
+        } else {
+            run = 1i64
+        }
+        if run > longest {
+            longest = run
+        }
+        prev = d
+        i = i + 1u64
+    }
+    // Actual: ancla en hoy si tiene sesión; si no, en ayer.
+    let has_today = false
+    let has_yday = false
+    let j = 0u64
+    while j < n {
+        if days[j] == today {
+            has_today = true
+        }
+        if days[j] == today - 1i64 {
+            has_yday = true
+        }
+        j = j + 1u64
+    }
+    let current = 0i64
+    if has_today || has_yday {
+        let d = if has_today { today } else { today - 1i64 }
+        loop {
+            let found = false
+            let k = 0u64
+            while k < n {
+                if days[k] == d {
+                    found = true
+                }
+                k = k + 1u64
+            }
+            if !found {
+                break
+            }
+            current = current + 1i64
+            d = d - 1i64
+        }
+    }
+    return (current, longest)
+}
+
+fn screen(s: State, mut v: ui.View<Msg>, datos: bool) {
+    // --- Datos sembrados (support.tsx del pin) ----------------
+    // Con datos: tres entradas (hoy/ayer/anteayer, 07:45/07:50/
+    // 08:05, 337/307/282 s, 3 rondas). Vacío: historial vacío.
+    let agos: Vec<i64> = if datos { [0i64, 1i64, 2i64] } else { [] }
+    let hours: Vec<i64> = [7i64, 7i64, 8i64]
+    let mins: Vec<i64> = [45i64, 50i64, 5i64]
+    let rets: Vec<i64> = [337i64, 307i64, 282i64]
+    let nent = agos.len()
+    let days: Vec<i64> = []
+    let sum = 0i64
+    let ii = 0u64
+    while ii < nent {
+        days.push(s.today - agos[ii])
+        sum = sum + rets[ii]
+        ii = ii + 1u64
+    }
+    let (cur, best) = streaks(days, s.today)
+    let total = nent.to_i64()
+    let avg = if nent > 0u64 { (sum + total / 2i64) / total } else { 0i64 }
+    let val1 = "${cur}"
+    let val2 = "${best}"
+    let val3 = "${total}"
+    let val4 = fmt_ret(avg)
+
+    // --- Estilos ------------------------------------------------
+    let ambient = v.style(ui.Style { bg: .Some(c(0x11131A, 1.0)) })
+    // Tarjetas glass (rounded-3xl): borde ring-foreground/10
+    // medido (39,42,47) y relleno card al 70 % pre-mezclado a
+    // su meseta medida (23,24,32) — el blur es inalcanzable en
+    // Linux (suelo QUAD_FROST). Radio circular CSS ≈29: nominal
+    // squircle 33 como en la tarjeta de sensaciones de U-07.
+    let card_rim = v.style(ui.Style {
+        bg: .Some(c(0x272A2F, 1.0)),
+        radius: 34.5,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card_fill = v.style(ui.Style {
+        bg: .Some(c(0x171820, 1.0)),
+        radius: 33.5,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Filas del historial: rounded-2xl, borde foreground/10
+    // medido (44,48,52), relleno foreground/3 medido (23,26,32).
+    let row_rim = v.style(ui.Style {
+        bg: .Some(c(0x2C3034, 1.0)),
+        radius: 35.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let row_fill = v.style(ui.Style {
+        bg: .Some(c(0x171A20, 1.0)),
+        radius: 34.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let dot_st = v.style(ui.Style {
+        bg: .Some(c(0x85D7AE, 1.0)),
+        radius: 4.2,
+        corners: ui.CornerShape.Circle,
+    })
+    // Botones pill (h-8, rounded 9.89 squircle): el «Borrar
+    // Historial» lleva bg-destructive/10 en la clase, pero la
+    // captura mide el mismo relleno que el outline oscuro
+    // (26,29,36) en ambos — manda la medición. Borde de
+    // Borde de AMBOS botones: --input (51,52,61), medido en
+    // aristas limpias del oráculo — la clase
+    // border-destructive/30 del «Borrar» no gana en la
+    // cascada renderizada (la lectura (84,54,52) de la
+    // primera sonda era un artefacto AA de esquina).
+    let btn1_rim = v.style(ui.Style {
+        bg: .Some(c(0x33343D, 1.0)),
+        radius: 7.4,
+        corners: ui.CornerShape.Squircle,
+    })
+    let btn_fill = v.style(ui.Style {
+        bg: .Some(c(0x1A1D24, 1.0)),
+        radius: 6.4,
+        corners: ui.CornerShape.Squircle,
+    })
+    let btn2_rim = v.style(ui.Style {
+        bg: .Some(c(0x33343D, 1.0)),
+        radius: 7.4,
+        corners: ui.CornerShape.Squircle,
+    })
+    // «Borrar» deshabilitado (vacío): opacity-50 del botón
+    // entero, pre-mezclado al 50 % contra el fondo.
+    let btn1d_rim = v.style(ui.Style {
+        bg: .Some(c(0x22232B, 1.0)),
+        radius: 7.4,
+        corners: ui.CornerShape.Squircle,
+    })
+    let btn1d_fill = v.style(ui.Style {
+        bg: .Some(c(0x15181F, 1.0)),
+        radius: 6.4,
+        corners: ui.CornerShape.Squircle,
+    })
+    let header_lbl = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.0, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 20.0, line_height: 26.37, align: ui.TextAlign.Center },
+    })
+    let value_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 24.0, line_height: 29.66, align: ui.TextAlign.Center },
+    })
+    let value_l_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 24.0, line_height: 29.66, align: ui.TextAlign.Left },
+    })
+    let label_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.0, line_height: 16.48, align: ui.TextAlign.Center },
+    })
+    let h3_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 14.7, line_height: 23.07, align: ui.TextAlign.Left },
+    })
+    let date_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.0, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let time_st = v.style(ui.Style {
+        color: .Some(c(0xADB1AD, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 9.6, line_height: 13.18, align: ui.TextAlign.Left },
+    })
+    let rowval_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.6, line_height: 16.48, align: ui.TextAlign.Right },
+    })
+    let nosess_st = v.style(ui.Style {
+        color: .Some(c(0xADB1AD, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 12.7, line_height: 19.78, align: ui.TextAlign.Center },
+    })
+    let btn1_txt = v.style(ui.Style {
+        color: .Some(c(0xF07A70, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 11.2, line_height: 13.6, align: ui.TextAlign.Center },
+    })
+    let btn1d_txt = v.style(ui.Style {
+        color: .Some(c(0x814745, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 11.2, line_height: 13.6, align: ui.TextAlign.Center },
+    })
+    let btn2_txt = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 11.2, line_height: 13.6, align: ui.TextAlign.Center },
+    })
+
+    let card_h2 = if datos { 126.8 } else { 97.8 }
+    let btn_y = if datos { 545.6 } else { 378.6 }
+    let rim1 = if datos { btn1_rim } else { btn1d_rim }
+    let fill1 = if datos { btn_fill } else { btn1d_fill }
+    let txt1 = if datos { btn1_txt } else { btn1d_txt }
+
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1a", ui.Size { w: W, h: H }, paint_wash1a)
+        v.canvas_static("wash1b", ui.Size { w: W, h: H }, paint_wash1b)
+        v.canvas_static("wash2a", ui.Size { w: W, h: H }, paint_wash2a)
+        v.canvas_static("wash2b", ui.Size { w: W, h: H }, paint_wash2b)
+        // Cabecera de sesión (fase stats): solo la etiqueta
+        // «RESPIRACIÓN». El tracking 0.25em no lo aplica la
+        // pila (suelo de letter_spacing): queda anclada a la
+        // izquierda y más estrecha que en el oráculo.
+        tbox("hdrw", "hdr", 13.18, 13.18, 130.0, 16.48, "RESPIRACIÓN", header_lbl, mut v)
+        // Título (Syne bold, text-2xl).
+        tbox("titlew", "title", 0.0, 48.44, 412.0, 26.37, "Mis Estadísticas", title_st, mut v)
+        // --- Rejilla de tarjetas 2×2 --------------------------
+        rimbox("c1w", "c1", "c1r", "c1i", "c1f", 8.24, 90.6, 192.81, 97.8, card_rim, card_fill, mut v)
+        rimbox("c2w", "c2", "c2r", "c2i", "c2f", 210.93, 90.6, 192.81, 97.8, card_rim, card_fill, mut v)
+        rimbox("c3w", "c3", "c3r", "c3i", "c3f", 8.24, 196.6, 192.81, card_h2, card_rim, card_fill, mut v)
+        rimbox("c4w", "c4", "c4r", "c4i", "c4f", 210.93, 196.6, 192.81, card_h2, card_rim, card_fill, mut v)
+        tbox("v1w", "v1", 8.24, 123.6, 192.81, 29.66, val1, value_st, mut v)
+        tbox("l1w", "l1", 8.24, 157.6, 192.81, 16.48, "Racha Actual", label_st, mut v)
+        tbox("v2w", "v2", 210.93, 123.6, 192.81, 29.66, val2, value_st, mut v)
+        tbox("l2w", "l2", 210.93, 157.6, 192.81, 16.48, "Mejor Racha", label_st, mut v)
+        tbox("v3w", "v3", 8.24, 229.6, 192.81, 29.66, val3, value_st, mut v)
+        tbox("l3w", "l3", 8.24, 263.6, 192.81, 16.48, "Sesiones Totales", label_st, mut v)
+        if datos {
+            // «309s (5m 9s)» no cabe en el ancho de contenido de
+            // la tarjeta y el oráculo lo parte tras «(5m»: dos
+            // líneas alineadas a la izquierda en la caja completa
+            // (el span ocupa el ancho y no centra: medido).
+            tbox("v4aw", "v4a", 224.11, 229.6, 166.44, 29.66, "309s (5m", value_l_st, mut v)
+            tbox("v4bw", "v4b", 224.11, 258.26, 166.44, 29.66, "9s)", value_l_st, mut v)
+            tbox("l4w", "l4", 210.93, 293.2, 192.81, 16.48, "Apnea Promedio", label_st, mut v)
+        } else {
+            tbox("v4w", "v4", 210.93, 229.6, 192.81, 29.66, val4, value_st, mut v)
+            tbox("l4w", "l4", 210.93, 263.6, 192.81, 16.48, "Apnea Promedio", label_st, mut v)
+        }
+        if datos {
+            tbox("h3w", "h3", 8.24, 338.9, 300.0, 23.07, "Sesiones Recientes", h3_st, mut v)
+            // --- Tres filas del historial ----------------------
+            let ri = 0u64
+            while ri < nent {
+                let ry = 371.6 + ri.to_f32() * 55.0
+                let p = "${ri}"
+                rimbox("rw${p}", "rs${p}", "rr${p}", "ri${p}", "rf${p}", 8.24, ry, 395.52, 47.8, row_rim, row_fill, mut v)
+                dotbox("rdw${p}", "rd${p}", 18.35, ry + 19.75, dot_st, mut v)
+                cbox("rzw${p}", "rz${p}", 35.94, ry + 13.9, 20.0, 20.0, paint_zap, mut v)
+                tbox("rdtw${p}", "rdt${p}", 63.14, ry + 8.9, 110.0, 16.48, fmt_date(s.today - agos[ri]), date_st, mut v)
+                tbox("rtmw${p}", "rtm${p}", 63.14, ry + 25.4, 110.0, 13.18, fmt_time12(hours[ri], mins[ri]), time_st, mut v)
+                let rtxt = fmt_ret(rets[ri])
+                let rval = "${rtxt} (3 rondas)"
+                tbox("rvlw${p}", "rvl${p}", 190.0, ry + 15.9, 174.0, 16.48, rval, rowval_st, mut v)
+                cbox("rxw${p}", "rx${p}", 372.70, ry + 15.40, 18.0, 18.0, paint_x, mut v)
+                ri = ri + 1u64
+            }
+        } else {
+            tbox("h3w", "h3", 8.24, 309.9, 300.0, 23.07, "Sesiones Recientes", h3_st, mut v)
+            tbox("nsw", "ns", 0.0, 342.9, 412.0, 19.78, "Aún no hay sesiones registradas.", nosess_st, mut v)
+        }
+        // --- Botones: Borrar Historial / Volver ---------------
+        rimbox("b1w", "b1", "b1r", "b1i", "b1f", 123.6, btn_y, 102.8, 26.37, rim1, fill1, mut v)
+        tbox("b1tw", "b1t", 123.6, btn_y + 6.39, 102.8, 13.6, "Borrar Historial", txt1, mut v)
+        rimbox("b2w", "b2", "b2r", "b2i", "b2f", 234.0, btn_y, 53.6, 26.37, btn2_rim, btn_fill, mut v)
+        tbox("b2tw", "b2t", 234.0, btn_y + 6.39, 53.6, 13.6, "Volver", btn2_txt, mut v)
+    }
+}
+
+fn draw_datos(s: State, mut v: ui.View<Msg>) {
+    screen(s, mut v, true)
+}
+
+fn draw_vacio(s: State, mut v: ui.View<Msg>) {
+    screen(s, mut v, false)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            // Fecha civil de hoy: epoch = btime (arranque) +
+            // Clock.now() (monotónico desde el arranque).
+            let boot = read_btime()
+            if boot == 0i64 {
+                return 12
+            }
+            let epoch = boot + std.sys.Clock.now().to_i64() / 1000000000i64
+            let today = floor_div(epoch, 86400i64)
+            let sh = ui.Window.open(W, H, "breathing_stats", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+            if !sh.is_open() {
+                return 2
+            }
+            // Las mismas tipografías empaquetadas del oráculo,
+            // resueltas por fontconfig desde ~/.fonts/zen.
+            let _ = sh.font(FACE_INTER, "Inter", 4u8)
+            let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+            let _ = sh.font(FACE_INTER_BOLD, "Inter", 7u8)
+            let _ = sh.font(FACE_SYNE_BOLD, "Syne", 7u8)
+            let s = State { today: today }
+            let w1 = ui.Scene.open<Msg>(64u64, W, H)
+            w1.prefer(.Instant)
+            let kind1 = w1.step_host_with(s, mut sh, draw_datos)
+            let _ = sh.present_offscreen(mut w1, kind1, true)
+            if !sh.screenshot("pantallas-respiración-estadísticas--con-datos.png") {
+                return 3
+            }
+            let w2 = ui.Scene.open<Msg>(64u64, W, H)
+            w2.prefer(.Instant)
+            let kind2 = w2.step_host_with(s, mut sh, draw_vacio)
+            let _ = sh.present_offscreen(mut w2, kind2, true)
+            if sh.screenshot("pantallas-respiración-estadísticas--vacio.png") {
+                0
+            } else {
+                4
+            }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+progress
+*.png
+!zen-icon.png
+!emoji-*.png

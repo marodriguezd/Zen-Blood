@@ -1,0 +1,703 @@
+/// Pieza U-08 de la fase UI de Zen-Blood: Frío · Resultados
+/// (HydroResultsScreen) — réplica en Blood 0.0.26 de la story
+/// «frío-resultados--sesion-completada» del oráculo
+/// (Zen-refresh @ 57bf2eb3) y su captura headless.
+///
+/// Lienzo canónico: 412×915 pt, tema oscuro, español, perfil
+/// demo. En ese lienzo 1rem = 13.184px (hub.css del oráculo).
+/// La story siembra la sesión demo: una ronda de 120 s
+/// caliente + 60 s fría, `savedSessionId = 'demo-cold-2'` y el
+/// historial demo de support.tsx (hoy/ayer/hace 3 días). De
+/// ahí salen los derivados que pinta la pantalla: total
+/// 180 s, frío total 60 s, promedio frío 60 s (formatTime de
+/// hydro/text.ts, L-02) y rachas 2/2 (computeStreaks, L-03).
+/// La temperatura nace a null: se pinta «--» y el botón de
+/// unidad «°C»; el estado con valor (y su «Borrar») no lo
+/// presenta la story y queda fuera de puerta (ver ficha U-08).
+///
+/// Hogar (convención de U-01): paquete Blood independiente en
+/// `ui/hydro_results/`; el binario se ejecuta con CWD =
+/// `captures/blood/` y escribe el PNG nombrado por el id de su
+/// story. La lógica de `src/` no se toca.
+///
+/// Superficies nuevas de la pieza:
+/// - Las filas de ronda con iconos Lucide de 14 px (Flame y
+///   Snowflake) como trazos nativos con AA, como en U-03.
+/// - La tarjeta de temperatura con sus botones ± y el chip de
+///   unidad: cajas medidas por meseta sobre la captura.
+/// - Los emoji de los chips de sensaciones (🛡️ 🔥 ⚡ 🧠) por la
+///   ruta de imagen de U-03/U-07: glifos reales de Noto Color
+///   Emoji extraídos a PNG y versionados junto al paquete
+///   (fire y bolt son byte a byte los activos de U-07).
+namespace hydro_results
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {
+    e1: ui.ImageId,
+    e2: ui.ImageId,
+    e3: ui.ImageId,
+    e4: ui.ImageId,
+}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_INTER_BOLD: u8 = 18u8
+const FACE_SYNE_BOLD: u8 = 19u8
+
+// --- Utilidades de relleno en canvas ---------------------------
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+// --- Fondo ambiental (receta de U-05/U-06/U-07, pantallas
+// completas) --zen-bg-ambient: base #11131A y dos lavados
+// radiales; cada lavado va en DOS canvas (fan 24 segmentos +
+// bandas = 168 triángulos > el límite de 128 por llamada).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = 17.0 * (1.0 - a) + wr * a
+    let g = 19.0 * (1.0 - a) + wg * a
+    let b = 26.0 * (1.0 - a) + wb * a
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+fn wash_band(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, band: u64, cs: Vec<f32>, sn: Vec<f32>, ts: Vec<f32>) {
+    let t_in = ts[band]
+    let t_out = ts[band + 1]
+    let ink_in = wash_color(t_in, wr, wg, wb, a0)
+    let ink_out = wash_color(t_out, wr, wg, wb, a0)
+    for j in 0..24 {
+        let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+        ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+    }
+}
+
+fn wash_part(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, part: u8) {
+    let cs: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let sn: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    if part == 0u8 {
+        let center = ui.canvas.Pt { x: cx, y: cy }
+        let ink0 = wash_color(0.0, wr, wg, wb, a0)
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        for j in 0..24 {
+            let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+            let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+            ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+        }
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 1u64, cs, sn, ts)
+    } else {
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 2u64, cs, sn, ts)
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 3u64, cs, sn, ts)
+    }
+}
+
+// Lavado 1: radial 120%×90% en (85%, -10%), (165,212,139) al 6 %.
+// Lavado 2: radial 110%×85% en (-10%, 105%), (133,215,174) al 5 %.
+fn paint_wash1a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 0u8)
+}
+
+fn paint_wash1b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 1u8)
+}
+
+fn paint_wash2a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 0u8)
+}
+
+fn paint_wash2b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 1u8)
+}
+
+// --- Iconos Lucide (trazos nativos con AA; descomposición de
+// los paths de lucide-react del oráculo, como en U-03) ---------
+
+// Flame 14×14 (fila de ronda), color tertiary.
+// La descomposición de U-07 (caja 18) reescalada ×14/18.
+fn icon_flame14(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 0.93, ink: ink, caps: 1u32 }
+    ctx.quad_bezier(ui.canvas.Pt { x: 7.00, y: 1.75 }, ui.canvas.Pt { x: 7.58, y: 4.08 }, ui.canvas.Pt { x: 9.33, y: 5.54 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 9.33, y: 5.54 }, ui.canvas.Pt { x: 11.08, y: 7.00 }, ui.canvas.Pt { x: 11.08, y: 8.75 }, st)
+    ctx.arc(ui.canvas.Pt { x: 7.00, y: 8.75 }, 4.08, 0.0000, 3.1416, st)
+    ctx.arc(ui.canvas.Pt { x: 5.83, y: 8.75 }, 2.92, 3.1416, 3.7851, st)
+    ctx.arc(ui.canvas.Pt { x: 4.96, y: 7.00 }, 1.46, 0.0000, 3.1416, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 6.42, y: 7.00 }, ui.canvas.Pt { x: 6.42, y: 5.83 }, ui.canvas.Pt { x: 5.54, y: 5.25 }, ui.canvas.Pt { x: 5.54, y: 4.08 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 5.54, y: 4.08 }, ui.canvas.Pt { x: 5.54, y: 2.92 }, ui.canvas.Pt { x: 7.00, y: 1.75 }, st)
+}
+
+fn paint_flame14(mut ctx: ui.canvas.Ctx) {
+    icon_flame14(mut ctx, c(0xFFB86A, 1.0))
+}
+
+// Snowflake 14×14 (fila de ronda), color secondary.
+// La descomposición de U-03 (caja 18) reescalada ×14/18.
+fn icon_snow14(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 0.93, ink: ink, caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 5.83, y: 11.67 }, ui.canvas.Pt { x: 5.10, y: 10.20 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.10, y: 10.20 }, ui.canvas.Pt { x: 3.50, y: 10.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.83, y: 2.33 }, ui.canvas.Pt { x: 5.10, y: 3.80 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.10, y: 3.80 }, ui.canvas.Pt { x: 3.50, y: 3.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.17, y: 11.67 }, ui.canvas.Pt { x: 8.90, y: 10.20 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.90, y: 10.20 }, ui.canvas.Pt { x: 10.50, y: 10.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.17, y: 2.33 }, ui.canvas.Pt { x: 8.90, y: 3.80 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.90, y: 3.80 }, ui.canvas.Pt { x: 10.50, y: 3.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.92, y: 12.25 }, ui.canvas.Pt { x: 8.17, y: 8.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.17, y: 8.75 }, ui.canvas.Pt { x: 5.83, y: 8.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.92, y: 1.75 }, ui.canvas.Pt { x: 8.17, y: 5.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.17, y: 5.25 }, ui.canvas.Pt { x: 9.04, y: 7.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 1.17, y: 7.00 }, ui.canvas.Pt { x: 4.96, y: 7.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.96, y: 7.00 }, ui.canvas.Pt { x: 5.83, y: 5.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.67, y: 5.83 }, ui.canvas.Pt { x: 10.80, y: 7.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.80, y: 7.00 }, ui.canvas.Pt { x: 11.67, y: 8.17 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.83, y: 7.00 }, ui.canvas.Pt { x: 9.04, y: 7.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.04, y: 7.00 }, ui.canvas.Pt { x: 8.17, y: 8.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.33, y: 5.83 }, ui.canvas.Pt { x: 3.20, y: 7.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.20, y: 7.00 }, ui.canvas.Pt { x: 2.33, y: 8.17 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.08, y: 12.25 }, ui.canvas.Pt { x: 5.83, y: 8.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.83, y: 8.75 }, ui.canvas.Pt { x: 4.96, y: 7.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.08, y: 1.75 }, ui.canvas.Pt { x: 5.83, y: 5.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.83, y: 5.25 }, ui.canvas.Pt { x: 8.17, y: 5.25 }, st)
+}
+
+fn paint_snow14(mut ctx: ui.canvas.Ctx) {
+    icon_snow14(mut ctx, c(0x85D7AE, 1.0))
+}
+
+// Sparkles 16×16 (título de sensaciones), color secondary.
+// La descomposición de U-07, verbatim.
+fn icon_sparkles(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.13, ink: ink, caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 8.66, y: 1.88 }, ui.canvas.Pt { x: 9.36, y: 5.58 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 9.36, y: 5.58 }, ui.canvas.Pt { x: 9.53, y: 6.47 }, ui.canvas.Pt { x: 10.42, y: 6.64 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.42, y: 6.64 }, ui.canvas.Pt { x: 14.12, y: 7.34 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 14.12, y: 7.34 }, ui.canvas.Pt { x: 14.67, y: 8.00 }, ui.canvas.Pt { x: 14.12, y: 8.66 }, st)
+    ctx.line(ui.canvas.Pt { x: 14.12, y: 8.66 }, ui.canvas.Pt { x: 10.42, y: 9.36 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 10.42, y: 9.36 }, ui.canvas.Pt { x: 9.53, y: 9.53 }, ui.canvas.Pt { x: 9.36, y: 10.42 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.36, y: 10.42 }, ui.canvas.Pt { x: 8.66, y: 14.12 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 8.66, y: 14.12 }, ui.canvas.Pt { x: 8.00, y: 14.67 }, ui.canvas.Pt { x: 7.34, y: 14.12 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.34, y: 14.12 }, ui.canvas.Pt { x: 6.64, y: 10.42 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 6.64, y: 10.42 }, ui.canvas.Pt { x: 6.47, y: 9.53 }, ui.canvas.Pt { x: 5.58, y: 9.36 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.58, y: 9.36 }, ui.canvas.Pt { x: 1.88, y: 8.66 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 1.88, y: 8.66 }, ui.canvas.Pt { x: 1.33, y: 8.00 }, ui.canvas.Pt { x: 1.88, y: 7.34 }, st)
+    ctx.line(ui.canvas.Pt { x: 1.88, y: 7.34 }, ui.canvas.Pt { x: 5.58, y: 6.64 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 5.58, y: 6.64 }, ui.canvas.Pt { x: 6.47, y: 6.47 }, ui.canvas.Pt { x: 6.64, y: 5.58 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.64, y: 5.58 }, ui.canvas.Pt { x: 7.34, y: 1.88 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 7.34, y: 1.88 }, ui.canvas.Pt { x: 8.00, y: 1.33 }, ui.canvas.Pt { x: 8.66, y: 1.88 }, st)
+    ctx.line(ui.canvas.Pt { x: 13.33, y: 1.33 }, ui.canvas.Pt { x: 13.33, y: 4.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.00, y: 2.67 }, ui.canvas.Pt { x: 14.67, y: 2.67 }, st)
+    ctx.arc(ui.canvas.Pt { x: 2.67, y: 13.33 }, 1.33, 0.0, 6.2832, st)
+}
+
+fn paint_sparkles(mut ctx: ui.canvas.Ctx) {
+    icon_sparkles(mut ctx, c(0x85D7AE, 1.0))
+}
+
+// Thermometer 16×16 (título de temperatura), color secondary.
+// Path de lucide: «M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z»
+// (×16/24): tubo de x 4..9.33 con coronación r1.33 y bulbo
+// r2.67 centrado en (6.67, 12.36); el arco del bulbo recorre
+// 270° por el fondo (de -45° a 225°).
+fn icon_thermo(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.13, ink: ink, caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 9.33, y: 2.67 }, ui.canvas.Pt { x: 9.33, y: 9.69 }, st)
+    ctx.arc(ui.canvas.Pt { x: 6.67, y: 12.36 }, 2.67, -0.7854, 3.9270, st)
+    ctx.line(ui.canvas.Pt { x: 4.00, y: 9.69 }, ui.canvas.Pt { x: 4.00, y: 2.67 }, st)
+    ctx.arc(ui.canvas.Pt { x: 6.67, y: 2.67 }, 1.33, 3.1416, 6.2832, st)
+}
+
+fn paint_thermo(mut ctx: ui.canvas.Ctx) {
+    icon_thermo(mut ctx, c(0x85D7AE, 1.0))
+}
+
+// Flame 18×18 (línea de racha actual), color tertiary.
+// Descomposición de U-07, verbatim salvo el color.
+fn icon_flame18(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.200, ink: ink, caps: 1u32 }
+    ctx.quad_bezier(ui.canvas.Pt { x: 9.00, y: 2.25 }, ui.canvas.Pt { x: 9.75, y: 5.25 }, ui.canvas.Pt { x: 12.00, y: 7.12 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 12.00, y: 7.12 }, ui.canvas.Pt { x: 14.25, y: 9.00 }, ui.canvas.Pt { x: 14.25, y: 11.25 }, st)
+    ctx.arc(ui.canvas.Pt { x: 9.00, y: 11.25 }, 5.25, 0.0000, 3.1416, st)
+    ctx.arc(ui.canvas.Pt { x: 7.50, y: 11.25 }, 3.75, 3.1416, 3.7851, st)
+    ctx.arc(ui.canvas.Pt { x: 6.38, y: 9.00 }, 1.88, 0.0000, 3.1416, st)
+    ctx.cubic_bezier(ui.canvas.Pt { x: 8.25, y: 9.00 }, ui.canvas.Pt { x: 8.25, y: 7.50 }, ui.canvas.Pt { x: 7.12, y: 6.75 }, ui.canvas.Pt { x: 7.12, y: 5.25 }, st)
+    ctx.quad_bezier(ui.canvas.Pt { x: 7.12, y: 5.25 }, ui.canvas.Pt { x: 7.12, y: 3.75 }, ui.canvas.Pt { x: 9.00, y: 2.25 }, st)
+}
+
+fn paint_flame18(mut ctx: ui.canvas.Ctx) {
+    icon_flame18(mut ctx, c(0xFFB86A, 1.0))
+}
+
+// Trophy 16×16 (línea de mejor racha), color foreground:
+// la descomposición de U-07, verbatim.
+fn icon_trophy16(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.16, ink: ink, caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 6.55, y: 9.88 }, ui.canvas.Pt { x: 6.55, y: 11.53 }, st)
+    ctx.arc(ui.canvas.Pt { x: 5.82, y: 11.53 }, 0.72, 0.0000, 1.5708, st)
+    ctx.arc(ui.canvas.Pt { x: 5.82, y: 13.65 }, 1.43, -3.1416, -1.5708, st)
+    ctx.line(ui.canvas.Pt { x: 4.36, y: 13.65 }, ui.canvas.Pt { x: 4.36, y: 15.07 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.45, y: 9.88 }, ui.canvas.Pt { x: 9.45, y: 11.53 }, st)
+    ctx.arc(ui.canvas.Pt { x: 10.18, y: 11.53 }, 0.72, 1.5708, 3.1416, st)
+    ctx.arc(ui.canvas.Pt { x: 10.18, y: 13.65 }, 1.43, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 11.64, y: 13.65 }, ui.canvas.Pt { x: 11.64, y: 15.07 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.30, y: 6.59 }, ui.canvas.Pt { x: 13.45, y: 6.59 }, st)
+    ctx.arc(ui.canvas.Pt { x: 13.45, y: 4.82 }, 1.80, 0.0000, 1.5708, st)
+    ctx.line(ui.canvas.Pt { x: 15.27, y: 4.82 }, ui.canvas.Pt { x: 15.27, y: 3.05 }, st)
+    ctx.arc(ui.canvas.Pt { x: 14.54, y: 3.05 }, 0.72, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 14.54, y: 2.35 }, ui.canvas.Pt { x: 12.36, y: 2.35 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.19, y: 15.07 }, ui.canvas.Pt { x: 13.81, y: 15.07 }, st)
+    ctx.arc(ui.canvas.Pt { x: 8.00, y: 5.88 }, 4.30, 0.0000, 3.1416, st)
+    ctx.line(ui.canvas.Pt { x: 12.36, y: 5.88 }, ui.canvas.Pt { x: 12.36, y: 1.64 }, st)
+    ctx.arc(ui.canvas.Pt { x: 11.64, y: 1.64 }, 0.72, -1.5708, 0.0000, st)
+    ctx.line(ui.canvas.Pt { x: 11.64, y: 0.93 }, ui.canvas.Pt { x: 4.36, y: 0.93 }, st)
+    ctx.arc(ui.canvas.Pt { x: 4.36, y: 1.64 }, 0.72, -3.1416, -1.5708, st)
+    ctx.line(ui.canvas.Pt { x: 3.64, y: 1.64 }, ui.canvas.Pt { x: 3.64, y: 5.88 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.70, y: 6.59 }, ui.canvas.Pt { x: 2.55, y: 6.59 }, st)
+    ctx.arc(ui.canvas.Pt { x: 2.55, y: 4.82 }, 1.80, 1.5708, 3.1416, st)
+    ctx.line(ui.canvas.Pt { x: 0.73, y: 4.82 }, ui.canvas.Pt { x: 0.73, y: 3.05 }, st)
+    ctx.arc(ui.canvas.Pt { x: 1.46, y: 3.05 }, 0.72, 3.1416, 4.7124, st)
+    ctx.line(ui.canvas.Pt { x: 1.46, y: 2.35 }, ui.canvas.Pt { x: 3.64, y: 2.35 }, st)
+}
+
+fn paint_trophy16(mut ctx: ui.canvas.Ctx) {
+    icon_trophy16(mut ctx, c(0xEDF2E9, 1.0))
+}
+
+// --- Ayudantes de posición (patrón de U-07) ---------------------
+
+// Caja de texto posicionada por pad dentro del padre.
+fn tbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, text: str, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.text_box(key, text, .Fixed(w), .Fixed(h), st)
+    }
+}
+
+// Canvas posicionado por pad dentro del padre.
+// (Los canvas van tras el contenido en el stack: regla de U-02.)
+fn cbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, paint: (mut ui.canvas.Ctx) -> (), mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.canvas_static(key, ui.Size { w: w, h: h }, paint)
+    }
+}
+
+// Línea de totales en dos segmentos (etiqueta regular + valor
+// en negrita), centrada como grupo: la fila va posicionada por
+// su izquierda calculada de los avances del oráculo.
+fn seg2(wrap: str, krow: str, k1: str, k2: str, x: f32, y: f32, w1: f32, w2: f32, h: f32, lab: str, val: str, sa: ui.StyleId, sb: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.row(krow, ui.Box { w: .Fixed(w1 + w2), h: .Fixed(h) }) { mut v =>
+            v.text_box(k1, lab, .Fixed(w1), .Fixed(h), sa)
+            v.text_box(k2, val, .Fixed(w2), .Fixed(h), sb)
+        }
+    }
+}
+
+// Chip de sensación inactivo: borde foreground/10, relleno
+// foreground/5 sobre el cristal, emoji como imagen (ruta U-03)
+// y etiqueta en muted-foreground medium. Caja medida.
+// (El mismo chip de U-07; aquí la altura medida es 21.8.)
+fn chip(wrap: str, kstk: str, krim: str, kfill: str, kf2: str, kwimg: str, kimg: str, ktw: str, ktxt: str, x: f32, y: f32, w: f32, img: ui.ImageId, label: str, rim: ui.StyleId, fill: ui.StyleId, txt: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack(kstk, ui.Box { w: .Fixed(w), h: .Fixed(21.8) }) { mut v =>
+            v.col(krim, ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+            v.col(kfill, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                v.col(kf2, ui.Box { w: .Fill, h: .Fill, style: fill }) { _v => }
+            }
+            v.col(kwimg, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 9.24, top: 4.9, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.image(kimg, ui.Size { w: 12.0, h: 12.0 }, img)
+            }
+            tbox(ktw, ktxt, 26.51, 4.31, w - 30.0, 13.18, label, txt, mut v)
+        }
+    }
+}
+
+// Botón cuadrado de la temperatura (±): borde foreground/15,
+// relleno foreground/5 sobre la tarjeta, glifo centrado.
+fn tmpbtn(wrap: str, kstk: str, krim: str, kfill: str, kf2: str, ktw: str, ktxt: str, x: f32, y: f32, glyph: str, rim: ui.StyleId, fill: ui.StyleId, txt: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack(kstk, ui.Box { w: .Fixed(29.66), h: .Fixed(29.66) }) { mut v =>
+            v.col(krim, ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+            v.col(kfill, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                v.col(kf2, ui.Box { w: .Fill, h: .Fill, style: fill }) { _v => }
+            }
+            v.col(ktw, ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                v.text_box(ktxt, glyph, .Fixed(29.66), .Fixed(20.0), txt)
+            }
+        }
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    // Fondo: base ambiental (17,19,26); los lavados van en
+    // canvas encima (receta de U-05/U-06/U-07).
+    let ambient = v.style(ui.Style { bg: .Some(c(0x11131A, 1.0)) })
+    // Tarjetas de cristal (rounds y temperatura): rounded-3xl,
+    // borde foreground/10 medido (45,48,53) y relleno --card al
+    // 70% sin desenfoque posible en Linux (suelo QUAD_FROST)
+    // pre-mezclado a su meseta medida (23,25,32). El radio
+    // pintado de la pila es ~0.72× el nominal en radios grandes
+    // (U-03); el perfil medido del oráculo es circular ≈26.
+    let card_rim = v.style(ui.Style {
+        bg: .Some(c(0x2D3035, 1.0)),
+        radius: 36.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card_fill = v.style(ui.Style {
+        bg: .Some(c(0x171920, 1.0)),
+        radius: 35.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Tarjeta de sensaciones: el cristal de U-07, verbatim
+    // (borde (44,47,53), meseta (23,24,32), nominal 33.0).
+    let sens_rim = v.style(ui.Style {
+        bg: .Some(c(0x2C2F35, 1.0)),
+        radius: 34.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let sens_fill = v.style(ui.Style {
+        bg: .Some(c(0x171820, 1.0)),
+        radius: 33.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Chip inactivo: borde medido (53,55,61) y relleno
+    // (33,35,42), como en U-07; rounded-[0.55rem] squircle
+    // (7.25px -> nominal 7.3).
+    let chip_rim = v.style(ui.Style {
+        bg: .Some(c(0x35373D, 1.0)),
+        radius: 7.3,
+        corners: ui.CornerShape.Squircle,
+    })
+    let chip_fill = v.style(ui.Style {
+        bg: .Some(c(0x21232A, 1.0)),
+        radius: 6.3,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Botones ± de temperatura: borde foreground/15 y relleno
+    // foreground/5 sobre la tarjeta (relleno medido (33,35,42),
+    // el mismo del chip); rounded-[0.75rem] squircle (9.89px
+    // -> nominal 9.9, objetivo squircle de U-07).
+    let tmp_rim = v.style(ui.Style {
+        bg: .Some(c(0x35373D, 1.0)),
+        radius: 9.9,
+        corners: ui.CornerShape.Squircle,
+    })
+    let tmp_fill = v.style(ui.Style {
+        bg: .Some(c(0x21232A, 1.0)),
+        radius: 8.9,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Chip de unidad «°C»: relleno foreground/10 medido
+    // (44,47,53); borde foreground/20; rounded-lg (1rem).
+    let unit_rim = v.style(ui.Style {
+        bg: .Some(c(0x3E4146, 1.0)),
+        radius: 13.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let unit_fill = v.style(ui.Style {
+        bg: .Some(c(0x2C2F35, 1.0)),
+        radius: 12.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Botón «Nueva sesión» (Button size=pill): fondo --primary
+    // plano, rounded-[0.75rem] squircle (nominal 8.6, el perfil
+    // medido de U-07), texto --primary-foreground #123802.
+    let btn_fill = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 8.6,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Los tamaños pt se calibran a la baja desde el CSS (entre
+    // paréntesis) igualando la tinta medida del oráculo: la
+    // rasterización de texto de la pila dibuja los glifos más
+    // anchos que Chromium al mismo nominal (hallazgo nº 4).
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 19.6, line_height: 26.37, align: ui.TextAlign.Center },
+    })
+    let l1_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 14.9, line_height: 23.07, align: ui.TextAlign.Left },
+    })
+    let l1b_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 14.9, line_height: 23.07, align: ui.TextAlign.Left },
+    })
+    let l2_st = v.style(ui.Style {
+        color: .Some(c(0x85D7AE, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 13.4, line_height: 19.78, align: ui.TextAlign.Left },
+    })
+    let l2b_st = v.style(ui.Style {
+        color: .Some(c(0x85D7AE, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 13.4, line_height: 19.78, align: ui.TextAlign.Left },
+    })
+    // Línea 3: text-foreground/80 pre-mezclado sobre el fondo.
+    let l3_st = v.style(ui.Style {
+        color: .Some(c(0xC1C5C0, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 13.5, line_height: 19.78, align: ui.TextAlign.Left },
+    })
+    let l3b_st = v.style(ui.Style {
+        color: .Some(c(0xC1C5C0, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 13.5, line_height: 19.78, align: ui.TextAlign.Left },
+    })
+    let row_lbl = v.style(ui.Style {
+        color: .Some(c(0xC1C5C0, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.0, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let row_val = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.0, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let card_title = v.style(ui.Style {
+        color: .Some(c(0x85D7AE, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.2, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let chip_txt = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 9.6, line_height: 13.18, align: ui.TextAlign.Left },
+    })
+    let tmp_glyph = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 14.5, line_height: 20.0, align: ui.TextAlign.Center },
+    })
+    let dash_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 19.6, line_height: 26.37, align: ui.TextAlign.Left },
+    })
+    let unit_txt = v.style(ui.Style {
+        color: .Some(c(0x85D7AE, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 9.6, line_height: 13.18, align: ui.TextAlign.Center },
+    })
+    let streak1_st = v.style(ui.Style {
+        color: .Some(c(0xFFB86A, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 12.85, line_height: 19.78, align: ui.TextAlign.Left },
+    })
+    let streak2_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.2, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let btn_txt = v.style(ui.Style {
+        color: .Some(c(0x123802, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 11.2, line_height: 13.6, align: ui.TextAlign.Center },
+    })
+
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1a", ui.Size { w: W, h: H }, paint_wash1a)
+        v.canvas_static("wash1b", ui.Size { w: W, h: H }, paint_wash1b)
+        v.canvas_static("wash2a", ui.Size { w: W, h: H }, paint_wash2a)
+        v.canvas_static("wash2b", ui.Size { w: W, h: H }, paint_wash2b)
+        // Título (Syne bold, text-2xl), centrado.
+        tbox("titlew", "title", 0.0, 19.78, 412.0, 26.37, "Resultados de la sesión", title_st, mut v)
+        // Totales: etiqueta + <strong>, centrados como grupo.
+        seg2("l1w", "l1r", "l1a", "l1b", 121.0, 57.8, 94.5, 76.0, 23.07, "Tiempo total: ", "180s (3m)", l1_st, l1b_st, mut v)
+        seg2("l2w", "l2r", "l2a", "l2b", 123.7, 85.70, 109.0, 60.0, 19.78, "Tiempo frío total: ", "60s (1m)", l2_st, l2b_st, mut v)
+        seg2("l3w", "l3r", "l3a", "l3b", 129.9, 108.78, 94.5, 60.0, 19.78, "Promedio Frío: ", "60s (1m)", l3_st, l3b_st, mut v)
+        // --- Tarjeta de rondas (36,145) 340×55 ---------------
+        v.col("roundw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 36.0, top: 145.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.stack("round", ui.Box { w: .Fixed(340.0), h: .Fixed(55.0) }) { mut v =>
+                v.col("round-rim", ui.Box { w: .Fill, h: .Fill, style: card_rim }) { _v => }
+                v.col("round-in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                    v.col("round-fill", ui.Box { w: .Fill, h: .Fill, style: card_fill }) { _v => }
+                }
+                tbox("rlw", "rl", 14.18, 18.3, 60.0, 16.48, "Ronda 1:", row_lbl, mut v)
+                tbox("rv1w", "rv1", 246.0, 18.3, 27.0, 16.48, "2:00", row_val, mut v)
+                tbox("rvsw", "rvs", 276.0, 18.3, 7.0, 16.48, "|", row_val, mut v)
+                tbox("rv2w", "rv2", 301.0, 18.3, 23.0, 16.48, "1:00", row_val, mut v)
+                cbox("fl14w", "fl14", 230.0, 19.3, 14.0, 14.0, paint_flame14, mut v)
+                cbox("sn14w", "sn14", 284.0, 19.3, 14.0, 14.0, paint_snow14, mut v)
+            }
+        }
+        // --- Tarjeta de sensaciones (26,216) 360×100 ---------
+        v.col("sensw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 26.0, top: 216.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.stack("sens", ui.Box { w: .Fixed(360.0), h: .Fixed(100.0) }) { mut v =>
+                v.col("sens-rim", ui.Box { w: .Fill, h: .Fill, style: sens_rim }) { _v => }
+                v.col("sens-in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                    v.col("sens-fill", ui.Box { w: .Fill, h: .Fill, style: sens_fill }) { _v => }
+                }
+                tbox("stw", "st", 115.7, 12.5, 175.0, 16.48, "Respuesta al frío (opcional)", card_title, mut v)
+                chip("ch1w", "ch1", "ch1r", "ch1f", "ch1ff", "ch1i", "im1", "ch1iw", "ch1t", 26.0, 37.2, 100.0, s.e1, "Sin temblores", chip_rim, chip_fill, chip_txt, mut v)
+                chip("ch2w", "ch2", "ch2r", "ch2f", "ch2ff", "ch2i", "im2", "ch2iw", "ch2t", 132.0, 37.2, 112.0, s.e2, "Control del core", chip_rim, chip_fill, chip_txt, mut v)
+                chip("ch3w", "ch3", "ch3r", "ch3f", "ch3ff", "ch3i", "im3", "ch3iw", "ch3t", 250.0, 37.2, 84.0, s.e3, "Vigor total", chip_rim, chip_fill, chip_txt, mut v)
+                chip("ch4w", "ch4", "ch4r", "ch4f", "ch4ff", "ch4i", "im4", "ch4iw", "ch4t", 121.0, 65.6, 118.0, s.e4, "Mente en silencio", chip_rim, chip_fill, chip_txt, mut v)
+                cbox("spw", "sp", 94.0, 13.4, 16.0, 16.0, paint_sparkles, mut v)
+            }
+        }
+        // --- Tarjeta de temperatura (36,332) 340×78 ----------
+        v.col("tempw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 36.0, top: 332.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.stack("temp", ui.Box { w: .Fixed(340.0), h: .Fixed(78.0) }) { mut v =>
+                v.col("temp-rim", ui.Box { w: .Fill, h: .Fill, style: card_rim }) { _v => }
+                v.col("temp-in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                    v.col("temp-fill", ui.Box { w: .Fill, h: .Fill, style: card_fill }) { _v => }
+                }
+                tbox("ttw", "tt", 91.5, 12.5, 185.0, 16.48, "Temperatura del agua (opcional)", card_title, mut v)
+                tmpbtn("minusw", "minus", "minusr", "minusf", "minusff", "minusgw", "minusg", 97.5, 36.9, "-", tmp_rim, tmp_fill, tmp_glyph, mut v)
+                tbox("dashw", "dash", 147.0, 37.8, 24.0, 26.37, "--", dash_st, mut v)
+                v.col("unitw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 170.0, top: 39.6, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.stack("unit", ui.Box { w: .Fixed(23.0), h: .Fixed(21.8) }) { mut v =>
+                        v.col("unit-rim", ui.Box { w: .Fill, h: .Fill, style: unit_rim }) { _v => }
+                        v.col("unit-in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                            v.col("unit-fill", ui.Box { w: .Fill, h: .Fill, style: unit_fill }) { _v => }
+                        }
+                        v.col("unit-tw", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                            v.text_box("unit-t", "°C", .Fixed(23.0), .Fixed(13.18), unit_txt)
+                        }
+                    }
+                }
+                tmpbtn("plusw", "plus", "plusr", "plusf", "plusff", "plusgw", "plusg", 212.9, 36.9, "+", tmp_rim, tmp_fill, tmp_glyph, mut v)
+                cbox("thw", "th", 70.0, 12.7, 16.0, 16.0, paint_thermo, mut v)
+            }
+        }
+        // Rachas: icono + texto, centrados como grupo.
+        tbox("sk1w", "sk1", 171.0, 426.4, 100.0, 19.78, "Racha Actual: 2", streak1_st, mut v)
+        tbox("sk2w", "sk2", 177.5, 449.5, 85.0, 16.48, "Mejor Racha: 2", streak2_st, mut v)
+        // Botón «Nueva sesión».
+        v.col("btnw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 159.8, top: 483.3, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.stack("btn", ui.Box { w: .Fixed(92.0), h: .Fixed(25.2) }) { mut v =>
+                v.col("btn-fill", ui.Box { w: .Fill, h: .Fill, style: btn_fill }) { _v => }
+                v.col("btn-tw", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                    v.text_box("btn-t", "Nueva sesión", .Fixed(76.0), .Fixed(13.6), btn_txt)
+                }
+            }
+        }
+        cbox("fl18w", "fl18", 146.5, 428.0, 18.0, 18.0, paint_flame18, mut v)
+        cbox("tr16w", "tr16", 155.5, 450.8, 16.0, 16.0, paint_trophy16, mut v)
+    }
+}
+
+// --- Activos emoji ------------------------------------------------
+// Reducción por área ponderada por alfa (la receta de U-03) de
+// los PNG extraídos de Noto Color Emoji a 12×12.
+fn reduce_emoji(img: image.Image) -> Vec<u8> {
+    let w = img.w.to_u64()
+    let h = img.h.to_u64()
+    let bpp = img.pixels.len() / (w * h)
+    let out_dim = 12u64
+    let cellx = img.w.to_f32() / 12.0
+    let celly = img.h.to_f32() / 12.0
+    let rgba: Vec<u8> = []
+    for ty in 0..out_dim {
+        for tx in 0..out_dim {
+            let x0 = tx.to_f32() * cellx
+            let x1 = x0 + cellx
+            let y0 = ty.to_f32() * celly
+            let y1 = y0 + celly
+            let px0 = x0.floor().to_u64()
+            let py0 = y0.floor().to_u64()
+            let sa = 0.0f32
+            let sr = 0.0f32
+            let sg = 0.0f32
+            let sb = 0.0f32
+            for py in py0..(py0 + 12u64) {
+                let fy = py.to_f32()
+                let oy = (if y1 < fy + 1.0 { y1 } else { fy + 1.0 }) - (if y0 > fy { y0 } else { fy })
+                if oy > 0.0 && py < h {
+                    for px in px0..(px0 + 12u64) {
+                        let fx = px.to_f32()
+                        let ox = (if x1 < fx + 1.0 { x1 } else { fx + 1.0 }) - (if x0 > fx { x0 } else { fx })
+                        if ox > 0.0 && px < w {
+                            let idx = (py * w + px) * bpp
+                            let a = if bpp == 4u64 { img.pixels[idx + 3].to_f32() / 255.0 } else { 1.0 }
+                            let wgt = ox * oy * a
+                            sa = sa + wgt
+                            sr = sr + img.pixels[idx].to_f32() * wgt
+                            sg = sg + img.pixels[idx + 1].to_f32() * wgt
+                            sb = sb + img.pixels[idx + 2].to_f32() * wgt
+                        }
+                    }
+                }
+            }
+            if sa > 0.0 {
+                rgba.push((sr / sa).round().to_u8())
+                rgba.push((sg / sa).round().to_u8())
+                rgba.push((sb / sa).round().to_u8())
+                rgba.push((sa / (cellx * celly) * 255.0).round().to_u8())
+            } else {
+                rgba.push(0u8)
+                rgba.push(0u8)
+                rgba.push(0u8)
+                rgba.push(0u8)
+            }
+        }
+    }
+    return rgba
+}
+
+fn decode_png(bytes: Vec<u8>) -> image.Image {
+    return try { image.decode(bytes, image.Caps.default())? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => image.Image { w: 0u32, h: 0u32, pixels: [] } }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            // Activos emoji: PNG de los glifos Noto Color Emoji
+            // extraídos de la fuente de la VM, versionados junto
+            // al paquete. El CWD de captura es captures/blood.
+            let b1: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/hydro_results/emoji-shield.png")? } catch { std.sys.IoError { .. } => [] }
+            let b2: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/hydro_results/emoji-fire.png")? } catch { std.sys.IoError { .. } => [] }
+            let b3: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/hydro_results/emoji-bolt.png")? } catch { std.sys.IoError { .. } => [] }
+            let b4: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/hydro_results/emoji-brain.png")? } catch { std.sys.IoError { .. } => [] }
+            if b1.len() == 0u64 || b2.len() == 0u64 || b3.len() == 0u64 || b4.len() == 0u64 {
+                return 10
+            }
+            let i1 = decode_png(b1)
+            let i2 = decode_png(b2)
+            let i3 = decode_png(b3)
+            let i4 = decode_png(b4)
+            if i1.w == 0u32 || i2.w == 0u32 || i3.w == 0u32 || i4.w == 0u32 {
+                return 11
+            }
+            // El lienzo de la puerta es 412×915 px a escala 1:
+            // el modo Headless arranca a escala 2 por defecto y
+            // hay que pedir BackingScale.Scale1x al abrir.
+            let sh = ui.Window.open(W, H, "hydro_results", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+            if !sh.is_open() {
+                return 2
+            }
+            // Las mismas tipografías empaquetadas del oráculo,
+            // resueltas por fontconfig desde ~/.fonts/zen.
+            let _ = sh.font(FACE_INTER, "Inter", 4u8)
+            let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+            let _ = sh.font(FACE_INTER_BOLD, "Inter", 7u8)
+            let _ = sh.font(FACE_SYNE_BOLD, "Syne", 7u8)
+            let s = State {
+                e1: sh.upload_image(reduce_emoji(i1), 12u64, 12u64),
+                e2: sh.upload_image(reduce_emoji(i2), 12u64, 12u64),
+                e3: sh.upload_image(reduce_emoji(i3), 12u64, 12u64),
+                e4: sh.upload_image(reduce_emoji(i4), 12u64, 12u64),
+            }
+            let w = ui.Scene.open<Msg>(64u64, W, H)
+            w.prefer(.Instant)
+            let kind = w.step_host_with(s, mut sh, draw)
+            let _ = sh.present_offscreen(mut w, kind, true)
+            if sh.screenshot("pantallas-frío-resultados--sesion-completada.png") {
+                0
+            } else {
+                3
+            }
+        }
+    }
+}

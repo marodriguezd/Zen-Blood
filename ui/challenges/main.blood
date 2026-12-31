@@ -1,0 +1,1024 @@
+/// Pieza U-13 de la fase UI de Zen-Blood: Desafíos
+/// (ChallengesScreen) — réplica en Blood 0.0.26 de las
+/// stories «desafíos--sin-empezar» y «desafíos--en-curso»
+/// del oráculo (Zen-refresh @ 57bf2eb3) y sus capturas
+/// headless.
+///
+/// Lienzo canónico: 412×915 pt, tema oscuro, español, en
+/// ese lienzo 1rem = 13.184px (hub.css del oráculo). La
+/// pantalla completa cabe en el lienzo (sin scroll): la
+/// cabecera del shell (insignia hexagonal + «Desafíos» en
+/// Syne), la tarjeta hero del día seleccionado y las
+/// cuatro tarjetas de semana con su rejilla de 5 días,
+/// más el botón fantasma de reinicio al pie.
+///
+/// Datos (src/stories/support.tsx y el código de la
+/// pantalla @ 57bf2eb3, verificados): el estado
+/// sin-empezar siembra el perfil vacío — almacén por
+/// defecto, 0 días completados, día seleccionado = 1
+/// (15 s, el primer día no completado: la regla de S-03)
+/// — y el en-curso siembra el perfil demo: días 1–6
+/// completados (actualSec = targetSec + 6), día
+/// seleccionado = 7 (30 s), progreso 6/20 (30 %). Las
+/// plantillas de días son las de L-06: semanas de
+/// 15/30/45/60 s. `pendingSafetyDay` arranca a null en
+/// ambas stories: la tarjeta de seguridad NO forma
+/// parte de la puerta (estado inicial únicamente).
+///
+/// Los textos salen del diccionario del pin
+/// (src/translations.ts), que manda sobre los fallbacks
+/// del TSX: «Semana 1: Adaptación» (sin el «(15s)» del
+/// fallback) y «Reiniciar Reto» (no «Reiniciar Reto al
+/// Día 1»). El subtítulo del hero se trunca con «…» en
+/// el oráculo a este ancho («4 semanas de adaptación
+/// progresiva al …»): se pinta el literal truncado.
+///
+/// Hogar (convención de U-01): paquete Blood
+/// independiente en `ui/challenges/`; el binario se
+/// ejecuta con CWD = `captures/blood/` y escribe los
+/// dos PNG nombrados por los ids de sus stories. La
+/// lógica de `src/` no se toca. Único activo: el PNG
+/// del icono Zen para la insignia hexagonal de la
+/// cabecera (el mismo fichero que U-03/U-06, byte a
+/// byte), versionado junto al paquete.
+namespace challenges
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {
+    img: ui.ImageId,
+    curso: bool,
+}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_INTER_BOLD: u8 = 18u8
+const FACE_SYNE_BOLD: u8 = 19u8
+
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+fn quad(mut ctx: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
+    let a = ui.canvas.Pt { x: x0, y: y0 }
+    let b = ui.canvas.Pt { x: x1, y: y0 }
+    let cc = ui.canvas.Pt { x: x1, y: y1 }
+    let d = ui.canvas.Pt { x: x0, y: y1 }
+    ctx.tri(a, b, cc, ink, ink, ink, 0u32)
+    ctx.tri(a, cc, d, ink, ink, ink, 0u32)
+}
+
+// --- Fondo ambiental (receta de U-05/U-06/U-07) ----------------
+// --zen-bg-ambient: base #11131A y dos lavados radiales; cada
+// lavado va en DOS canvas (fan 24 segmentos + bandas = 168
+// triángulos > el límite de 128 por llamada).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = 17.0 * (1.0 - a) + wr * a
+    let g = 19.0 * (1.0 - a) + wg * a
+    let b = 26.0 * (1.0 - a) + wb * a
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+fn wash_band(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, band: u64, cs: Vec<f32>, sn: Vec<f32>, ts: Vec<f32>) {
+    let t_in = ts[band]
+    let t_out = ts[band + 1]
+    let ink_in = wash_color(t_in, wr, wg, wb, a0)
+    let ink_out = wash_color(t_out, wr, wg, wb, a0)
+    for j in 0..24 {
+        let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+        ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+    }
+}
+
+fn wash_part(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, part: u8) {
+    let cs: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let sn: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    if part == 0u8 {
+        let center = ui.canvas.Pt { x: cx, y: cy }
+        let ink0 = wash_color(0.0, wr, wg, wb, a0)
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        for j in 0..24 {
+            let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+            let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+            ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+        }
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 1u64, cs, sn, ts)
+    } else {
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 2u64, cs, sn, ts)
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 3u64, cs, sn, ts)
+    }
+}
+
+// Lavado 1: radial 120%×90% en (85%, -10%), (165,212,139) al 6 %.
+// Lavado 2: radial 110%×85% en (-10%, 105%), (133,215,174) al 5 %.
+fn paint_wash1a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 0u8)
+}
+
+fn paint_wash1b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 1u8)
+}
+
+fn paint_wash2a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 0u8)
+}
+
+fn paint_wash2b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 1u8)
+}
+
+// --- Fecha civil (días desde epoch, algoritmo de Hinnant) ------
+
+fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if a % b != 0i64 && (a < 0i64) != (b < 0i64) {
+        return q - 1i64
+    }
+    return q
+}
+
+// Día civil (año, mes, día) de un número de día desde epoch.
+fn civil_from_days(z0: i64) -> (i64, i64, i64) {
+    let z = z0 + 719468i64
+    let era = floor_div(z, 146097i64)
+    let doe = z - era * 146097i64
+    let yoe = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+    let y = yoe + era * 400i64
+    let doy = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp = (5i64 * doy + 2i64) / 153i64
+    let d = doy - (153i64 * mp + 2i64) / 5i64 + 1i64
+    let m = if mp < 10i64 { mp + 3i64 } else { mp - 9i64 }
+    let yy = if m <= 2i64 { y + 1i64 } else { y }
+    return (yy, m, d)
+}
+
+// «M/D/YYYY» como toLocaleDateString() en-US del Chromium del
+// arnés (sin ceros a la izquierda en mes y día).
+fn fmt_date(daynum: i64) -> str {
+    let (y, m, d) = civil_from_days(daynum)
+    return "${m}/${d}/${y}"
+}
+
+// «HH:MM AM» como toLocaleTimeString([], {hour:'2-digit',
+// minute:'2-digit'}) en-US: hora de 12 con cero a la izquierda.
+fn fmt_time12(h: i64, mi: i64) -> str {
+    let ap = if h < 12i64 { "AM" } else { "PM" }
+    let h12 = if h % 12i64 == 0i64 { 12i64 } else { h % 12i64 }
+    let hs = if h12 < 10i64 { "0${h12}" } else { "${h12}" }
+    let ms = if mi < 10i64 { "0${mi}" } else { "${mi}" }
+    return "${hs}:${ms} ${ap}"
+}
+
+// formatTime de breathing/text.ts (L-02): «Ns» bajo un minuto;
+// si no, «Ns (Mm)» o «Ns (Mm Rs)».
+fn fmt_ret(sec: i64) -> str {
+    if sec < 60i64 {
+        return "${sec}s"
+    }
+    let m = sec / 60i64
+    let r = sec % 60i64
+    if r > 0i64 {
+        return "${sec}s (${m}m ${r}s)"
+    }
+    return "${sec}s (${m}m)"
+}
+
+// Epoch del arranque (btime de /proc/stat) leído como bytes:
+// la pila no ofrece stat ni reloj de pared.
+fn read_btime() -> i64 needs { std.sys.Fs } {
+    let bytes: Vec<u8> = try { std.sys.Fs.read("/proc/stat")? } catch { std.sys.IoError { .. } => [] }
+    let n = bytes.len()
+    let i = 0u64
+    let val = 0i64
+    while i + 6u64 < n {
+        if bytes[i] == 98u8 && bytes[i + 1] == 116u8 && bytes[i + 2] == 105u8 && bytes[i + 3] == 109u8 && bytes[i + 4] == 101u8 && bytes[i + 5] == 32u8 {
+            let j = i + 6u64
+            while j < n && bytes[j] >= 48u8 && bytes[j] <= 57u8 {
+                val = val * 10i64 + (bytes[j].to_i64() - 48i64)
+                j = j + 1u64
+            }
+            return val
+        }
+        i = i + 1u64
+    }
+    return 0i64
+}
+
+// --- Iconos Lucide (trazos nativos con AA) ---------------------
+
+// Zap 20×20, color secondary (todas las entradas demo retienen
+// ≥60 s: statusFor da Zap + text-secondary). Descomposición
+// del path de lucide del pin a líneas y arcos exactos
+// (conversión SVG extremo→centro; ×20/24, trazo 1.67).
+fn icon_zap(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.5, ink: ink, caps: 1u32 }
+    ctx.arc(ui.canvas.Pt { x: 12.08, y: 2.92 }, 1.25, -2.3551, 0.3393, st)
+    ctx.line(ui.canvas.Pt { x: 11.20, y: 2.03 }, ui.canvas.Pt { x: 3.70, y: 9.53 }, st)
+    ctx.arc(ui.canvas.Pt { x: 4.58, y: 10.42 }, 1.25, 1.5710, 3.9273, st)
+    ctx.line(ui.canvas.Pt { x: 4.58, y: 11.67 }, ui.canvas.Pt { x: 7.92, y: 11.67 }, st)
+    ctx.arc(ui.canvas.Pt { x: 7.92, y: 12.08 }, 0.42, -1.5695, 0.3384, st)
+    ctx.line(ui.canvas.Pt { x: 8.31, y: 12.22 }, ui.canvas.Pt { x: 6.74, y: 16.67 }, st)
+    ctx.arc(ui.canvas.Pt { x: 7.92, y: 17.08 }, 1.25, 0.7856, 3.4809, st)
+    ctx.line(ui.canvas.Pt { x: 8.80, y: 17.97 }, ui.canvas.Pt { x: 16.30, y: 10.47 }, st)
+    ctx.arc(ui.canvas.Pt { x: 15.42, y: 9.58 }, 1.25, -1.5706, 0.7848, st)
+    ctx.line(ui.canvas.Pt { x: 15.42, y: 8.33 }, ui.canvas.Pt { x: 12.09, y: 8.33 }, st)
+    ctx.arc(ui.canvas.Pt { x: 12.09, y: 7.92 }, 0.42, 1.5694, 3.4822, st)
+    ctx.line(ui.canvas.Pt { x: 11.69, y: 7.78 }, ui.canvas.Pt { x: 13.26, y: 3.33 }, st)
+}
+
+fn paint_zap(mut ctx: ui.canvas.Ctx) {
+    icon_zap(mut ctx, c(0x85D7AE, 1.0))
+}
+
+// X 18×18 (botón de borrado por fila), color destructive:
+// «M18 6 6 18» y «m6 6 12 12» (×18/24, trazo 1.5).
+// Calibración del refinamiento (crítica fresca, HIGH-1): los
+// extremos van recogidos 0.5 por lado (5.0..13.0 en vez del
+// 4.5..13.5 nominal) y el lienzo se desplaza (+0.46, +0.5)
+// — con la geometría nominal la cobertura de la pila pintaba
+// 11×11/57 px de tinta rojiza frente a 10×10/52 del oráculo;
+// con esta, la sonda simétrica (R−G≥25, R−B≥25) mide
+// 10×10/52 en las tres filas, idéntico al oráculo.
+fn icon_x(mut ctx: ui.canvas.Ctx, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.5, ink: ink, caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 13.0, y: 5.0 }, ui.canvas.Pt { x: 5.0, y: 13.0 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.0, y: 5.0 }, ui.canvas.Pt { x: 13.0, y: 13.0 }, st)
+}
+
+fn paint_x(mut ctx: ui.canvas.Ctx) {
+    icon_x(mut ctx, c(0xF07A70, 1.0))
+}
+
+// --- Ayudantes de posición (patrón de U-07) --------------------
+
+fn tbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, text: str, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.text_box(key, text, .Fixed(w), .Fixed(h), st)
+    }
+}
+
+fn cbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, paint: (mut ui.canvas.Ctx) -> (), mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.canvas_static(key, ui.Size { w: w, h: h }, paint)
+    }
+}
+
+// Caja con borde de 1px: anillo exterior + relleno interior
+// (el patrón de U-07: el estilo va en columnas sin pad y el
+// relleno en una interior con pad 1, para que el fondo no
+// tape el filete).
+fn rimbox(wrap: str, kstk: str, krim: str, kin: str, kfill: str, x: f32, y: f32, w: f32, h: f32, rim: ui.StyleId, fill: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack(kstk, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            v.col(krim, ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+            v.col(kin, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                v.col(kfill, ui.Box { w: .Fill, h: .Fill, style: fill }) { _v => }
+            }
+        }
+    }
+}
+
+
+// Caja con borde de 2px (la celda seleccionada lleva
+// border-2 tertiary): anillo exterior + relleno interior
+// tras un pad de 2.
+fn rimbox2(wrap: str, kstk: str, krim: str, kin: str, kfill: str, x: f32, y: f32, w: f32, h: f32, rim: ui.StyleId, fill: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack(kstk, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            v.col(krim, ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+            v.col(kin, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(2.0) }) { mut v =>
+                v.col(kfill, ui.Box { w: .Fill, h: .Fill, style: fill }) { _v => }
+            }
+        }
+    }
+}
+
+// Insignia de la cabecera (28×28): el hexágono de
+// `.zen-hex-badge` (27.7 px en el lienzo) con el gradiente
+// 135° del tema oscuro (#A5D48B -> #295017, tokens.css)
+// como abanico de 6 triángulos con color por vértice
+// MUESTREADO sobre la captura del oráculo (la receta de
+// U-05/U-06). Encima va la imagen del icono reducida a
+// 23×23 (la prepara main()).
+fn paint_badge(mut ctx: ui.canvas.Ctx) {
+    let center = ui.canvas.Pt { x: 13.85, y: 13.85 }
+    let inkc = ui.Color.from_rgb(pack(101.0, 143.0, 79.0), 1.0)
+    let xs: Vec<f32> = [13.85, 27.7, 27.7, 13.85, 0.0, 0.0, 13.85]
+    let ys: Vec<f32> = [0.0, 6.93, 20.78, 27.7, 20.78, 6.93, 0.0]
+    let rs: Vec<f32> = [127.0, 79.0, 55.0, 74.0, 114.0, 146.0, 127.0]
+    let gs: Vec<f32> = [172.0, 116.0, 91.0, 115.0, 158.0, 191.0, 172.0]
+    let bs: Vec<f32> = [104.0, 60.0, 38.0, 54.0, 91.0, 121.0, 104.0]
+    for j in 0..6 {
+        let a1 = ui.canvas.Pt { x: xs[j], y: ys[j] }
+        let a2 = ui.canvas.Pt { x: xs[j + 1], y: ys[j + 1] }
+        let i1 = ui.Color.from_rgb(pack(rs[j], gs[j], bs[j]), 1.0)
+        let i2 = ui.Color.from_rgb(pack(rs[j + 1], gs[j + 1], bs[j + 1]), 1.0)
+        ctx.tri(center, a1, a2, inkc, i1, i2, 0u32)
+    }
+}
+
+// Icono Mountain de Lucide a 14 px (×0.5833): el camino
+// vigente en lucide-react@1.96.0 del oráculo, descompuesto
+// en líneas (receta de U-05/U-06). Grosor 0.93, primary.
+fn paint_mountain(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 0.93, ink: c(0xA5D48B, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 4.77, y: 1.99 }, ui.canvas.Pt { x: 3.70, y: 2.06 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.70, y: 2.06 }, ui.canvas.Pt { x: 0.20, y: 11.97 }, st)
+    ctx.line(ui.canvas.Pt { x: 0.20, y: 11.97 }, ui.canvas.Pt { x: 0.75, y: 12.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 0.75, y: 12.75 }, ui.canvas.Pt { x: 11.25, y: 12.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.25, y: 12.75 }, ui.canvas.Pt { x: 11.80, y: 11.97 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.80, y: 11.97 }, ui.canvas.Pt { x: 8.88, y: 3.80 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.88, y: 3.80 }, ui.canvas.Pt { x: 7.88, y: 3.63 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.88, y: 3.63 }, ui.canvas.Pt { x: 7.18, y: 4.79 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.18, y: 4.79 }, ui.canvas.Pt { x: 6.15, y: 4.76 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.15, y: 4.76 }, ui.canvas.Pt { x: 4.77, y: 1.99 }, st)
+}
+
+// Copo de nieve de Lucide a 30 px (×1.25): los 12 caminos
+// del viewBox 24 son líneas puras (24 segmentos). Grosor
+// 2.5 (= 2 × 1.25), secondary: el icono grande del hero.
+fn paint_snow30(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 2.2, ink: c(0x85D7AE, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 12.50, y: 25.00 }, ui.canvas.Pt { x: 10.94, y: 21.88 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.94, y: 21.88 }, ui.canvas.Pt { x: 7.50, y: 22.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.50, y: 5.00 }, ui.canvas.Pt { x: 10.94, y: 8.12 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.94, y: 8.12 }, ui.canvas.Pt { x: 7.50, y: 7.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 17.50, y: 25.00 }, ui.canvas.Pt { x: 19.06, y: 21.88 }, st)
+    ctx.line(ui.canvas.Pt { x: 19.06, y: 21.88 }, ui.canvas.Pt { x: 22.50, y: 22.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 17.50, y: 5.00 }, ui.canvas.Pt { x: 19.06, y: 8.12 }, st)
+    ctx.line(ui.canvas.Pt { x: 19.06, y: 8.12 }, ui.canvas.Pt { x: 22.50, y: 7.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 21.25, y: 26.25 }, ui.canvas.Pt { x: 17.50, y: 18.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 17.50, y: 18.75 }, ui.canvas.Pt { x: 12.50, y: 18.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 21.25, y: 3.75 }, ui.canvas.Pt { x: 17.50, y: 11.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 17.50, y: 11.25 }, ui.canvas.Pt { x: 19.38, y: 15.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.50, y: 15.00 }, ui.canvas.Pt { x: 10.62, y: 15.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.62, y: 15.00 }, ui.canvas.Pt { x: 12.50, y: 11.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 25.00, y: 12.50 }, ui.canvas.Pt { x: 23.12, y: 15.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 23.12, y: 15.00 }, ui.canvas.Pt { x: 25.00, y: 17.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 27.50, y: 15.00 }, ui.canvas.Pt { x: 19.38, y: 15.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 19.38, y: 15.00 }, ui.canvas.Pt { x: 17.50, y: 18.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.00, y: 12.50 }, ui.canvas.Pt { x: 6.88, y: 15.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.88, y: 15.00 }, ui.canvas.Pt { x: 5.00, y: 17.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.75, y: 26.25 }, ui.canvas.Pt { x: 12.50, y: 18.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.50, y: 18.75 }, ui.canvas.Pt { x: 10.62, y: 15.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.75, y: 3.75 }, ui.canvas.Pt { x: 12.50, y: 11.25 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.50, y: 11.25 }, ui.canvas.Pt { x: 17.50, y: 11.25 }, st)
+}
+
+// El mismo copo a 16 px (×0.6667) en primary, grosor
+// 1.33: los títulos de semana.
+fn paint_snow16(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.33, ink: c(0xA5D48B, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 6.67, y: 13.33 }, ui.canvas.Pt { x: 5.83, y: 11.67 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.83, y: 11.67 }, ui.canvas.Pt { x: 4.00, y: 12.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.67, y: 2.67 }, ui.canvas.Pt { x: 5.83, y: 4.33 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.83, y: 4.33 }, ui.canvas.Pt { x: 4.00, y: 4.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.33, y: 13.33 }, ui.canvas.Pt { x: 10.17, y: 11.67 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.17, y: 11.67 }, ui.canvas.Pt { x: 12.00, y: 12.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.33, y: 2.67 }, ui.canvas.Pt { x: 10.17, y: 4.33 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.17, y: 4.33 }, ui.canvas.Pt { x: 12.00, y: 4.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.33, y: 14.00 }, ui.canvas.Pt { x: 9.33, y: 10.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.33, y: 10.00 }, ui.canvas.Pt { x: 6.67, y: 10.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.33, y: 2.00 }, ui.canvas.Pt { x: 9.33, y: 6.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.33, y: 6.00 }, ui.canvas.Pt { x: 10.33, y: 8.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 1.33, y: 8.00 }, ui.canvas.Pt { x: 5.67, y: 8.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.67, y: 8.00 }, ui.canvas.Pt { x: 6.67, y: 6.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 13.33, y: 6.67 }, ui.canvas.Pt { x: 12.33, y: 8.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.33, y: 8.00 }, ui.canvas.Pt { x: 13.33, y: 9.33 }, st)
+    ctx.line(ui.canvas.Pt { x: 14.67, y: 8.00 }, ui.canvas.Pt { x: 10.33, y: 8.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.33, y: 8.00 }, ui.canvas.Pt { x: 9.33, y: 10.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.67, y: 6.67 }, ui.canvas.Pt { x: 3.67, y: 8.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.67, y: 8.00 }, ui.canvas.Pt { x: 2.67, y: 9.33 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.67, y: 14.00 }, ui.canvas.Pt { x: 6.67, y: 10.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.67, y: 10.00 }, ui.canvas.Pt { x: 5.67, y: 8.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.67, y: 2.00 }, ui.canvas.Pt { x: 6.67, y: 6.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.67, y: 6.00 }, ui.canvas.Pt { x: 9.33, y: 6.00 }, st)
+}
+
+// Sparkles de Lucide a 19 px (×0.7917), tertiary, grosor
+// 1.58: la estrella de 4 puntas como polígono de 20
+// segmentos (las puntas redondeadas r=1 y los filetes
+// cóncavos r=2 del path se aproximan por sus extremos:
+// a este tamaño la desviación queda bajo el grosor del
+// trazo), la estrella pequeña de la esquina y el círculo
+// de la esquina opuesta.
+fn paint_sparkles(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.35, ink: c(0xFFB86A, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 8.72, y: 2.22 }, ui.canvas.Pt { x: 9.50, y: 1.29 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.50, y: 1.29 }, ui.canvas.Pt { x: 10.28, y: 2.22 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.28, y: 2.22 }, ui.canvas.Pt { x: 11.11, y: 6.63 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.11, y: 6.63 }, ui.canvas.Pt { x: 12.37, y: 7.89 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.37, y: 7.89 }, ui.canvas.Pt { x: 16.77, y: 8.72 }, st)
+    ctx.line(ui.canvas.Pt { x: 16.77, y: 8.72 }, ui.canvas.Pt { x: 17.71, y: 9.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 17.71, y: 9.50 }, ui.canvas.Pt { x: 16.77, y: 10.28 }, st)
+    ctx.line(ui.canvas.Pt { x: 16.77, y: 10.28 }, ui.canvas.Pt { x: 12.37, y: 11.11 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.37, y: 11.11 }, ui.canvas.Pt { x: 11.11, y: 12.37 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.11, y: 12.37 }, ui.canvas.Pt { x: 10.28, y: 16.77 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.28, y: 16.77 }, ui.canvas.Pt { x: 9.50, y: 17.71 }, st)
+    ctx.line(ui.canvas.Pt { x: 9.50, y: 17.71 }, ui.canvas.Pt { x: 8.72, y: 16.77 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.72, y: 16.77 }, ui.canvas.Pt { x: 7.89, y: 12.37 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.89, y: 12.37 }, ui.canvas.Pt { x: 6.63, y: 11.11 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.63, y: 11.11 }, ui.canvas.Pt { x: 2.22, y: 10.28 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.22, y: 10.28 }, ui.canvas.Pt { x: 1.29, y: 9.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 1.29, y: 9.50 }, ui.canvas.Pt { x: 2.22, y: 8.72 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.22, y: 8.72 }, ui.canvas.Pt { x: 6.63, y: 7.89 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.63, y: 7.89 }, ui.canvas.Pt { x: 7.89, y: 6.63 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.89, y: 6.63 }, ui.canvas.Pt { x: 8.72, y: 2.22 }, st)
+    ctx.line(ui.canvas.Pt { x: 15.83, y: 1.58 }, ui.canvas.Pt { x: 15.83, y: 4.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 14.25, y: 3.17 }, ui.canvas.Pt { x: 17.42, y: 3.17 }, st)
+    ctx.arc(ui.canvas.Pt { x: 3.17, y: 15.83 }, 1.58, 0.0, 6.2832, st)
+}
+
+// Reloj de Lucide a 12 px (×0.5), tertiary, grosor 1.0:
+// la insignia «Pendiente» del hero.
+fn paint_clock(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.0, ink: c(0xFFB86A, 1.0), caps: 1u32 }
+    ctx.arc(ui.canvas.Pt { x: 6.0, y: 6.0 }, 5.0, 0.0, 6.2832, st)
+    ctx.line(ui.canvas.Pt { x: 6.0, y: 3.0 }, ui.canvas.Pt { x: 6.0, y: 6.0 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.0, y: 6.0 }, ui.canvas.Pt { x: 8.0, y: 7.0 }, st)
+}
+
+// Play del CTA (18 px, relleno primary-foreground): el
+// triángulo envolvente del camino de Lucide, calibrado
+// en U-05. Relleno por triángulos: sin AA en las aristas
+// (suelo de la pila).
+fn paint_play(mut ctx: ui.canvas.Ctx) {
+    let ink = c(0x123802, 1.0)
+    let a = ui.canvas.Pt { x: 5.2, y: 3.6 }
+    let b = ui.canvas.Pt { x: 5.2, y: 14.2 }
+    let d = ui.canvas.Pt { x: 15.4, y: 8.9 }
+    ctx.tri(a, b, d, ink, ink, ink, 0u32)
+}
+
+// CheckCircle2 de Lucide a 15 px (×0.625) con
+// fill-primary text-primary-foreground: el círculo va
+// relleno de primary (lo pinta el disco de 12.5, el
+// diámetro r=10 del viewBox) y su trazo es
+// primary-foreground — un anillo oscuro de ~1 px sobre
+// el borde del disco —; la marca, abierta en el SVG, se
+// cierra al rellenar y con su trazo suma ~1.9 de grosor
+// efectivo en primary-foreground.
+fn paint_check(mut ctx: ui.canvas.Ctx) {
+    let rim = ui.canvas.StrokeStyle { width: 1.1, ink: c(0x123802, 1.0), caps: 1u32 }
+    ctx.arc(ui.canvas.Pt { x: 7.5, y: 7.5 }, 5.95, 0.0, 6.2832, rim)
+    let st = ui.canvas.StrokeStyle { width: 1.9, ink: c(0x123802, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 5.63, y: 7.50 }, ui.canvas.Pt { x: 6.88, y: 8.75 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.88, y: 8.75 }, ui.canvas.Pt { x: 9.38, y: 6.25 }, st)
+}
+
+// RotateCcw de Lucide a 15 px (×0.625), destructive,
+// grosor 1.25: el arco de 270° (de (3,12) a (12,3) por el
+// camino largo, pasando por la parte inferior) como
+// polilínea de 18 segmentos — ctx.arc barre en un solo
+// sentido y no reproduce el arco largo —, la curva de
+// cierre a (5.26,5.74)-(3,8) aproximada por dos
+// segmentos y la punta de flecha (3,3)-(3,8)-(8,8).
+fn paint_rotate(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.25, ink: c(0xF07A70, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 1.88, y: 7.50 }, ui.canvas.Pt { x: 2.07, y: 8.96 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.07, y: 8.96 }, ui.canvas.Pt { x: 2.63, y: 10.31 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.63, y: 10.31 }, ui.canvas.Pt { x: 3.52, y: 11.48 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.52, y: 11.48 }, ui.canvas.Pt { x: 4.69, y: 12.37 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.69, y: 12.37 }, ui.canvas.Pt { x: 6.04, y: 12.93 }, st)
+    ctx.line(ui.canvas.Pt { x: 6.04, y: 12.93 }, ui.canvas.Pt { x: 7.50, y: 13.13 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.50, y: 13.13 }, ui.canvas.Pt { x: 8.96, y: 12.93 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.96, y: 12.93 }, ui.canvas.Pt { x: 10.31, y: 12.37 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.31, y: 12.37 }, ui.canvas.Pt { x: 11.48, y: 11.48 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.48, y: 11.48 }, ui.canvas.Pt { x: 12.37, y: 10.31 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.37, y: 10.31 }, ui.canvas.Pt { x: 12.93, y: 8.96 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.93, y: 8.96 }, ui.canvas.Pt { x: 13.13, y: 7.50 }, st)
+    ctx.line(ui.canvas.Pt { x: 13.13, y: 7.50 }, ui.canvas.Pt { x: 12.93, y: 6.04 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.93, y: 6.04 }, ui.canvas.Pt { x: 12.37, y: 4.69 }, st)
+    ctx.line(ui.canvas.Pt { x: 12.37, y: 4.69 }, ui.canvas.Pt { x: 11.48, y: 3.52 }, st)
+    ctx.line(ui.canvas.Pt { x: 11.48, y: 3.52 }, ui.canvas.Pt { x: 10.31, y: 2.63 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.31, y: 2.63 }, ui.canvas.Pt { x: 8.96, y: 2.07 }, st)
+    ctx.line(ui.canvas.Pt { x: 8.96, y: 2.07 }, ui.canvas.Pt { x: 7.50, y: 1.88 }, st)
+    ctx.line(ui.canvas.Pt { x: 7.50, y: 1.88 }, ui.canvas.Pt { x: 4.80, y: 2.90 }, st)
+    ctx.line(ui.canvas.Pt { x: 4.80, y: 2.90 }, ui.canvas.Pt { x: 3.29, y: 3.59 }, st)
+    ctx.line(ui.canvas.Pt { x: 3.29, y: 3.59 }, ui.canvas.Pt { x: 1.88, y: 5.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 1.88, y: 1.88 }, ui.canvas.Pt { x: 1.88, y: 5.00 }, st)
+    ctx.line(ui.canvas.Pt { x: 1.88, y: 5.00 }, ui.canvas.Pt { x: 5.00, y: 5.00 }, st)
+}
+
+// Punto de estado de celda (4.94 px): círculo relleno.
+fn dot_at(wrap: str, key: str, x: f32, y: f32, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.col(key, ui.Box { w: .Fixed(4.94), h: .Fixed(4.94), style: st }) { _v => }
+    }
+}
+
+// Etiquetas de día y objetivo (literales: la rejilla es
+// fija, 20 días en 4 semanas de 15/30/45/60 s).
+fn day_name(day: i64) -> str {
+    if day == 1i64 { return "D1" }
+    if day == 2i64 { return "D2" }
+    if day == 3i64 { return "D3" }
+    if day == 4i64 { return "D4" }
+    if day == 5i64 { return "D5" }
+    if day == 6i64 { return "D6" }
+    if day == 7i64 { return "D7" }
+    if day == 8i64 { return "D8" }
+    if day == 9i64 { return "D9" }
+    if day == 10i64 { return "D10" }
+    if day == 11i64 { return "D11" }
+    if day == 12i64 { return "D12" }
+    if day == 13i64 { return "D13" }
+    if day == 14i64 { return "D14" }
+    if day == 15i64 { return "D15" }
+    if day == 16i64 { return "D16" }
+    if day == 17i64 { return "D17" }
+    if day == 18i64 { return "D18" }
+    if day == 19i64 { return "D19" }
+    return "D20"
+}
+
+fn week_title(w: i64) -> str {
+    if w == 0i64 { return "Semana 1: Adaptación" }
+    if w == 1i64 { return "Semana 2: Resiliencia" }
+    if w == 2i64 { return "Semana 3: Fortaleza" }
+    return "Semana 4: Maestría"
+}
+
+fn week_target(w: i64) -> str {
+    if w == 0i64 { return "15s" }
+    if w == 1i64 { return "30s" }
+    if w == 2i64 { return "45s" }
+    return "60s"
+}
+
+fn page(s: State, mut v: ui.View<Msg>) {
+    // --- Estilos ------------------------------------------------
+    let ambient = v.style(ui.Style { bg: .Some(c(0x11131A, 1.0)) })
+    // Tarjetas glass (rounded-3xl): anillo ring-foreground/10
+    // y relleno card pre-mezclado a su meseta medida
+    // (24,25,33) — el blur es inalcanzable en Linux (suelo
+    // QUAD_FROST). Receta de U-09: nominal squircle
+    // 34.5/33.5 para el radio circular CSS ≈29.
+    let card_rim = v.style(ui.Style {
+        bg: .Some(c(0x272A2F, 1.0)),
+        radius: 36.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let card_fill = v.style(ui.Style {
+        bg: .Some(c(0x181921, 1.0)),
+        radius: 35.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Insignia de conteo: píldora primary-container con
+    // anillo primary/25 pre-mezclado (67,104,74).
+    let pc_rim = v.style(ui.Style {
+        bg: .Some(c(0x43684A, 1.0)),
+        radius: 9.9,
+        corners: ui.CornerShape.Circle,
+    })
+    let pc_fill = v.style(ui.Style {
+        bg: .Some(c(0x224434, 1.0)),
+        radius: 8.9,
+        corners: ui.CornerShape.Circle,
+    })
+    // Caja del icono del hero (rounded-2xl): borde
+    // foreground/10 medido (44,48,52), relleno
+    // foreground/6 pre-mezclado (37,39,46).
+    let icon_rim = v.style(ui.Style {
+        bg: .Some(c(0x2C3034, 1.0)),
+        radius: 25.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let icon_fill = v.style(ui.Style {
+        bg: .Some(c(0x25272E, 1.0)),
+        radius: 24.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Insignia de estado: píldora tertiary/10 (47,43,40)
+    // con anillo tertiary/50 pre-mezclado (140,105,70).
+    let st_rim = v.style(ui.Style {
+        bg: .Some(c(0x8C6946, 1.0)),
+        radius: 8.7,
+        corners: ui.CornerShape.Circle,
+    })
+    let st_fill = v.style(ui.Style {
+        bg: .Some(c(0x2F2B28, 1.0)),
+        radius: 7.7,
+        corners: ui.CornerShape.Circle,
+    })
+    // Celdas de día (rounded-2xl): pendiente fg/3
+    // (30,32,39) con borde fg/10; completada
+    // primary-container/60 (30,51,44) con borde
+    // primary/30 (66,81,65); seleccionada tertiary/10
+    // (47,43,40) con borde tertiary de 2 px.
+    let cell_rim = v.style(ui.Style {
+        bg: .Some(c(0x2C3034, 1.0)),
+        radius: 11.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let cell_fill = v.style(ui.Style {
+        bg: .Some(c(0x1E2027, 1.0)),
+        radius: 10.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let done_rim = v.style(ui.Style {
+        bg: .Some(c(0x425141, 1.0)),
+        radius: 11.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let done_fill = v.style(ui.Style {
+        bg: .Some(c(0x1E332C, 1.0)),
+        radius: 10.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let sel_rim = v.style(ui.Style {
+        bg: .Some(c(0xFFB86A, 1.0)),
+        radius: 11.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let sel_fill = v.style(ui.Style {
+        bg: .Some(c(0x2F2B28, 1.0)),
+        radius: 9.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Barra de progreso: pista foreground/10 (45,47,53)
+    // e indicador primary, ambos rounded-full.
+    let track_st = v.style(ui.Style {
+        bg: .Some(c(0x2D2F35, 1.0)),
+        radius: 4.12,
+        corners: ui.CornerShape.Circle,
+    })
+    let pfill_st = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 4.12,
+        corners: ui.CornerShape.Circle,
+    })
+    // Botón Continuar (lg-pill-bold): primary pleno,
+    // radio [0.75rem] ≈ 9.89 -> nominal 7.4 (receta U-09).
+    let btn_st = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 7.4,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Disco de día completado y puntos de estado.
+    let disc_st = v.style(ui.Style {
+        bg: .Some(c(0xA5D48B, 1.0)),
+        radius: 6.25,
+        corners: ui.CornerShape.Circle,
+    })
+    let dot_sel = v.style(ui.Style {
+        bg: .Some(c(0xFFB86A, 1.0)),
+        radius: 2.47,
+        corners: ui.CornerShape.Circle,
+    })
+    let dot_mut = v.style(ui.Style {
+        bg: .Some(c(0x727876, 1.0)),
+        radius: 2.47,
+        corners: ui.CornerShape.Circle,
+    })
+    // Botón de reinicio: destructive/10 (39,29,34) con
+    // anillo destructive/35 (95,59,56), radio [0.75rem].
+    let reset_rim = v.style(ui.Style {
+        bg: .Some(c(0x5F3B38, 1.0)),
+        radius: 7.4,
+        corners: ui.CornerShape.Squircle,
+    })
+    let reset_fill = v.style(ui.Style {
+        bg: .Some(c(0x271D22, 1.0)),
+        radius: 6.4,
+        corners: ui.CornerShape.Squircle,
+    })
+    // --- Textos -------------------------------------------------
+    let title_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 17.8, line_height: 25.4, align: ui.TextAlign.Left },
+    })
+    let label_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 9.5, line_height: 14.6, align: ui.TextAlign.Left },
+    })
+    let count_st = v.style(ui.Style {
+        color: .Some(c(0xC4EEB2, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 9.9, line_height: 12.6, align: ui.TextAlign.Center },
+    })
+    let h3_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: 19.1, line_height: 23.9, align: ui.TextAlign.Left },
+    })
+    let sub1_st = v.style(ui.Style {
+        color: .Some(c(0xCDD1CB, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.2, line_height: 16.8, align: ui.TextAlign.Left },
+    })
+    let sub2_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.8, line_height: 16.2, align: ui.TextAlign.Left },
+    })
+    let status_st = v.style(ui.Style {
+        color: .Some(c(0xFFB86A, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 9.9, line_height: 12.6, align: ui.TextAlign.Left },
+    })
+    let day_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 14.2, line_height: 21.4, align: ui.TextAlign.Left },
+    })
+    let instr_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.6, line_height: 18.85, align: ui.TextAlign.Left },
+    })
+    let prog_l_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 10.8, line_height: 16.2, align: ui.TextAlign.Left },
+    })
+    let prog_v_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 10.8, line_height: 16.2, align: ui.TextAlign.Right },
+    })
+    let btn_st_t = v.style(ui.Style {
+        color: .Some(c(0x123802, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.5, line_height: 13.6, align: ui.TextAlign.Left },
+    })
+    let week_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 12.1, line_height: 18.2, align: ui.TextAlign.Left },
+    })
+    let cell_d_fg = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 10.8, line_height: 15.1, align: ui.TextAlign.Center },
+    })
+    let cell_t_fg = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 8.6, line_height: 12.9, align: ui.TextAlign.Center },
+    })
+    let cell_t_mu = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 8.6, line_height: 12.9, align: ui.TextAlign.Center },
+    })
+    let reset_st = v.style(ui.Style {
+        color: .Some(c(0xF07A70, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 11.5, line_height: 13.6, align: ui.TextAlign.Left },
+    })
+
+    let curso = s.curso
+    let sel_day = if curso { 7i64 } else { 1i64 }
+
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1a", ui.Size { w: W, h: H }, paint_wash1a)
+        v.canvas_static("wash1b", ui.Size { w: W, h: H }, paint_wash1b)
+        v.canvas_static("wash2a", ui.Size { w: W, h: H }, paint_wash2a)
+        v.canvas_static("wash2b", ui.Size { w: W, h: H }, paint_wash2b)
+
+        // --- Cabecera del shell ---
+        cbox("hdr.badgew", "hdr.badge", 8.24, 11.21, 27.7, 27.7, paint_badge, mut v)
+        v.col("hdr.imgw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 10.74, top: 13.71, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.image("badgeimg", ui.Size { w: 22.7, h: 22.7 }, s.img)
+        }
+        tbox("hdr.titlew", "hdr.title", 44.18, 10.3, 220.0, 25.4, "Desafíos", title_st, mut v)
+
+        // --- Tarjeta hero ---
+        rimbox("hero.stkw", "hero.stk", "hero.rim", "hero.in", "hero.fill", 8.24, 50.6, 395.52, 291.2, card_rim, card_fill, mut v)
+        cbox("hero.mtnw", "hero.mtn", 24.72, 70.6, 14.0, 14.0, paint_mountain, mut v)
+        tbox("hero.labelw", "hero.label", 43.66, 70.3, 150.0, 14.6, "DESAFÍO ACTIVO", label_st, mut v)
+        if curso {
+            rimbox("hero.cntw", "hero.cntstk", "hero.cntrim", "hero.cntin", "hero.cntfill", 313.48, 68.08, 73.8, 19.78, pc_rim, pc_fill, mut v)
+            tbox("hero.cnttextw", "hero.cnttext", 313.48, 71.7, 73.8, 12.6, "6/20 (30%)", count_st, mut v)
+        } else {
+            rimbox("hero.cntw", "hero.cntstk", "hero.cntrim", "hero.cntin", "hero.cntfill", 319.48, 68.08, 67.8, 19.78, pc_rim, pc_fill, mut v)
+            tbox("hero.cnttextw", "hero.cnttext", 319.48, 71.7, 67.8, 12.6, "0/20 (0%)", count_st, mut v)
+        }
+        rimbox("hero.iconw", "hero.iconstk", "hero.iconrim", "hero.iconin", "hero.iconfill", 24.72, 107.16, 46.15, 46.15, icon_rim, icon_fill, mut v)
+        cbox("hero.snoww", "hero.snow", 32.8, 115.2, 30.0, 30.0, paint_snow30, mut v)
+        tbox("hero.h3w", "hero.h3", 82.41, 100.96, 220.0, 23.9, "Ducha Fría", h3_st, mut v)
+        tbox("hero.sub1w", "hero.sub1", 82.41, 126.5, 230.0, 16.8, "Reto de 20 Días de Ducha Fría", sub1_st, mut v)
+        tbox("hero.sub2w", "hero.sub2", 82.41, 143.3, 230.0, 16.2, "4 semanas de adaptación progresiva al …", sub2_st, mut v)
+        rimbox("hero.statusw", "hero.statusstk", "hero.statusrim", "hero.statusin", "hero.statusfill", 310.4, 104.6, 76.88, 17.5, st_rim, st_fill, mut v)
+        cbox("hero.clockw", "hero.clock", 316.9, 107.35, 12.0, 12.0, paint_clock, mut v)
+        tbox("hero.statustextw", "hero.statustext", 332.4, 107.1, 52.0, 12.6, "Pendiente", status_st, mut v)
+        cbox("hero.sparkw", "hero.spark", 24.72, 172.1, 19.0, 19.0, paint_sparkles, mut v)
+        if curso {
+            tbox("hero.dayw", "hero.day", 50.31, 169.9, 200.0, 21.4, "Día 7 (30s)", day_st, mut v)
+            tbox("hero.ins1w", "hero.ins1", 24.72, 196.2, 362.56, 18.85, "Dúchate con agua caliente normalmente. Al terminar, gira a", instr_st, mut v)
+            tbox("hero.ins2w", "hero.ins2", 24.72, 215.05, 362.56, 18.85, "fría y mantén la calma durante 30 segundos.", instr_st, mut v)
+            tbox("hero.progvw", "hero.progv", 287.28, 247.1, 100.0, 16.2, "6/20 (30%)", prog_v_st, mut v)
+        } else {
+            tbox("hero.dayw", "hero.day", 50.31, 169.9, 200.0, 21.4, "Día 1 (15s)", day_st, mut v)
+            tbox("hero.ins1w", "hero.ins1", 24.72, 196.2, 362.56, 18.85, "Dúchate con agua caliente normalmente. Al terminar, gira a", instr_st, mut v)
+            tbox("hero.ins2w", "hero.ins2", 24.72, 215.05, 362.56, 18.85, "fría y mantén la calma durante 15 segundos.", instr_st, mut v)
+            tbox("hero.progvw", "hero.progv", 287.28, 247.1, 100.0, 16.2, "0/20 (0%)", prog_v_st, mut v)
+        }
+        tbox("hero.proglw", "hero.progl", 24.72, 247.1, 200.0, 16.2, "Progreso del reto", prog_l_st, mut v)
+        v.col("hero.trackw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 24.72, top: 269.9, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.col("hero.track", ui.Box { w: .Fixed(362.56), h: .Fixed(8.24), style: track_st }) { _v => }
+        }
+        if curso {
+            v.col("hero.pfillw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 24.72, top: 269.9, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.col("hero.pfill", ui.Box { w: .Fixed(108.77), h: .Fixed(8.24), style: pfill_st }) { _v => }
+            }
+        }
+        v.col("hero.btnw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 24.72, top: 294.6, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.col("hero.btn", ui.Box { w: .Fixed(362.56), h: .Fixed(29.66), style: btn_st }) { _v => }
+        }
+        cbox("hero.playw", "hero.play", 168.0, 300.4, 18.0, 18.0, paint_play, mut v)
+        tbox("hero.btntextw", "hero.btntext", 189.0, 300.6, 60.0, 13.6, "Continuar", btn_st_t, mut v)
+
+        // --- Tarjetas de semana ---
+        for w in 0..4 {
+            let wi = w.to_i64()
+            let top = 357.4 + 128.0 * w.to_f32()
+            rimbox("wk.stkw${w}", "wk.stk${w}", "wk.rim${w}", "wk.in${w}", "wk.fill${w}", 8.24, top, 395.52, 117.1, card_rim, card_fill, mut v)
+            cbox("wk.snoww${w}", "wk.snow${w}", 19.78, top + 12.5, 16.0, 16.0, paint_snow16, mut v)
+            tbox("wk.titlew${w}", "wk.title${w}", 40.72, top + 11.5, 300.0, 18.2, week_title(wi), week_st, mut v)
+            for d in 0..5 {
+                let day = wi * 5i64 + d.to_i64() + 1i64
+                let cx = 19.78 + 75.67 * d.to_f32()
+                let cy = top + 39.6
+                let done = curso && day <= 6i64
+                let selected = day == sel_day
+                if selected {
+                    rimbox2("c.stkw${w}.${d}", "c.stk${w}.${d}", "c.rim${w}.${d}", "c.in${w}.${d}", "c.fill${w}.${d}", cx, cy, 69.74, 65.92, sel_rim, sel_fill, mut v)
+                } else if done {
+                    rimbox("c.stkw${w}.${d}", "c.stk${w}.${d}", "c.rim${w}.${d}", "c.in${w}.${d}", "c.fill${w}.${d}", cx, cy, 69.74, 65.92, done_rim, done_fill, mut v)
+                } else {
+                    rimbox("c.stkw${w}.${d}", "c.stk${w}.${d}", "c.rim${w}.${d}", "c.in${w}.${d}", "c.fill${w}.${d}", cx, cy, 69.74, 65.92, cell_rim, cell_fill, mut v)
+                }
+                if done {
+                    tbox("c.dw${w}.${d}", "c.d${w}.${d}", cx, cy + 8.5, 69.74, 15.1, day_name(day), cell_d_fg, mut v)
+                    tbox("c.tw${w}.${d}", "c.t${w}.${d}", cx, cy + 26.2, 69.74, 12.9, week_target(wi), cell_t_fg, mut v)
+                    v.col("c.discw${w}.${d}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: cx + 28.62, top: cy + 42.75, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.col("c.disc${w}.${d}", ui.Box { w: .Fixed(12.5), h: .Fixed(12.5), style: disc_st }) { _v => }
+                    }
+                    cbox("c.checkw${w}.${d}", "c.check${w}.${d}", cx + 27.37, cy + 41.5, 15.0, 15.0, paint_check, mut v)
+                } else {
+                    tbox("c.dw${w}.${d}", "c.d${w}.${d}", cx, cy + 8.5, 69.74, 15.1, day_name(day), cell_d_fg, mut v)
+                    tbox("c.tw${w}.${d}", "c.t${w}.${d}", cx, cy + 26.2, 69.74, 12.9, week_target(wi), cell_t_mu, mut v)
+                    if selected {
+                        dot_at("c.dotw${w}.${d}", "c.dot${w}.${d}", cx + 32.4, cy + 44.8, dot_sel, mut v)
+                    } else {
+                        dot_at("c.dotw${w}.${d}", "c.dot${w}.${d}", cx + 32.4, cy + 44.8, dot_mut, mut v)
+                    }
+                }
+            }
+        }
+
+        // --- Botón de reinicio ---
+        rimbox("reset.stkw", "reset.stk", "reset.rim", "reset.in", "reset.fill", 141.5, 886.9, 129.0, 26.37, reset_rim, reset_fill, mut v)
+        cbox("reset.iconw", "reset.icon", 156.5, 892.6, 15.0, 15.0, paint_rotate, mut v)
+        tbox("reset.textw", "reset.text", 177.4, 890.7, 80.0, 13.6, "Reiniciar Reto", reset_st, mut v)
+    }
+}
+
+fn draw_sin(s: State, mut v: ui.View<Msg>) {
+    page(s, mut v)
+}
+
+fn draw_curso(s: State, mut v: ui.View<Msg>) {
+    page(s, mut v)
+}
+
+// Máscara hexagonal del clip-path sobre el PNG 512 (la de
+// U-03): semiancho por tramos según la altura.
+fn in_hex(x: f32, y: f32) -> bool {
+    if y < 128.0 {
+        let t = y / 128.0
+        let lx = 256.0 * (1.0 - t)
+        let rx = 256.0 + 256.0 * t
+        return x >= lx && x <= rx
+    }
+    if y > 384.0 {
+        let t = (y - 384.0) / 128.0
+        let lx = 256.0 * t
+        let rx = 512.0 - 256.0 * t
+        return x >= lx && x <= rx
+    }
+    return true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            // Activo de la insignia: el PNG 512×512 extraído
+            // del SVG del oráculo, versionado junto al
+            // paquete (el mismo fichero que U-03/U-06, byte
+            // a byte). El CWD de captura es captures/blood.
+            let bytes: Vec<u8> = try { std.sys.Fs.read("../../repo/ui/challenges/zen-icon.png")? } catch { std.sys.IoError { .. } => [] }
+            if bytes.len() == 0u64 {
+                return 10
+            }
+            let img = try { image.decode(bytes, image.Caps.default())? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => image.Image { w: 0u32, h: 0u32, pixels: [] } }
+            if img.w == 0u32 {
+                return 11
+            }
+            let w = img.w.to_u64()
+            let bpp = img.pixels.len() / (w * img.h.to_u64())
+            if bpp != 3u64 && bpp != 4u64 {
+                return 12
+            }
+            // RGBA 23×23: máscara hexagonal a 512 y
+            // reducción por ÁREA ponderada por alfa
+            // directamente al tamaño de pantalla (512 ->
+            // 23), la ruta de U-03/U-06.
+            let out_dim = 23u64
+            let cell = 512.0f32 / 23.0f32
+            let rgba: Vec<u8> = []
+            for ty in 0..out_dim {
+                for tx in 0..out_dim {
+                    let x0 = tx.to_f32() * cell
+                    let x1 = x0 + cell
+                    let y0 = ty.to_f32() * cell
+                    let y1 = y0 + cell
+                    let px0 = x0.floor().to_u64()
+                    let py0 = y0.floor().to_u64()
+                    let sa = 0.0f32
+                    let sr = 0.0f32
+                    let sg = 0.0f32
+                    let sb = 0.0f32
+                    for py in py0..(py0 + 20u64) {
+                        let fy = py.to_f32()
+                        let oy = (if y1 < fy + 1.0 { y1 } else { fy + 1.0 }) - (if y0 > fy { y0 } else { fy })
+                        if oy > 0.0 && py < 512u64 {
+                            for px in px0..(px0 + 20u64) {
+                                let fx = px.to_f32()
+                                let ox = (if x1 < fx + 1.0 { x1 } else { fx + 1.0 }) - (if x0 > fx { x0 } else { fx })
+                                if ox > 0.0 && px < 512u64 && in_hex(fx + 0.5, fy + 0.5) {
+                                    let idx = (py * w + px) * bpp
+                                    let a = if bpp == 4u64 { img.pixels[idx + 3].to_f32() / 255.0 } else { 1.0 }
+                                    let wgt = ox * oy * a
+                                    sa = sa + wgt
+                                    sr = sr + img.pixels[idx].to_f32() * wgt
+                                    sg = sg + img.pixels[idx + 1].to_f32() * wgt
+                                    sb = sb + img.pixels[idx + 2].to_f32() * wgt
+                                }
+                            }
+                        }
+                    }
+                    if sa > 0.0 {
+                        rgba.push((sr / sa).round().to_u8())
+                        rgba.push((sg / sa).round().to_u8())
+                        rgba.push((sb / sa).round().to_u8())
+                        rgba.push((sa / (cell * cell) * 255.0).round().to_u8())
+                    } else {
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                        rgba.push(0u8)
+                    }
+                }
+            }
+            // El lienzo de la puerta es 412×915 px a escala
+            // 1: el modo Headless arranca a escala 2 por
+            // defecto y hay que pedir BackingScale.Scale1x
+            // al abrir.
+            let sh = ui.Window.open(W, H, "challenges", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+            if !sh.is_open() {
+                return 2
+            }
+            // Las mismas tipografías empaquetadas del
+            // oráculo, resueltas por fontconfig desde
+            // ~/.fonts/zen.
+            let _ = sh.font(FACE_INTER, "Inter", 4u8)
+            let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+            let _ = sh.font(FACE_INTER_BOLD, "Inter", 7u8)
+            let _ = sh.font(FACE_SYNE_BOLD, "Syne", 7u8)
+            let id = sh.upload_image(rgba, out_dim, out_dim)
+            let s1 = State { img: id, curso: false }
+            let w1 = ui.Scene.open<Msg>(64u64, W, H)
+            w1.prefer(.Instant)
+            let kind1 = w1.step_host_with(s1, mut sh, draw_sin)
+            let _ = sh.present_offscreen(mut w1, kind1, true)
+            if !sh.screenshot("pantallas-desafíos--sin-empezar.png") {
+                return 3
+            }
+            let s2 = State { img: id, curso: true }
+            let w2 = ui.Scene.open<Msg>(64u64, W, H)
+            w2.prefer(.Instant)
+            let kind2 = w2.step_host_with(s2, mut sh, draw_curso)
+            let _ = sh.present_offscreen(mut w2, kind2, true)
+            if sh.screenshot("pantallas-desafíos--en-curso.png") {
+                0
+            } else {
+                4
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+shell
+*.png
+!zen-icon.png
+!emoji-fire.png
+!emoji-flag-es.png

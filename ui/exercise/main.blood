@@ -1,0 +1,997 @@
+/// Pieza U-16 de la fase UI de Zen-Blood: Respiración ·
+/// Ejercicio (BreathingExerciseScreen) — réplica en
+/// Blood 0.0.26 de las stories
+/// «respiración-ejercicio--en-curso» y
+/// «respiración-ejercicio--en-pausa» del oráculo
+/// (Zen-refresh @ 57bf2eb3) y sus capturas headless.
+///
+/// Lienzo canónico: 412×915 pt, tema oscuro, español; en
+/// ese lienzo 1rem = 13.184px (hub.css del oráculo).
+///
+/// Datos (BreathingExerciseScreen.stories.tsx y el código
+/// de la pantalla @ 57bf2eb3, verificados): ambas stories
+/// crean la sesión con makeBreathingSession({ phase:
+/// 'breathing', currentRound: 2, currentBreath: 12,
+/// breathSubPhase: 'inhale', isPlaying: true }) dentro de
+/// BreathingFrame; la de pausa añade isPaused = true.
+/// Configuración DEFAULT_BREATHING_CONFIG (L-10): 3
+/// rondas, 30 respiraciones → progreso de la esfera
+/// 12/30 = 40 %, contador = 12, no es la última
+/// respiración → la instrucción es «Inhala
+/// profundamente» (breatheIn). Escala de la esfera: en
+/// curso 1.35 (inhale en reproducción, duración
+/// timings.inhale); en pausa 1.25 (inhale pausado,
+/// duración 0). isPulsing no se pasa: opacidades del SVG
+/// 0.22 (onda exterior) / 0.45 (halo) / 0.32 (onda media).
+/// El control de pausa muestra «Pausa» en curso y
+/// «Reanudar» con icono Play en pausa; la fila de
+/// controles se centra como grupo, así que al crecer el
+/// botón de pausa (125 -> 147px) el de reinicio se
+/// desplaza 11px a la izquierda (medido).
+///
+/// LA ESFERA SALE MINIATURA EN LA CAPTURA DEL ORÁCULO, y
+/// es la captura lo que se replica (el mecanismo completo
+/// está documentado en la ficha de U-15): el decorador de
+/// Storybook no aplica las clases .zen-view/.view-bubble
+/// del shell, así que las reglas de hub.css que dan a la
+/// esfera su tamaño (clamp 140px…) no se aplican; sin
+/// ancho CSS, la caja de la esfera se dimensiona por su
+/// único contenido en flujo — el contador «12» sin clase
+/// is-timer (sin font-size en línea; hereda 13.184px) —
+/// y queda en ≈20×20px, que con la escala se ven ≈27px
+/// (curso) / ≈25px (pausa) con el contador desbordándola.
+/// Medido sobre las capturas: cuerpo x 196..215,
+/// y 371..394 (curso); centro (206, 382.5) en ambos
+/// estados; factor viewBox->pantalla 0.128 (curso,
+/// escala 1.35) y 0.1185 (pausa, escala 1.25 = 0.128 ×
+/// 1.25/1.35). En la app real (con el shell) la esfera
+/// es grande: esto es un artefacto del entorno de
+/// stories.
+///
+/// La esfera (BreathingSphere) nació en U-14 y se
+/// reutiliza aquí con el tema breathing (degradado
+/// #f2a541 -> #d46c22, resplandor rgba(242,165,65,0.45),
+/// borde rgba(255,184,106,0.75)). El indicador de fase
+/// del propio hexágono está suprimido por CSS en esta
+/// pantalla ([&_.sphere-phase-indicator]:[display:none]!):
+/// la fila visible es BreathingPhasePills (Respiración
+/// activa, en el ámbar de su fase #f2a541). El anillo de
+/// progreso va al 40 %: pista blanca al 15 % en todo el
+/// perímetro y arco en --primary (#A5D48B) sobre el
+/// primer 40 % del path desde su arranque (87.88, 21) —
+/// a este factor el arco mide ≈0.5px de ancho y lee como
+/// un aclarado del perímetro este (medido). Las
+/// animaciones de halo/ripples NO las detiene
+/// prefers-reduced-motion en el pin: la foto de puerta
+/// las congela en el estado medido de la captura del
+/// oráculo (precedente U-12/U-14/U-15).
+///
+/// Hogar (convención de U-01): paquete Blood
+/// independiente en `ui/exercise/`; el binario se ejecuta
+/// con CWD = `captures/blood/` y escribe los PNG
+/// nombrados por los id de sus stories. La lógica de
+/// `src/` no se toca. Sin activos: la pantalla es lienzo
+/// y texto puros.
+namespace exercise
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+}
+
+@derive(Copy)
+pub struct State {
+    paused: bool,
+}
+
+const W: f32 = 412.0
+const H: f32 = 915.0
+const REM: f32 = 13.184
+
+// Caras registradas en la ventana anfitriona (slots FACE_USER+).
+const FACE_INTER: u8 = 16u8
+const FACE_INTER_MED: u8 = 17u8
+const FACE_INTER_BOLD: u8 = 18u8
+const FACE_SYNE_BOLD: u8 = 19u8
+
+// Factores viewBox->pantalla de la esfera miniatura:
+// curso (escala 1.35) y pausa (escala 1.25).
+const FAC_CURSO: f32 = 0.128
+const FAC_PAUSA: f32 = 0.1185
+
+
+fn c(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pack(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.round().to_u32()
+    let gi = g.round().to_u32()
+    let bi = b.round().to_u32()
+    (ri << 16) | (gi << 8) | bi
+}
+
+fn quad(mut ctx: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
+    let a = ui.canvas.Pt { x: x0, y: y0 }
+    let b = ui.canvas.Pt { x: x1, y: y0 }
+    let cc = ui.canvas.Pt { x: x1, y: y1 }
+    let d = ui.canvas.Pt { x: x0, y: y1 }
+    ctx.tri(a, b, cc, ink, ink, ink, 0u32)
+    ctx.tri(a, cc, d, ink, ink, ink, 0u32)
+}
+
+// --- Fondo ambiental (receta de U-05/U-06/U-07) ----------------
+// --zen-bg-ambient: base #11131A y dos lavados radiales; cada
+// lavado va en DOS canvas (fan 24 segmentos + bandas = 168
+// triángulos > el límite de 128 por llamada).
+fn wash_color(t: f32, wr: f32, wg: f32, wb: f32, a0: f32) -> ui.Color {
+    let a = a0 * (1.0 - t / 0.55)
+    if a < 0.0 {
+        a = 0.0
+    }
+    let r = 17.0 * (1.0 - a) + wr * a
+    let g = 19.0 * (1.0 - a) + wg * a
+    let b = 26.0 * (1.0 - a) + wb * a
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+fn wash_band(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, band: u64, cs: Vec<f32>, sn: Vec<f32>, ts: Vec<f32>) {
+    let t_in = ts[band]
+    let t_out = ts[band + 1]
+    let ink_in = wash_color(t_in, wr, wg, wb, a0)
+    let ink_out = wash_color(t_out, wr, wg, wb, a0)
+    for j in 0..24 {
+        let p00 = ui.canvas.Pt { x: cx + rx * t_in * cs[j], y: cy + ry * t_in * sn[j] }
+        let p01 = ui.canvas.Pt { x: cx + rx * t_in * cs[j + 1], y: cy + ry * t_in * sn[j + 1] }
+        let p10 = ui.canvas.Pt { x: cx + rx * t_out * cs[j], y: cy + ry * t_out * sn[j] }
+        let p11 = ui.canvas.Pt { x: cx + rx * t_out * cs[j + 1], y: cy + ry * t_out * sn[j + 1] }
+        ctx.tri(p00, p10, p11, ink_in, ink_out, ink_out, 0u32)
+        ctx.tri(p00, p11, p01, ink_in, ink_out, ink_in, 0u32)
+    }
+}
+
+fn wash_part(mut ctx: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, wr: f32, wg: f32, wb: f32, a0: f32, part: u8) {
+    let cs: Vec<f32> = [1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0]
+    let sn: Vec<f32> = [0.0, 0.25882, 0.5, 0.70711, 0.86603, 0.96593, 1.0, 0.96593, 0.86603, 0.70711, 0.5, 0.25882, 0.0, -0.25882, -0.5, -0.70711, -0.86603, -0.96593, -1.0, -0.96593, -0.86603, -0.70711, -0.5, -0.25882, 0.0]
+    let ts: Vec<f32> = [0.0, 0.14, 0.28, 0.42, 0.55]
+    if part == 0u8 {
+        let center = ui.canvas.Pt { x: cx, y: cy }
+        let ink0 = wash_color(0.0, wr, wg, wb, a0)
+        let ink1 = wash_color(ts[1], wr, wg, wb, a0)
+        for j in 0..24 {
+            let a1 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j], y: cy + ry * ts[1] * sn[j] }
+            let a2 = ui.canvas.Pt { x: cx + rx * ts[1] * cs[j + 1], y: cy + ry * ts[1] * sn[j + 1] }
+            ctx.tri(center, a1, a2, ink0, ink1, ink1, 0u32)
+        }
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 1u64, cs, sn, ts)
+    } else {
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 2u64, cs, sn, ts)
+        wash_band(mut ctx, cx, cy, rx, ry, wr, wg, wb, a0, 3u64, cs, sn, ts)
+    }
+}
+
+// Lavado 1: radial 120%×90% en (85%, -10%), (165,212,139) al 6 %.
+// Lavado 2: radial 110%×85% en (-10%, 105%), (133,215,174) al 5 %.
+fn paint_wash1a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 0u8)
+}
+
+fn paint_wash1b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, 350.2, -91.5, 494.4, 823.5, 165.0, 212.0, 139.0, 0.06, 1u8)
+}
+
+fn paint_wash2a(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 0u8)
+}
+
+fn paint_wash2b(mut ctx: ui.canvas.Ctx) {
+    wash_part(mut ctx, -41.2, 960.8, 453.2, 777.8, 133.0, 215.0, 174.0, 0.05, 1u8)
+}
+
+// El campo ambiental analítico (la misma matemática que los
+// lavados pintados): sirve para premezclar colores sobre el
+// fondo real en cada punto (receta de U-12).
+fn ambient_at(x: f32, y: f32) -> (f32, f32, f32) {
+    let r = 17.0f32
+    let g = 19.0f32
+    let b = 26.0f32
+    let dx1 = (x - 350.2) / 494.4
+    let dy1 = (y + 91.5) / 823.5
+    let f1 = (dx1 * dx1 + dy1 * dy1).sqrt()
+    if f1 < 0.55 {
+        let a = 0.06 * (1.0 - f1 / 0.55)
+        r = r + (165.0 - r) * a
+        g = g + (212.0 - g) * a
+        b = b + (139.0 - b) * a
+    }
+    let dx2 = (x + 41.2) / 453.2
+    let dy2 = (y - 960.8) / 777.8
+    let f2 = (dx2 * dx2 + dy2 * dy2).sqrt()
+    if f2 < 0.55 {
+        let a = 0.05 * (1.0 - f2 / 0.55)
+        r = r + (133.0 - r) * a
+        g = g + (215.0 - g) * a
+        b = b + (174.0 - b) * a
+    }
+    return (r, g, b)
+}
+
+// --- La esfera (BreathingSphere @ 57bf2eb3, tema breathing) ---
+// Contornos aplanados de los paths SVG (viewBox 200×200):
+// las curvas Q subdivididas en 5 segmentos. El cuerpo ocupa
+// x 25.52..174.48, y 14..186; el halo (R=94, cr=16) ocupa
+// 18.6..181.4, 5.8..194.2.
+fn hex_x() -> Vec<f32> {
+    [87.88, 92.73, 97.58, 102.42, 107.27, 112.12, 162.35, 166.72, 170.11, 172.54, 173.99, 174.48, 174.48, 173.99, 172.54, 170.11, 166.72, 162.35, 112.12, 107.27, 102.42, 97.58, 92.73, 87.88, 37.65, 33.28, 29.89, 27.46, 26.01, 25.52, 25.52, 26.01, 27.46, 29.89, 33.28, 37.65]
+}
+
+fn hex_y() -> Vec<f32> {
+    [21.00, 18.76, 17.64, 17.64, 18.76, 21.00, 50.00, 53.08, 56.72, 60.92, 65.68, 71.00, 129.00, 134.32, 139.08, 143.28, 146.92, 150.00, 179.00, 181.24, 182.36, 182.36, 181.24, 179.00, 150.00, 146.92, 143.28, 139.08, 134.32, 129.00, 71.00, 65.68, 60.92, 56.72, 53.08, 50.00]
+}
+
+fn halo_x() -> Vec<f32> {
+    [86.75, 92.05, 97.35, 102.65, 107.95, 113.25, 168.10, 172.89, 176.61, 179.27, 180.87, 181.40, 181.40, 180.87, 179.27, 176.61, 172.89, 168.10, 113.25, 107.95, 102.65, 97.35, 92.05, 86.75, 31.90, 27.11, 23.39, 20.73, 19.13, 18.60, 18.60, 19.13, 20.73, 23.39, 27.11, 31.90]
+}
+
+fn halo_y() -> Vec<f32> {
+    [13.50, 11.04, 9.80, 9.80, 11.04, 13.50, 45.20, 48.59, 52.59, 57.21, 62.45, 68.30, 131.70, 137.55, 142.79, 147.41, 151.41, 154.80, 186.50, 188.96, 190.20, 190.20, 188.96, 186.50, 154.80, 151.41, 147.41, 142.79, 137.55, 131.70, 68.30, 62.45, 57.21, 52.59, 48.59, 45.20]
+}
+
+// viewBox -> lienzo local de la esfera: el lienzo es
+// 170×170 con el centro del viewBox en (85,85) y el factor
+// total f MEDIDO contra las capturas del oráculo (0.128
+// curso / 0.1185 pausa: la caja del elemento ≈20px,
+// dimensionada por el contador, × la escala del estado,
+// / 200).
+fn spf(p: f32, f: f32) -> f32 {
+    85.0 + (p - 100.0) * f
+}
+
+// Color compuesto del cuerpo en un punto del viewBox:
+// degradado lineal (0,0)->(100%,100%) del tema breathing
+// (#f2a541 -> #d46c22), profundidad radial interior
+// (negro 0 hasta el 60 % del radio del bbox del path,
+// 0.28 en el borde; perfil efectivo medido en U-14:
+// rampa 0.45→1.0 con máximo ≈0.45) y brillo de cristal
+// (blanco 0.45 -> 0.15 al 35 % -> 0.02 al 70 % -> negro
+// 0.22, opacidad 0.8 del elemento con el factor 0.96 de
+// U-15), compuestos en sRGB en el orden del SVG.
+fn body_color(u: f32, v: f32) -> ui.Color {
+    let tg = (u + v) / 400.0
+    let r = 242.0 + (212.0 - 242.0) * tg
+    let g = 165.0 + (108.0 - 165.0) * tg
+    let b = 65.0 + (34.0 - 65.0) * tg
+    let dx = (u - 100.0) / 74.48
+    let dy = (v - 100.0) / 86.0
+    let d = (dx * dx + dy * dy).sqrt()
+    if d > 0.45 {
+        let ad = 0.45 * (d - 0.45) / 0.55
+        r = r * (1.0 - ad)
+        g = g * (1.0 - ad)
+        b = b * (1.0 - ad)
+    }
+    // Brillo: eje (15%,0%) -> (85%,100%) del bbox del path.
+    let t = ((u - 47.86) * 104.28 + (v - 14.0) * 172.0) / 40458.0
+    let tc = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    let aw = 0.0f32
+    let ab = 0.0f32
+    if tc < 0.35 {
+        aw = 0.45 + (0.15 - 0.45) * (tc / 0.35)
+    } else if tc < 0.70 {
+        aw = 0.15 + (0.02 - 0.15) * ((tc - 0.35) / 0.35)
+    } else {
+        let s = (tc - 0.70) / 0.30
+        aw = 0.02 * (1.0 - s)
+        ab = 0.22 * s
+    }
+    let aw2 = aw * 0.96
+    let ab2 = ab * 0.96
+    r = r * (1.0 - aw2 - ab2) + 255.0 * aw2
+    g = g * (1.0 - aw2 - ab2) + 255.0 * aw2
+    b = b * (1.0 - aw2 - ab2) + 255.0 * aw2
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+// Halo: el path del halo relleno de rgba(242,165,65,0.45)
+// con blur gaussiano de 8 unidades y la opacidad 0.45 del
+// estado sin pulso. Al factor ≈0.12 el blur es ≈1px y la
+// foto apenas lo registra: las sondas a ±3px del cuerpo
+// leen el fondo puro. Se aproxima con bandas concéntricas
+// premezcladas sobre el ambiental con alfa efectiva muy
+// baja (perfil de U-14/U-15 atenuado al estado sin pulso).
+fn halo_col(f: f32) -> ui.Color {
+    let a = 0.05 * f
+    let r = 17.0 + (242.0 - 17.0) * a
+    let g = 19.0 + (165.0 - 19.0) * a
+    let b = 26.0 + (65.0 - 26.0) * a
+    ui.Color.from_rgb(pack(r, g, b), 1.0)
+}
+
+// Banda del halo entre dos escalas del contorno (18
+// vértices, uno de cada dos del contorno completo).
+fn halo_band(mut ctx: ui.canvas.Ctx, s_out: f32, f_out: f32, s_in: f32, f_in: f32, f: f32) {
+    let hx = halo_x()
+    let hy = halo_y()
+    let co = halo_col(f_out)
+    let ci = halo_col(f_in)
+    for k in 0..18 {
+        let j = k * 2u64
+        let j1 = (j + 2u64) % 36u64
+        let ox = 100.0 + (hx[j] - 100.0) * s_out
+        let oy = 100.0 + (hy[j] - 100.0) * s_out
+        let ox1 = 100.0 + (hx[j1] - 100.0) * s_out
+        let oy1 = 100.0 + (hy[j1] - 100.0) * s_out
+        let ix = 100.0 + (hx[j] - 100.0) * s_in
+        let iy = 100.0 + (hy[j] - 100.0) * s_in
+        let ix1 = 100.0 + (hx[j1] - 100.0) * s_in
+        let iy1 = 100.0 + (hy[j1] - 100.0) * s_in
+        let po = ui.canvas.Pt { x: spf(ox, f), y: spf(oy, f) }
+        let po1 = ui.canvas.Pt { x: spf(ox1, f), y: spf(oy1, f) }
+        let pi = ui.canvas.Pt { x: spf(ix, f), y: spf(iy, f) }
+        let pi1 = ui.canvas.Pt { x: spf(ix1, f), y: spf(iy1, f) }
+        ctx.tri(po, po1, pi1, co, co, ci, 0u32)
+        ctx.tri(po, pi1, pi, co, ci, ci, 0u32)
+    }
+}
+
+fn halo_a_f(mut ctx: ui.canvas.Ctx, f: f32) {
+    halo_band(mut ctx, 1.05, 0.04, 1.02, 0.16, f)
+    halo_band(mut ctx, 1.02, 0.16, 0.99, 0.50, f)
+}
+
+fn halo_b_f(mut ctx: ui.canvas.Ctx, f: f32) {
+    halo_band(mut ctx, 0.99, 0.50, 0.96, 0.85, f)
+    halo_band(mut ctx, 0.96, 0.85, 0.93, 1.0, f)
+    let hx = halo_x()
+    let hy = halo_y()
+    let cc = ui.canvas.Pt { x: 85.0, y: 85.0 }
+    let ink = halo_col(1.0)
+    for k in 0..18 {
+        let j = k * 2u64
+        let j1 = (j + 2u64) % 36u64
+        let ax = 100.0 + (hx[j] - 100.0) * 0.93
+        let ay = 100.0 + (hy[j] - 100.0) * 0.93
+        let bx = 100.0 + (hx[j1] - 100.0) * 0.93
+        let by = 100.0 + (hy[j1] - 100.0) * 0.93
+        let a = ui.canvas.Pt { x: spf(ax, f), y: spf(ay, f) }
+        let b = ui.canvas.Pt { x: spf(bx, f), y: spf(by, f) }
+        ctx.tri(cc, a, b, ink, ink, ink, 0u32)
+    }
+}
+
+fn paint_halo_a(mut ctx: ui.canvas.Ctx) {
+    halo_a_f(mut ctx, FAC_CURSO)
+}
+
+fn paint_halo_b(mut ctx: ui.canvas.Ctx) {
+    halo_b_f(mut ctx, FAC_CURSO)
+}
+
+fn paint_halo_a_p(mut ctx: ui.canvas.Ctx) {
+    halo_a_f(mut ctx, FAC_PAUSA)
+}
+
+fn paint_halo_b_p(mut ctx: ui.canvas.Ctx) {
+    halo_b_f(mut ctx, FAC_PAUSA)
+}
+
+// Ondas (ripples): quedan a 1-2px del borde del cuerpo y
+// la foto las congela cerca del mínimo del pulso (receta
+// de U-14/U-15); sin pulso (opacidades 0.22/0.32) las
+// sondas del oráculo no leen nada sobre el fondo a esa
+// distancia: se pintan premezcladas casi al fondo. La
+// exterior es punteada (dasharray «4 4» por longitud de
+// arco).
+fn ripple_out_f(mut ctx: ui.canvas.Ctx, f: f32) {
+    let hx = hex_x()
+    let hy = hex_y()
+    let ink = ui.Color.from_rgb(pack(28.0, 25.0, 24.0), 1.0)
+    let st = ui.canvas.StrokeStyle { width: 0.5, ink: ink, caps: 1u32 }
+    let acc = 0.0f32
+    for j in 0..36 {
+        let j1 = (j + 1u64) % 36u64
+        let ax = 100.0 + (hx[j] - 100.0) * 1.10
+        let ay = 100.0 + (hy[j] - 100.0) * 1.10
+        let bx = 100.0 + (hx[j1] - 100.0) * 1.10
+        let by = 100.0 + (hy[j1] - 100.0) * 1.10
+        let ex = bx - ax
+        let ey = by - ay
+        let elen = (ex * ex + ey * ey).sqrt()
+        for s in 0..6 {
+            let t0 = s.to_f32() / 6.0
+            let t1 = (s + 1u64).to_f32() / 6.0
+            let mid = acc + elen * (t0 + t1) / 2.0
+            let ph = mid - (mid / 8.0).floor() * 8.0
+            if ph < 4.0 {
+                let p0 = ui.canvas.Pt { x: spf(ax + ex * t0, f), y: spf(ay + ey * t0, f) }
+                let p1 = ui.canvas.Pt { x: spf(ax + ex * t1, f), y: spf(ay + ey * t1, f) }
+                ctx.line(p0, p1, st)
+            }
+        }
+        acc = acc + elen
+    }
+}
+
+fn ripple_mid_f(mut ctx: ui.canvas.Ctx, f: f32) {
+    let hx = hex_x()
+    let hy = hex_y()
+    let ink = ui.Color.from_rgb(pack(34.0, 29.0, 25.0), 1.0)
+    let st = ui.canvas.StrokeStyle { width: 0.5, ink: ink, caps: 1u32 }
+    for j in 0..36 {
+        let j1 = (j + 1u64) % 36u64
+        let ax = 100.0 + (hx[j] - 100.0) * 1.05
+        let ay = 100.0 + (hy[j] - 100.0) * 1.05
+        let bx = 100.0 + (hx[j1] - 100.0) * 1.05
+        let by = 100.0 + (hy[j1] - 100.0) * 1.05
+        let p0 = ui.canvas.Pt { x: spf(ax, f), y: spf(ay, f) }
+        let p1 = ui.canvas.Pt { x: spf(bx, f), y: spf(by, f) }
+        ctx.line(p0, p1, st)
+    }
+}
+
+fn paint_ripple_out(mut ctx: ui.canvas.Ctx) {
+    ripple_out_f(mut ctx, FAC_CURSO)
+}
+
+fn paint_ripple_mid(mut ctx: ui.canvas.Ctx) {
+    ripple_mid_f(mut ctx, FAC_CURSO)
+}
+
+fn paint_ripple_out_p(mut ctx: ui.canvas.Ctx) {
+    ripple_out_f(mut ctx, FAC_PAUSA)
+}
+
+fn paint_ripple_mid_p(mut ctx: ui.canvas.Ctx) {
+    ripple_mid_f(mut ctx, FAC_PAUSA)
+}
+
+// Banda del cuerpo entre dos escalas del contorno, con el
+// color analítico por vértice (la interpolación por
+// vértice de la pila va en espacio lineal: bandas finas,
+// la receta de lonchas de U-07; aquí el cuerpo mide
+// ≈20px, así que las bandas van de ≈1.3px).
+fn body_band(mut ctx: ui.canvas.Ctx, s0: f32, s1: f32, f: f32) {
+    let hx = hex_x()
+    let hy = hex_y()
+    for j in 0..36 {
+        let j1 = (j + 1u64) % 36u64
+        let ax = 100.0 + (hx[j] - 100.0) * s0
+        let ay = 100.0 + (hy[j] - 100.0) * s0
+        let bx = 100.0 + (hx[j1] - 100.0) * s0
+        let by = 100.0 + (hy[j1] - 100.0) * s0
+        let cx2 = 100.0 + (hx[j] - 100.0) * s1
+        let cy2 = 100.0 + (hy[j] - 100.0) * s1
+        let dx = 100.0 + (hx[j1] - 100.0) * s1
+        let dy = 100.0 + (hy[j1] - 100.0) * s1
+        let pa = ui.canvas.Pt { x: spf(ax, f), y: spf(ay, f) }
+        let pb = ui.canvas.Pt { x: spf(bx, f), y: spf(by, f) }
+        let pc = ui.canvas.Pt { x: spf(cx2, f), y: spf(cy2, f) }
+        let pd = ui.canvas.Pt { x: spf(dx, f), y: spf(dy, f) }
+        let ca = body_color(ax, ay)
+        let cb = body_color(bx, by)
+        let cc2 = body_color(cx2, cy2)
+        let cd = body_color(dx, dy)
+        ctx.tri(pa, pc, pd, ca, cc2, cd, 0u32)
+        ctx.tri(pa, pd, pb, ca, cd, cb, 0u32)
+    }
+}
+
+fn body_fan(mut ctx: ui.canvas.Ctx, f: f32) {
+    let hx = hex_x()
+    let hy = hex_y()
+    let cc = ui.canvas.Pt { x: 85.0, y: 85.0 }
+    let c0 = body_color(100.0, 100.0)
+    for j in 0..36 {
+        let j1 = (j + 1u64) % 36u64
+        let ax = 100.0 + (hx[j] - 100.0) * 0.11
+        let ay = 100.0 + (hy[j] - 100.0) * 0.11
+        let bx = 100.0 + (hx[j1] - 100.0) * 0.11
+        let by = 100.0 + (hy[j1] - 100.0) * 0.11
+        let a = ui.canvas.Pt { x: spf(ax, f), y: spf(ay, f) }
+        let b = ui.canvas.Pt { x: spf(bx, f), y: spf(by, f) }
+        ctx.tri(cc, a, b, c0, body_color(ax, ay), body_color(bx, by), 0u32)
+    }
+    body_band(mut ctx, 0.11, 0.22, f)
+}
+
+// UNA banda por lienzo, siempre (presupuesto de
+// triángulos por lienzo, suelo nº 18: con varias bandas
+// por lienzo — 180-216 triángulos — la cola se pierde y
+// el abanico del halo asoma por los huecos; cazado en
+// la r1 de U-15).
+fn paint_body_a(mut ctx: ui.canvas.Ctx) {
+    body_fan(mut ctx, FAC_CURSO)
+}
+
+fn paint_body_b(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.22, 0.33, FAC_CURSO)
+}
+
+fn paint_body_c(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.33, 0.44, FAC_CURSO)
+}
+
+fn paint_body_d(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.44, 0.55, FAC_CURSO)
+}
+
+fn paint_body_e(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.55, 0.66, FAC_CURSO)
+}
+
+fn paint_body_f(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.66, 0.78, FAC_CURSO)
+}
+
+fn paint_body_g(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.78, 0.89, FAC_CURSO)
+}
+
+fn paint_body_h(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.89, 1.0, FAC_CURSO)
+}
+
+fn paint_body_a_p(mut ctx: ui.canvas.Ctx) {
+    body_fan(mut ctx, FAC_PAUSA)
+}
+
+fn paint_body_b_p(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.22, 0.33, FAC_PAUSA)
+}
+
+fn paint_body_c_p(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.33, 0.44, FAC_PAUSA)
+}
+
+fn paint_body_d_p(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.44, 0.55, FAC_PAUSA)
+}
+
+fn paint_body_e_p(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.55, 0.66, FAC_PAUSA)
+}
+
+fn paint_body_f_p(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.66, 0.78, FAC_PAUSA)
+}
+
+fn paint_body_g_p(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.78, 0.89, FAC_PAUSA)
+}
+
+fn paint_body_h_p(mut ctx: ui.canvas.Ctx) {
+    body_band(mut ctx, 0.89, 1.0, FAC_PAUSA)
+}
+
+// Perímetro: sobre el mismo path van el borde de 2.5
+// unidades (rgba(255,184,106,0.75)), la pista de 4
+// unidades en blanco al 15 % y el arco de progreso del
+// 40 % en --primary (#A5D48B) con su resplandor. A este
+// factor todo es subpíxel y en la captura el perímetro
+// lee como la caída del relleno aclarada por la pista;
+// el tramo del arco (el primer 40 % del recorrido desde
+// el arranque (87.88, 21): arista superior, flanco
+// superior derecho y arista derecha completa, ≈158 de
+// ≈396 unidades) lee además desaturado por el arco y su
+// resplandor (medido: (151,148,138) en el extremo). Se
+// pinta un trazo por segmento con el tono medido de cada
+// tramo (a calibrar por sonda).
+fn rim_f(mut ctx: ui.canvas.Ctx, f: f32) {
+    let hx = hex_x()
+    let hy = hex_y()
+    // Resplandor del arco (drop-shadow 0 0 6px de
+    // --primary): solo envuelve el tramo del arco y se
+    // lee FUERA del cuerpo como una franja gris cálida de
+    // 1-2px (medida: (109,100,87) a 0.5px del path,
+    // (151,148,138) en su extremo inferior).
+    let ink_glow = ui.Color.from_rgb(pack(92.0, 88.0, 78.0), 1.0)
+    let acc0 = 0.0f32
+    for j in 0..36 {
+        let j1 = (j + 1u64) % 36u64
+        let ex = hx[j1] - hx[j]
+        let ey = hy[j1] - hy[j]
+        let elen = (ex * ex + ey * ey).sqrt()
+        let mid = acc0 + elen / 2.0
+        // El resplandor solo envuelve el flanco derecho
+        // del arco: sobre la arista superior sobreluce
+        // (medido en la r2) y fuera de ese tramo no se lee.
+        if mid > 55.0 && mid < 170.0 {
+            let st = ui.canvas.StrokeStyle { width: 2.6, ink: ink_glow, caps: 1u32 }
+            let p0 = ui.canvas.Pt { x: spf(hx[j], f), y: spf(hy[j], f) }
+            let p1 = ui.canvas.Pt { x: spf(hx[j1], f), y: spf(hy[j1], f) }
+            ctx.line(p0, p1, st)
+        }
+        acc0 = acc0 + elen
+    }
+    let ink_rest = ui.Color.from_rgb(pack(140.0, 110.0, 58.0), 1.0)
+    let ink_arc = ui.Color.from_rgb(pack(140.0, 124.0, 84.0), 1.0)
+    let acc = 0.0f32
+    for j in 0..36 {
+        let j1 = (j + 1u64) % 36u64
+        let ex = hx[j1] - hx[j]
+        let ey = hy[j1] - hy[j]
+        let elen = (ex * ex + ey * ey).sqrt()
+        let ink = if acc + elen / 2.0 < 158.4 { ink_arc } else { ink_rest }
+        let st = ui.canvas.StrokeStyle { width: 0.95, ink: ink, caps: 1u32 }
+        let p0 = ui.canvas.Pt { x: spf(hx[j], f), y: spf(hy[j], f) }
+        let p1 = ui.canvas.Pt { x: spf(hx[j1], f), y: spf(hy[j1], f) }
+        ctx.line(p0, p1, st)
+        acc = acc + elen
+    }
+    // La tapa redonda del arco en su extremo (recorrido
+    // 158.4: el 88 % del segmento v11->v12, punto del
+    // viewBox (174.48, 122.1)): en la captura concentra el
+    // aclarado máximo del perímetro (151,148,138).
+    let ink_cap = ui.Color.from_rgb(pack(148.0, 146.0, 134.0), 1.0)
+    let stc = ui.canvas.StrokeStyle { width: 1.7, ink: ink_cap, caps: 1u32 }
+    let cpx = spf(174.48, f)
+    let cpy = spf(122.1, f)
+    ctx.line(ui.canvas.Pt { x: cpx - 0.85, y: cpy }, ui.canvas.Pt { x: cpx + 0.85, y: cpy }, stc)
+    ctx.line(ui.canvas.Pt { x: cpx, y: cpy - 0.85 }, ui.canvas.Pt { x: cpx, y: cpy + 0.85 }, stc)
+}
+
+fn paint_rim(mut ctx: ui.canvas.Ctx) {
+    rim_f(mut ctx, FAC_CURSO)
+}
+
+fn paint_rim_p(mut ctx: ui.canvas.Ctx) {
+    rim_f(mut ctx, FAC_PAUSA)
+}
+
+// --- Iconos Lucide (trazos de lienzo, con AA) ---------------
+
+// X de la cabecera, 20 px (viewBox 24 ×20/24, trazo 1.67),
+// color foreground.
+fn paint_x(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.67, ink: c(0xEDF2E9, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 15.0, y: 5.0 }, ui.canvas.Pt { x: 5.0, y: 15.0 }, st)
+    ctx.line(ui.canvas.Pt { x: 5.0, y: 5.0 }, ui.canvas.Pt { x: 15.0, y: 15.0 }, st)
+}
+
+// RotateCcw del botón de reinicio, 22 px (×22/24, trazo
+// 1.83), color foreground: el arco de 270° como polilínea
+// de 18 segmentos (receta de U-13/U-14), el cierre a
+// (5.26,5.74)-(3,8) y la punta (3,3)-(3,8)-(8,8).
+fn paint_rotate(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.83, ink: c(0xEDF2E9, 1.0), caps: 1u32 }
+    let xs: Vec<f32> = [2.75, 3.03, 3.86, 5.17, 6.87, 8.86, 11.00, 13.14, 15.12, 16.83, 18.14, 18.97, 19.25, 18.97, 18.14, 16.83, 15.13, 13.14, 11.00, 7.88, 4.82, 2.75]
+    let ys: Vec<f32> = [11.00, 13.14, 15.12, 16.83, 18.14, 18.97, 19.25, 18.97, 18.14, 16.83, 15.12, 13.14, 11.00, 8.86, 6.87, 5.17, 3.86, 3.03, 2.75, 3.57, 5.26, 7.33]
+    for j in 0..21 {
+        ctx.line(ui.canvas.Pt { x: xs[j], y: ys[j] }, ui.canvas.Pt { x: xs[j + 1], y: ys[j + 1] }, st)
+    }
+    ctx.line(ui.canvas.Pt { x: 2.75, y: 2.75 }, ui.canvas.Pt { x: 2.75, y: 7.33 }, st)
+    ctx.line(ui.canvas.Pt { x: 2.75, y: 7.33 }, ui.canvas.Pt { x: 7.33, y: 7.33 }, st)
+}
+
+// ArrowRight del botón «Saltar a apnea», 20 px
+// (×20/24, trazo 1.67), color foreground.
+fn paint_arrow(mut ctx: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width: 1.67, ink: c(0xEDF2E9, 1.0), caps: 1u32 }
+    ctx.line(ui.canvas.Pt { x: 4.17, y: 10.0 }, ui.canvas.Pt { x: 15.83, y: 10.0 }, st)
+    ctx.line(ui.canvas.Pt { x: 10.0, y: 4.17 }, ui.canvas.Pt { x: 15.83, y: 10.0 }, st)
+    ctx.line(ui.canvas.Pt { x: 15.83, y: 10.0 }, ui.canvas.Pt { x: 10.0, y: 15.83 }, st)
+}
+
+// Play del botón de reanudar, 24 px con fill="currentColor"
+// (el polígono de Lucide (6,3)-(20,12)-(6,21) relleno en el
+// color del botón). El relleno de lienzo no lleva AA
+// (suelo de la pila): se rellena el triángulo y se repasan
+// sus aristas con trazo del mismo color para acercar el
+// borde medido (tinta x 189..206, y 784..802 en el lienzo
+// de la pantalla; aquí el lienzo local es el del icono).
+fn paint_play(mut ctx: ui.canvas.Ctx) {
+    let ink = c(0xC4EEB2, 1.0)
+    let a = ui.canvas.Pt { x: 6.0, y: 3.0 }
+    let b = ui.canvas.Pt { x: 20.0, y: 12.0 }
+    let d = ui.canvas.Pt { x: 6.0, y: 21.0 }
+    ctx.tri(a, b, d, ink, ink, ink, 0u32)
+    let st = ui.canvas.StrokeStyle { width: 1.6, ink: ink, caps: 1u32 }
+    ctx.line(a, b, st)
+    ctx.line(b, d, st)
+    ctx.line(d, a, st)
+}
+
+// --- Ayudantes de posición (patrón de U-07) --------------------
+
+fn tbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, text: str, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.text_box(key, text, .Fixed(w), .Fixed(h), st)
+    }
+}
+
+fn cbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, paint: (mut ui.canvas.Ctx) -> (), mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.canvas_static(key, ui.Size { w: w, h: h }, paint)
+    }
+}
+
+fn fillbox(wrap: str, key: str, x: f32, y: f32, w: f32, h: f32, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.col(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: st }) { _v => }
+    }
+}
+
+// Caja con borde de 1px: anillo exterior + relleno interior
+// (el patrón de U-07: el estilo va en columnas sin pad y el
+// relleno en una interior con pad 1, para que el fondo no
+// tape el filete).
+fn rimbox(wrap: str, kstk: str, krim: str, kin: str, kfill: str, x: f32, y: f32, w: f32, h: f32, rim: ui.StyleId, fill: ui.StyleId, mut v: ui.View<Msg>) {
+    v.col(wrap, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.stack(kstk, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            v.col(krim, ui.Box { w: .Fill, h: .Fill, style: rim }) { _v => }
+            v.col(kin, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                v.col(kfill, ui.Box { w: .Fill, h: .Fill, style: fill }) { _v => }
+            }
+        }
+    }
+}
+
+fn page(s: State, mut v: ui.View<Msg>) {
+    // --- Estilos ------------------------------------------------
+    let ambient = v.style(ui.Style { bg: .Some(c(0x11131A, 1.0)) })
+    // Botones fantasma de la sesión (✕, reinicio, saltar):
+    // borde foreground/15 y relleno foreground/5
+    // premezclados sobre el ambiental de su zona (U-14/U-15).
+    let ghost_rim = v.style(ui.Style {
+        bg: .Some(c(0x414446, 1.0)),
+        radius: 9.9,
+        corners: ui.CornerShape.Squircle,
+    })
+    let ghost_fill = v.style(ui.Style {
+        bg: .Some(c(0x212529, 1.0)),
+        radius: 8.9,
+        corners: ui.CornerShape.Squircle,
+    })
+    let reset_rim = v.style(ui.Style {
+        bg: .Some(c(0x3C3E43, 1.0)),
+        radius: 11.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let reset_fill = v.style(ui.Style {
+        bg: .Some(c(0x1D1F25, 1.0)),
+        radius: 10.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let skip_rim = v.style(ui.Style {
+        bg: .Some(c(0x3C3F43, 1.0)),
+        radius: 11.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let skip_fill = v.style(ui.Style {
+        bg: .Some(c(0x1C1E24, 1.0)),
+        radius: 10.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Botón de pausa/reanudar: primary-container pleno,
+    // radio [1.1rem] ≈ 14.5 (efectivo medido en U-14: 12).
+    let pause_fill = v.style(ui.Style {
+        bg: .Some(c(0x224434, 1.0)),
+        radius: 12.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    let pause_bar = v.style(ui.Style {
+        bg: .Some(c(0xC4EEB2, 1.0)),
+        radius: 1.0,
+        corners: ui.CornerShape.Squircle,
+    })
+    // Píldoras de fase: la activa (Respiración) en el
+    // ámbar de su fase (#f2a541 = --zen-warm-amber); las
+    // inactivas en --zen-text-tertiary (154,167,155). El
+    // relleno es el ambiental premezclado (plano en su
+    // zona): las píldoras del oráculo son transparentes.
+    let pill_act_rim = v.style(ui.Style {
+        bg: .Some(c(0xF2A541, 1.0)),
+        radius: 12.8,
+        corners: ui.CornerShape.Circle,
+    })
+    let pill_ina_rim = v.style(ui.Style {
+        bg: .Some(c(0x9AA79B, 1.0)),
+        radius: 12.8,
+        corners: ui.CornerShape.Circle,
+    })
+    let pill_fill = v.style(ui.Style {
+        bg: .Some(c(0x11131A, 1.0)),
+        radius: 11.8,
+        corners: ui.CornerShape.Circle,
+    })
+    let dot_act = v.style(ui.Style {
+        bg: .Some(c(0xF2A541, 1.0)),
+        radius: 2.47,
+        corners: ui.CornerShape.Circle,
+    })
+    let dot_ina_rim = v.style(ui.Style {
+        bg: .Some(c(0x9AA79B, 1.0)),
+        radius: 2.47,
+        corners: ui.CornerShape.Circle,
+    })
+    let dot_ina_fill = v.style(ui.Style {
+        bg: .Some(c(0x11131A, 1.0)),
+        radius: 1.47,
+        corners: ui.CornerShape.Circle,
+    })
+
+    // --- Textos -------------------------------------------------
+    let hdr_st = v.style(ui.Style {
+        color: .Some(c(0xA5D48B, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.54, line_height: 16.48, align: ui.TextAlign.Left },
+    })
+    let round_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 11.54, line_height: 16.48, align: ui.TextAlign.Center },
+    })
+    // Instrucción: text-lg font-medium text-foreground,
+    // centrada en su caja de min-h-12.
+    let instr_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 14.84, line_height: 23.07, align: ui.TextAlign.Center },
+    })
+    // Contador «12»: Syne 700 DENTRO de la esfera
+    // miniatura — hereda 13.184px y la escala del elemento
+    // (1.35 curso / 1.25 pausa) lo lleva a ≈17.8/16.5px
+    // nominales en el oráculo; en Blood se pinta a
+    // 19/17.6pt para acercar el ancho de tinta medido
+    // (métricas Syne, suelo nº 9); desborda la esfera,
+    // como en el oráculo.
+    let counter_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_SYNE_BOLD, explicit_face: true, size_pt: if s.paused { 17.6 } else { 19.0 }, line_height: if s.paused { 21.1 } else { 22.8 }, align: ui.TextAlign.Center },
+    })
+    let pill_act_st = v.style(ui.Style {
+        color: .Some(c(0xF2A541, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 9.49, line_height: 13.28, align: ui.TextAlign.Left },
+    })
+    let pill_ina_st = v.style(ui.Style {
+        color: .Some(c(0x9AA79B, 1.0)),
+        font: ui.Font { face: FACE_INTER_MED, explicit_face: true, size_pt: 9.49, line_height: 13.28, align: ui.TextAlign.Left },
+    })
+    let pause_st = v.style(ui.Style {
+        color: .Some(c(0xC4EEB2, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 13.18, line_height: 19.78, align: ui.TextAlign.Left },
+    })
+    let finish_st = v.style(ui.Style {
+        color: .Some(c(0xC6D1C6, 1.0)),
+        font: ui.Font { face: FACE_INTER, explicit_face: true, size_pt: 11.54, line_height: 16.48, align: ui.TextAlign.Center },
+    })
+    let skip_st = v.style(ui.Style {
+        color: .Some(c(0xEDF2E9, 1.0)),
+        font: ui.Font { face: FACE_INTER_BOLD, explicit_face: true, size_pt: 13.18, line_height: 19.78, align: ui.TextAlign.Left },
+    })
+
+    // Centro de la esfera miniatura, medido sobre las
+    // capturas del oráculo: (206, 382.5) en ambos estados.
+    let cy = 382.5
+
+    v.stack("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ambient", ui.Box { w: .Fill, h: .Fill, style: ambient }) { _v => }
+        v.canvas_static("wash1a", ui.Size { w: W, h: H }, paint_wash1a)
+        v.canvas_static("wash1b", ui.Size { w: W, h: H }, paint_wash1b)
+        v.canvas_static("wash2a", ui.Size { w: W, h: H }, paint_wash2a)
+        v.canvas_static("wash2b", ui.Size { w: W, h: H }, paint_wash2b)
+
+        // --- Cabecera de la sesión (BreathingFrame) ---
+        // La etiqueta va centrada en la fila de 36.26
+        // (items-center): su tinta medida cae 9 px bajo el
+        // pt-4, no pegada a él (U-14).
+        tbox("hdr.labelw", "hdr.label", 13.18, 22.18, 200.0, 16.48, "RESPIRACIÓN", hdr_st, mut v)
+        rimbox("hdr.xw", "hdr.xstk", "hdr.xrim", "hdr.xin", "hdr.xfill", 363.0, 13.0, 36.26, 36.26, ghost_rim, ghost_fill, mut v)
+        cbox("hdr.iconw", "hdr.icon", 370.7, 20.93, 20.0, 20.0, paint_x, mut v)
+
+        // --- Grupo central ---
+        tbox("grp.roundw", "grp.round", 0.0, 276.7, 412.0, 16.48, "Ronda 2 / 3", round_st, mut v)
+        tbox("grp.instrw", "grp.instr", 0.0, 314.5, 412.0, 23.07, "Inhala profundamente", instr_st, mut v)
+
+        // --- La esfera (orden de pintado del SVG) ---
+        if s.paused {
+            cbox("sph.r1w", "sph.r1", 121.0, cy - 85.0, 170.0, 170.0, paint_ripple_out_p, mut v)
+            cbox("sph.haw", "sph.ha", 121.0, cy - 85.0, 170.0, 170.0, paint_halo_a_p, mut v)
+            cbox("sph.hbw", "sph.hb", 121.0, cy - 85.0, 170.0, 170.0, paint_halo_b_p, mut v)
+            cbox("sph.r2w", "sph.r2", 121.0, cy - 85.0, 170.0, 170.0, paint_ripple_mid_p, mut v)
+            cbox("sph.baw", "sph.ba", 121.0, cy - 85.0, 170.0, 170.0, paint_body_a_p, mut v)
+            cbox("sph.bbw", "sph.bb", 121.0, cy - 85.0, 170.0, 170.0, paint_body_b_p, mut v)
+            cbox("sph.bcw", "sph.bc", 121.0, cy - 85.0, 170.0, 170.0, paint_body_c_p, mut v)
+            cbox("sph.bdw", "sph.bd", 121.0, cy - 85.0, 170.0, 170.0, paint_body_d_p, mut v)
+            cbox("sph.bew", "sph.be", 121.0, cy - 85.0, 170.0, 170.0, paint_body_e_p, mut v)
+            cbox("sph.bfw", "sph.bf", 121.0, cy - 85.0, 170.0, 170.0, paint_body_f_p, mut v)
+            cbox("sph.bgw", "sph.bg", 121.0, cy - 85.0, 170.0, 170.0, paint_body_g_p, mut v)
+            cbox("sph.bhw", "sph.bh", 121.0, cy - 85.0, 170.0, 170.0, paint_body_h_p, mut v)
+            cbox("sph.rimw", "sph.rim", 121.0, cy - 85.0, 170.0, 170.0, paint_rim_p, mut v)
+        } else {
+            cbox("sph.r1w", "sph.r1", 121.0, cy - 85.0, 170.0, 170.0, paint_ripple_out, mut v)
+            cbox("sph.haw", "sph.ha", 121.0, cy - 85.0, 170.0, 170.0, paint_halo_a, mut v)
+            cbox("sph.hbw", "sph.hb", 121.0, cy - 85.0, 170.0, 170.0, paint_halo_b, mut v)
+            cbox("sph.r2w", "sph.r2", 121.0, cy - 85.0, 170.0, 170.0, paint_ripple_mid, mut v)
+            cbox("sph.baw", "sph.ba", 121.0, cy - 85.0, 170.0, 170.0, paint_body_a, mut v)
+            cbox("sph.bbw", "sph.bb", 121.0, cy - 85.0, 170.0, 170.0, paint_body_b, mut v)
+            cbox("sph.bcw", "sph.bc", 121.0, cy - 85.0, 170.0, 170.0, paint_body_c, mut v)
+            cbox("sph.bdw", "sph.bd", 121.0, cy - 85.0, 170.0, 170.0, paint_body_d, mut v)
+            cbox("sph.bew", "sph.be", 121.0, cy - 85.0, 170.0, 170.0, paint_body_e, mut v)
+            cbox("sph.bfw", "sph.bf", 121.0, cy - 85.0, 170.0, 170.0, paint_body_f, mut v)
+            cbox("sph.bgw", "sph.bg", 121.0, cy - 85.0, 170.0, 170.0, paint_body_g, mut v)
+            cbox("sph.bhw", "sph.bh", 121.0, cy - 85.0, 170.0, 170.0, paint_body_h, mut v)
+            cbox("sph.rimw", "sph.rim", 121.0, cy - 85.0, 170.0, 170.0, paint_rim, mut v)
+        }
+        tbox("sph.counterw", "sph.counter", 156.0, cy - 11.6, 100.0, 22.8, "12", counter_st, mut v)
+
+        // --- Píldoras de fase (Respiración activa) ---
+        rimbox("pil.1w", "pil.1stk", "pil.1rim", "pil.1in", "pil.1fill", 54.9, cy + 140.5, 105.0, 26.0, pill_act_rim, pill_fill, mut v)
+        fillbox("pil.1dw", "pil.1d", 64.8, cy + 150.8, 4.94, 4.94, dot_act, mut v)
+        tbox("pil.1tw", "pil.1t", 74.7, cy + 147.2, 80.0, 13.28, "RESPIRACIÓN", pill_act_st, mut v)
+        rimbox("pil.2w", "pil.2stk", "pil.2rim", "pil.2in", "pil.2fill", 166.5, cy + 140.5, 68.0, 26.0, pill_ina_rim, pill_fill, mut v)
+        rimbox("pil.2dw", "pil.2dstk", "pil.2drim", "pil.2din", "pil.2dfill", 176.4, cy + 150.8, 4.94, 4.94, dot_ina_rim, dot_ina_fill, mut v)
+        tbox("pil.2tw", "pil.2t", 186.3, cy + 147.2, 42.0, 13.28, "APNEA", pill_ina_st, mut v)
+        rimbox("pil.3w", "pil.3stk", "pil.3rim", "pil.3in", "pil.3fill", 241.1, cy + 140.5, 116.0, 26.0, pill_ina_rim, pill_fill, mut v)
+        rimbox("pil.3dw", "pil.3dstk", "pil.3drim", "pil.3din", "pil.3dfill", 251.0, cy + 150.8, 4.94, 4.94, dot_ina_rim, dot_ina_fill, mut v)
+        tbox("pil.3tw", "pil.3t", 260.9, cy + 147.2, 86.0, 13.28, "RECUPERACIÓN", pill_ina_st, mut v)
+
+        // --- Grupo inferior: controles de sesión ---
+        // La fila (reinicio + pausa) se centra como grupo:
+        // en pausa el botón crece (125 -> 147) y el grupo
+        // entero se desplaza; medido sobre las capturas.
+        if s.paused {
+            rimbox("ctl.resetw", "ctl.resetstk", "ctl.resetrim", "ctl.resetin", "ctl.resetfill", 106.0, 774.0, 40.0, 40.0, reset_rim, reset_fill, mut v)
+            cbox("ctl.rotatew", "ctl.rotate", 115.25, 783.55, 22.0, 22.0, paint_rotate, mut v)
+            fillbox("ctl.pausew", "ctl.pause", 159.0, 770.0, 147.0, 47.0, pause_fill, mut v)
+            cbox("ctl.playw", "ctl.play", 185.4, 781.5, 24.0, 24.0, paint_play, mut v)
+            tbox("ctl.pausetw", "ctl.pauset", 216.6, 783.1, 75.0, 19.78, "Reanudar", pause_st, mut v)
+        } else {
+            rimbox("ctl.resetw", "ctl.resetstk", "ctl.resetrim", "ctl.resetin", "ctl.resetfill", 117.0, 774.0, 40.0, 40.0, reset_rim, reset_fill, mut v)
+            cbox("ctl.rotatew", "ctl.rotate", 126.25, 783.55, 22.0, 22.0, paint_rotate, mut v)
+            fillbox("ctl.pausew", "ctl.pause", 170.0, 770.0, 125.0, 47.0, pause_fill, mut v)
+            fillbox("ctl.bar1w", "ctl.bar1", 199.8, 784.0, 6.4, 19.0, pause_bar, mut v)
+            fillbox("ctl.bar2w", "ctl.bar2", 208.6, 784.0, 6.4, 19.0, pause_bar, mut v)
+            tbox("ctl.pausetw", "ctl.pauset", 228.0, 783.1, 62.0, 19.78, "Pausa", pause_st, mut v)
+        }
+        tbox("ctl.finishw", "ctl.finish", 0.0, 822.4, 412.0, 16.48, "Finalizar", finish_st, mut v)
+        rimbox("ctl.skipw", "ctl.skipstk", "ctl.skiprim", "ctl.skipin", "ctl.skipfill", 126.0, 853.0, 160.0, 42.0, skip_rim, skip_fill, mut v)
+        tbox("ctl.skiptw", "ctl.skipt", 147.3, 863.6, 110.0, 19.78, "Saltar a apnea", skip_st, mut v)
+        cbox("ctl.arroww", "ctl.arrow", 245.5, 863.4, 20.0, 20.0, paint_arrow, mut v)
+    }
+}
+
+fn draw_curso(s: State, mut v: ui.View<Msg>) {
+    page(s, mut v)
+}
+
+fn draw_pausa(s: State, mut v: ui.View<Msg>) {
+    page(s, mut v)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            // El lienzo de la puerta es 412×915 px a escala
+            // 1: el modo Headless arranca a escala 2 por
+            // defecto y hay que pedir BackingScale.Scale1x
+            // al abrir.
+            let sh = ui.Window.open(W, H, "exercise", .Dark, .Headless { scale: ui.BackingScale.Scale1x })
+            if !sh.is_open() {
+                return 2
+            }
+            // Las mismas tipografías empaquetadas del
+            // oráculo, resueltas por fontconfig desde
+            // ~/.fonts/zen.
+            let _ = sh.font(FACE_INTER, "Inter", 4u8)
+            let _ = sh.font(FACE_INTER_MED, "Inter", 5u8)
+            let _ = sh.font(FACE_INTER_BOLD, "Inter", 7u8)
+            let _ = sh.font(FACE_SYNE_BOLD, "Syne", 7u8)
+            let s1 = State { paused: false }
+            let w1 = ui.Scene.open<Msg>(64u64, W, H)
+            w1.prefer(.Instant)
+            let kind1 = w1.step_host_with(s1, mut sh, draw_curso)
+            let _ = sh.present_offscreen(mut w1, kind1, true)
+            if !sh.screenshot("pantallas-respiración-ejercicio--en-curso.png") {
+                return 3
+            }
+            let s2 = State { paused: true }
+            let w2 = ui.Scene.open<Msg>(64u64, W, H)
+            w2.prefer(.Instant)
+            let kind2 = w2.step_host_with(s2, mut sh, draw_pausa)
+            let _ = sh.present_offscreen(mut w2, kind2, true)
+            if sh.screenshot("pantallas-respiración-ejercicio--en-pausa.png") {
+                0
+            } else {
+                4
+            }
+        }
+    }
+}

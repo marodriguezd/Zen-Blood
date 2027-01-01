@@ -7,18 +7,24 @@
 # (compare.py) es evidencia de apoyo que se genera antes y se pasa como
 # material, nunca como veredicto.
 #
-# Protocolo de niveles (Miguel, 1 ene 2027): las auditorías iterativas
-# van en Neon High; XHigh es SOLO la pasada única final de cierre de
-# cada pantalla, partiendo de la lista de divergencias de High (se le
-# pasa con NEON_DIVERGENCIAS=<fichero>). Los renders van en High
-# (Medium para explorar variantes). La auditoría visual no se delega a
-# Helium/Hydrogen y Carbon no se usa para ahorrar (es más caro). Base
-# medida: XHigh consume 4,24× los tokens de pensamiento de High por +2
-# puntos de índice general. El cero de Neon para cerrar no cambia.
+# Protocolo de niveles (Miguel, 1 ene 2027, corrección de las 11:30
+# que sustituye a la de las 11:22): TODO va en Neon High — auditorías
+# iterativas Y pasada de cierre de cada pantalla (esta última parte
+# de la lista de divergencias de las iterativas, que se le pasa con
+# NEON_DIVERGENCIAS=<fichero>). XHigh queda SOLO como escalada
+# excepcional cuando una pasada de cierre en High sale dudosa o
+# ambigua (p. ej. Neon marca y desmarca la misma divergencia), nunca
+# por defecto. Los renders van en High (Medium para explorar
+# variantes). La auditoría visual no se delega a Helium/Hydrogen y
+# Carbon no se usa para ahorrar (es más caro). Base medida: XHigh
+# consume 4,24× los tokens de pensamiento de High por +2 puntos de
+# índice general, sin ningún dato de que detecte más divergencias de
+# píxel. El cero de Neon para cerrar no cambia.
 #
 # Uso:
 #   audit-neon.sh <oraculo.png> <blood.png> <dir-ficha> <nombre> [high|xhigh]
-#   NEON_DIVERGENCIAS=<fichero> audit-neon.sh ... xhigh   # pasada de cierre
+#   NEON_DIVERGENCIAS=<fichero> audit-neon.sh ...          # cierre en High
+#   audit-neon.sh ... xhigh                                # solo escalada excepcional
 #
 # Espera en <dir-ficha>: <nombre>.side.png y <nombre>.diff.png (salidas de
 # compare.py). Guarda el veredicto íntegro en <dir-ficha>/<nombre>.neon.txt.

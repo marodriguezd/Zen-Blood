@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
 # Auditoría visual de Neon — el paso de la puerta de la fase UI.
 #
-# El veredicto de paridad de una pantalla lo emite SOLO Neon (Antigravity,
-# modelo Neon XHigh) mirando las capturas reales; ni el frente ni el
-# crítico de código pueden declarar paridad por deducción. La métrica
-# numérica (compare.py) es evidencia de apoyo que se genera antes y se
-# pasa como material, nunca como veredicto.
+# El veredicto de paridad de una pantalla lo emite SOLO Neon (Antigravity)
+# mirando las capturas reales; ni el frente ni el crítico de código
+# pueden declarar paridad por deducción. La métrica numérica
+# (compare.py) es evidencia de apoyo que se genera antes y se pasa como
+# material, nunca como veredicto.
+#
+# Protocolo de niveles (Miguel, 1 ene 2027): las auditorías iterativas
+# van en Neon High; XHigh es SOLO la pasada única final de cierre de
+# cada pantalla, partiendo de la lista de divergencias de High (se le
+# pasa con NEON_DIVERGENCIAS=<fichero>). Los renders van en High
+# (Medium para explorar variantes). La auditoría visual no se delega a
+# Helium/Hydrogen y Carbon no se usa para ahorrar (es más caro). Base
+# medida: XHigh consume 4,24× los tokens de pensamiento de High por +2
+# puntos de índice general. El cero de Neon para cerrar no cambia.
 #
 # Uso:
-#   audit-neon.sh <oraculo.png> <blood.png> <dir-ficha> <nombre>
+#   audit-neon.sh <oraculo.png> <blood.png> <dir-ficha> <nombre> [high|xhigh]
+#   NEON_DIVERGENCIAS=<fichero> audit-neon.sh ... xhigh   # pasada de cierre
 #
 # Espera en <dir-ficha>: <nombre>.side.png y <nombre>.diff.png (salidas de
 # compare.py). Guarda el veredicto íntegro en <dir-ficha>/<nombre>.neon.txt.
@@ -26,6 +36,13 @@ ORACLE=${1:?uso: audit-neon.sh <oraculo.png> <blood.png> <dir-ficha> <nombre>}
 BLOOD=${2:?falta la captura Blood}
 DIR=${3:?falta el directorio de ficha}
 NAME=${4:?falta el nombre de la pantalla}
+NIVEL=${5:-high}
+
+case "$NIVEL" in
+  high)  MODEL=gemini-4-neon-high;  EFFORT=high ;;
+  xhigh) MODEL=gemini-4-neon-xhigh; EFFORT=xhigh ;;
+  *) echo "nivel no válido: $NIVEL (usa high o xhigh)" >&2; exit 2 ;;
+esac
 
 SIDE="$DIR/$NAME.side.png"
 DIFF="$DIR/$NAME.diff.png"
@@ -47,8 +64,16 @@ DIVERGENCIAS:
 («ninguna» si no hay divergencias)
 No des la paridad por supuesta: si B difiere de A en algo visible, es SIN PARIDAD y la divergencia va en la lista."
 
+if [[ -n "${NEON_DIVERGENCIAS:-}" ]]; then
+  PROMPT="$PROMPT
+
+LISTA DE DIVERGENCIAS DE LA PASADA HIGH (verifícalas una a una en las imágenes: si alguna sigue presente, va en tu lista; si está resuelta, no la menciones):"
+  PROMPT="$PROMPT
+$(cat "$NEON_DIVERGENCIAS")"
+fi
+
 ~/workspace/agy.sh -p "$PROMPT" \
-  --model gemini-4-neon-xhigh --effort xhigh \
+  --model "$MODEL" --effort "$EFFORT" \
   --dangerously-skip-permissions \
   --add-dir "$(dirname "$ORACLE")" \
   --add-dir "$(dirname "$BLOOD")" \
